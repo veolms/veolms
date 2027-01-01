@@ -482,3 +482,134 @@ test("a comment being edited waits through a reload, until saved, cancelled or d
   });
   await expect(box).toHaveCount(0);
 });
+
+/** A new task with this title, open in its panel. */
+async function openNewTask(page: Page, title: string) {
+  const made = await page.request.post(`${API}/tasks`, { data: { title } });
+  const id = (await made.json()).data.task.id as string;
+  await page.goto(`/tasks/${id}`);
+  await expect(page.getByRole("heading", { name: title })).toBeVisible({
+    timeout: 60_000,
+  });
+  return id;
+}
+
+test("a tag written in a comment is shown as typed, never run", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const made = await page.request.post(`${API}/tasks`, {
+    data: { title: `tags ${Date.now().toString(36)}` },
+  });
+  const id = (await made.json()).data.task.id as string;
+  for (const content of [
+    "wrap it in <div> please, not the <script> tag",
+    "<section>",
+    '<img src=x onerror="window.ran = 1">',
+    "<script>window.ran = 1</script>",
+    "[press](javascript:window.ran=1)",
+  ])
+    await page.request.post(`${API}/tasks/${id}/comments`, {
+      data: { content },
+    });
+
+  await page.goto(`/tasks/${id}`);
+  const panel = page.getByRole("complementary");
+  for (const typed of [
+    "wrap it in <div> please, not the <script> tag",
+    "<section>",
+    '<img src=x onerror="window.ran = 1">',
+    "<script>window.ran = 1</script>",
+  ])
+    await expect(panel.getByText(typed, { exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+  await panel.getByText("press", { exact: true }).click();
+  expect(await page.evaluate(() => "ran" in window)).toBe(false);
+});
+
+test("a day gone by is refused at the date field, which stays open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await openNewTask(page, `past ${Date.now().toString(36)}`);
+  const due = page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^Due: /u });
+  await due.click();
+  // The menu takes the keyboard once it is open: typing waits for that.
+  await expect(
+    page.getByRole("menuitem").and(page.locator(":focus")),
+  ).toHaveCount(1);
+  const field = page.getByLabel("Another day");
+  await field.focus();
+  await page.keyboard.type("01012020");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("Pick today or later.");
+  await expect(field).toBeVisible();
+  await expect(due).toHaveAccessibleName("Due: No due day");
+  // The next choice from the picker is taken.
+  const later = new Date(Date.now() + 10 * 86_400_000);
+  await field.fill(later.toISOString().slice(0, 10));
+  await expect(due).not.toHaveAccessibleName("Due: No due day");
+  // The day it already has is no choice: sent again, it would put back a day
+  // that someone else has changed meanwhile.
+  await page.waitForTimeout(1_000);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") sent += 1;
+  });
+  await due.click();
+  await expect(
+    page.getByRole("menuitem").and(page.locator(":focus")),
+  ).toHaveCount(1);
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await page.waitForTimeout(1_000);
+  expect(sent).toBe(0);
+
+  // Left with Tab, the reason is still there to read; Escape closes.
+  await due.click();
+  await expect(
+    page.getByRole("menuitem").and(page.locator(":focus")),
+  ).toHaveCount(1);
+  await field.focus();
+  await page.keyboard.type("01012020");
+  for (let press = 0; press < 5; press++) await page.keyboard.press("Tab");
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("alert")).toHaveText("Pick today or later.");
+  await expect(field).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(field).toBeHidden();
+  expect(sent).toBe(0);
+});
+
+test("Tab stays inside the Delete window", async ({ page, academy }) => {
+  await academy.signInAsAdmin();
+  await openNewTask(page, `tab ${Date.now().toString(36)}`);
+  await page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^More/u })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete task" }).click();
+  const window = page.getByRole("dialog", { name: "Delete this task?" });
+  await expect(window).toBeVisible();
+  const inside = () =>
+    window.evaluate((node) => node.contains(document.activeElement));
+  await expect.poll(inside).toBe(true);
+  for (let press = 0; press < 5; press++) await page.keyboard.press("Tab");
+  await expect(window).toBeVisible();
+  expect(await inside()).toBe(true);
+  // Also after a press on its own words.
+  await window.getByText("Delete this task?").click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(window).toBeVisible();
+  expect(await inside()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+  await expect(
+    page.getByRole("complementary", { name: "Task details" }),
+  ).toBeVisible();
+});
