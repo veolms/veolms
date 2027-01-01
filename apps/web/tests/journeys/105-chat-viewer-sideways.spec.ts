@@ -92,9 +92,10 @@ test("taps show and hide the buttons, and two at a side jump ten seconds", async
   await page.touchscreen.tap(720, 200);
   await page.touchscreen.tap(720, 200);
   await expect
-    .poll(async () => (await viewerVideo(page)).seconds)
+    // Shorter than nine seconds: playing on alone does not get there.
+    .poll(async () => (await viewerVideo(page)).seconds, { timeout: 5_000 })
     .toBeGreaterThan(before + 9);
-  expect((await viewerVideo(page)).playing).toBe(true);
+  await plays(page);
 
   await press(page, "Pause");
   await expect(button(page, "Play")).toBeVisible();
@@ -251,6 +252,39 @@ test("the lock keeps every touch out until it is opened", async ({
   await expect(button(page, "Lock the screen")).toBeVisible();
   await press(page, "Back to the chat");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the first tap on Unlock counts after the phone took a finger away", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await press(page, "Lock the screen");
+  await expect(button(page, "Unlock the screen")).toBeVisible();
+  // Right after it, a second press on the button does not count.
+  await page.waitForTimeout(600);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (
+    type: "touchStart" | "touchCancel" | "touchEnd",
+    at?: object,
+  ) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: at ? [{ x: 0, y: 0, ...at, id: 1 }] : [],
+    });
+  // The phone's own swipe from the edge: the finger never comes up.
+  await touch("touchStart", { x: 422, y: 195 });
+  await touch("touchCancel");
+  await expect(button(page, "Unlock the screen")).toBeVisible();
+  const place = (await button(page, "Unlock the screen").boundingBox())!;
+  await touch("touchStart", {
+    x: place.x + place.width / 2,
+    y: place.y + place.height / 2,
+  });
+  await touch("touchEnd");
+  await expect(button(page, "Lock the screen")).toBeVisible();
 });
 
 test("the full screen button of an upright phone opens the same viewer", async ({

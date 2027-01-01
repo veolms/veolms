@@ -41,13 +41,22 @@ const pressId = (event: Event): string => {
 
 const holdBack = (event: Event) => {
   event.stopImmediatePropagation();
-  if (event.cancelable) event.preventDefault();
+  if (event.cancelable && event.type !== "touchstart") event.preventDefault();
 };
 
 const handle = (event: Event) => {
   const { type } = event;
   const ends = ENDS.includes(type);
+  // The phone may take a finger away without an end (its own swipe from the
+  // edge), and the next finger has the same number.
+  if (STARTS.includes(type)) heldBack.delete(pressId(event));
   if (!locked) {
+    if (type === "pointerdown") clickHeldBack = false;
+    // Pressed on the locked screen, let go after a key had unlocked it.
+    if (CLICKS.includes(type)) {
+      if (clickHeldBack && (event as MouseEvent).detail > 0) holdBack(event);
+      return;
+    }
     if (type === "keydown" && !(event as KeyboardEvent).repeat) {
       heldBack.delete(pressId(event));
       buttonKeys.delete(pressId(event));
@@ -124,7 +133,10 @@ const holdBackScroll = (event: Event) => holdBack(event);
 
 export function installScreenLockGuard(): void {
   for (const type of [...STARTS, ...MOVES, ...ENDS, ...CLICKS, ...KEYS]) {
-    window.addEventListener(type, handle, { capture: true, passive: false });
+    // Every page has these, and a scroll waits for a `touchstart` that may
+    // still be cancelled. While locked, `touchmove` below ends the scroll.
+    const passive = type === "touchstart";
+    window.addEventListener(type, handle, { capture: true, passive });
   }
 }
 
