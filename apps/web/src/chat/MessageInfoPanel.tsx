@@ -51,7 +51,7 @@ export function MessageInfoPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="relative bg-(--chat-bg) px-6 py-8">
           <div className="chat-wallpaper" aria-hidden="true" />
-          <div className="relative ml-auto w-fit max-w-[85%] rounded-lg rounded-tr-none bg-(--chat-out) px-2.5 py-1.5 text-[0.92rem] text-(--text) shadow-[0_1px_0.5px_rgb(0_0_0/0.13)]">
+          <div className="relative ml-auto w-fit max-w-[85%] rounded-[20px] rounded-tr-[6px] bg-(--chat-out) px-2.5 pt-2 pb-1.5 text-[0.92rem] text-(--text)">
             <span className="line-clamp-6 whitespace-pre-wrap break-words">
               {preview}
             </span>

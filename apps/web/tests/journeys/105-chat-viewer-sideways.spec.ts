@@ -152,6 +152,71 @@ test("sound and loudness carry over to the next file, and the last one is the en
   await expect(button(page, "Mute")).toHaveCount(0);
 });
 
+test("in the phone app, which dims its screen only for a video in its own full screen, a finger at the left still darkens the picture", async ({
+  page,
+  academy,
+}) => {
+  // The app as the page finds it: its screen stays as bright as it was.
+  await page.addInitScript(() => {
+    const listeners = new Set<(event: { data: string }) => void>();
+    const capabilities = ["getBrightness", "setBrightness"].map((name) => ({
+      path: `screen:${name}`,
+      kind: "function",
+    }));
+    Object.assign(window, {
+      NativeBridge: {
+        addEventListener: (
+          _type: string,
+          listener: (event: { data: string }) => void,
+        ) => listeners.add(listener),
+        removeEventListener: (
+          _type: string,
+          listener: (event: { data: string }) => void,
+        ) => listeners.delete(listener),
+        postMessage: (message: string) => {
+          const { id, operation } = JSON.parse(message);
+          const data = JSON.stringify({
+            type: "reply",
+            operation,
+            id,
+            status: "success",
+            result:
+              operation === "init"
+                ? {
+                    protocolVersion: 1,
+                    bridgeVersion: "1.0.0",
+                    sessionId: "app",
+                    capabilities,
+                  }
+                : 1,
+          });
+          setTimeout(() => {
+            for (const listener of listeners) listener({ data });
+          });
+        },
+      },
+    });
+  });
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  const dark = page.locator("[data-player-brightness-overlay]");
+  await expect(dark).toHaveCount(0);
+  await drag(page, [
+    { x: 90, y: 120 },
+    { x: 90, y: 276 },
+  ]);
+  await expect(dark).toBeAttached();
+
+  // The next video is as dark; upright it is bright again.
+  await press(page, "Next in this chat");
+  await expect(viewer(page, "upright-video.mp4")).toBeVisible();
+  await plays(page);
+  await expect(dark).toBeAttached();
+  await page.setViewportSize(UPRIGHT);
+  await expect(dark).toHaveCount(0);
+});
+
 test("the files come up with a pull, and one is picked by a tap or by sliding", async ({
   page,
   academy,
