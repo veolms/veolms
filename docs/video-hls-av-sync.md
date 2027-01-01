@@ -188,6 +188,10 @@ decision.
    `--frozen-lockfile`), in the same change as the core pin bump.
 3. Check on dev: React lecture 23, play, Quality → 360p, watch the time for
    30 s: it must keep counting from where it was.
+   After any release, run
+   `node apps/web/scripts/check-released-player.mjs https://example.com [build]`:
+   it tells whether the page served there loads the patched Shaka, and whose
+   player it is (`build`: what the release's own `player-build.txt` says).
 4. **Shaka upgrade:** the patch is for 5.2.7. `shaka-patch.test.ts` fails
    when it is missing. Re-check both bugs on the new version (they are
    upstream bugs; worth reporting to shaka-project) and port the patch.
@@ -197,6 +201,12 @@ decision.
 - `patches/shaka-player@5.2.7.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`:
   the Shaka fixes A and B (minified build that runs, plus the readable
   `lib/` sources).
+  Since 29 Dec 2026 it also holds a DASH fix (veolms#92): Shaka counted a
+  piece's size in bits, not bytes (still so in its newest version), and so
+  hardly ever dropped a piece too big for a line that got slower. An
+  automatic change of quality drops the piece under way only when it would
+  come too late and the other one sooner. Since 30 Dec 2026 the video held
+  counts for as long as it lasts at the speed it plays (at 2x, half).
 - `packages/video-player/src/engines/shaka/ShakaVideoEngine.ts`:
   `selectStepDownVariant` cuts at a piece start (fix C).
 - Tests: `__tests__/step-down-variant.test.ts` (cut position),

@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { PrefetchPageLinks } from "react-router";
 import type { CourseAccessResponse } from "@veolms/contracts";
 import {
   courseKeys,
@@ -24,11 +23,13 @@ import {
 } from "../services/learning-progress";
 import type { LearningProgressResumeContextResponse } from "@veolms/contracts";
 import {
-  getCoursePlayerPath,
+  getCourseOpeningPath,
+  getStoredCourseLesson,
   getStoredCourseLessonId,
 } from "./coursePlayerNavigation";
 import { requestLessonAutoplay } from "./lessonAutoplayRequest";
 import { persistentLearningPlayerHostBody } from "../routing/prerenderedBodies";
+import { PrefetchRoute } from "../routing/PrefetchRoute";
 import { peekLastPlayedLesson } from "./lessonPositionOutbox";
 import { beginLessonOpening } from "./lessonOpeningState";
 
@@ -72,15 +73,25 @@ const resumeOf = (
   return lesson?.lessonNumber ?? null;
 };
 
+const opensAsCourseAddress = (target: LessonOpenTarget) =>
+  target.lesson === "course" ||
+  (target.lesson === "resume" && target.review === true);
+
+/**
+ * The lesson the course's own address opens, or undefined to leave it to that
+ * address: a lesson kept by its id is found in the course's list there.
+ */
+const getCourseAddressLesson = (courseKey: string) =>
+  getStoredCourseLesson(courseKey).uuid
+    ? undefined
+    : getStoredCourseLessonId(courseKey);
+
 /** The lesson, when it can be told without asking the server. */
 function readLesson(
   queryClient: QueryClient,
   target: LessonOpenTarget,
 ): number | null {
   if (typeof target.lesson === "number") return target.lesson;
-  if (target.lesson === "course" || target.review) {
-    return getStoredCourseLessonId(target.courseKey);
-  }
   // Played in this tab since the server was last told: newer than it.
   const playedHere = peekLastPlayedLesson(target.courseKey);
   if (playedHere) return playedHere;
@@ -110,7 +121,10 @@ function readLesson(
 async function resolveLesson(
   queryClient: QueryClient,
   target: LessonOpenTarget,
-): Promise<number> {
+): Promise<number | undefined> {
+  if (opensAsCourseAddress(target)) {
+    return getCourseAddressLesson(target.courseKey);
+  }
   const known = readLesson(queryClient, target);
   if (known) return known;
   const asked = await fetchCourseAccess(queryClient, target.courseKey)
@@ -120,7 +134,7 @@ async function resolveLesson(
         .then(resumeOf)
         .catch(() => null),
     );
-  return asked ?? getStoredCourseLessonId(target.courseKey);
+  return asked ?? getCourseAddressLesson(target.courseKey);
 }
 
 /**
@@ -135,6 +149,7 @@ export function readyLessonToOpen(
   queryClient: QueryClient,
   courseKey: string,
   lessonNumber: number,
+  lessonId?: string,
 ): void {
   void prefetchCoursePage(queryClient, courseKey);
   void prefetchLearningProgressSnapshot(queryClient, courseKey);
@@ -142,6 +157,7 @@ export function readyLessonToOpen(
   void import("./earlyHlsPreload").then(({ preloadLessonPlayback }) =>
     preloadLessonPlayback(courseKey, lessonNumber, {
       segments: READY_SEGMENTS,
+      lessonId,
     }),
   );
 }
@@ -159,9 +175,10 @@ export interface LessonOpenIntent {
   handlers: IntentHandlers;
   /**
    * Opens the lesson playing: `go` is given the lesson's number and does the
-   * navigating (the lesson's address is `getCoursePlayerPath`).
+   * navigating (the address is `getCourseOpeningPath`). Without a number the
+   * course's own address decides.
    */
-  open: (go: (lessonNumber: number) => void) => void;
+  open: (go: (lessonNumber: number | undefined) => void) => void;
   /** Readies the lesson now, as a hover does. */
   ready: () => void;
   /** The lesson page's code and stylesheets once readied; render it. */
@@ -184,8 +201,16 @@ function useIntentCore(
   const readyTarget = useCallback(
     (target: LessonOpenTarget) => {
       void resolveLesson(queryClient, target).then((lessonNumber) => {
-        setReadiedPath(getCoursePlayerPath(target.courseKey, lessonNumber));
-        readyLessonToOpen(queryClient, target.courseKey, lessonNumber);
+        const { courseKey } = target;
+        setReadiedPath(getCourseOpeningPath(courseKey, lessonNumber));
+        readyLessonToOpen(
+          queryClient,
+          courseKey,
+          lessonNumber ?? getStoredCourseLessonId(courseKey),
+          lessonNumber === undefined
+            ? (getStoredCourseLesson(courseKey).uuid ?? undefined)
+            : undefined,
+        );
       });
     },
     [queryClient],
@@ -210,19 +235,23 @@ function useIntentCore(
   }, [cancel, queryClient, readyTarget, targetRef]);
 
   const open = useCallback(
-    (go: (lessonNumber: number) => void) => {
+    (go: (lessonNumber: number | undefined) => void) => {
       cancel();
       const target = targetRef.current;
       if (!target) return;
       // Answered at once, before the wait below for the lesson's number and
       // the lesson page's code.
       beginLessonOpening();
-      const proceed = (lessonNumber: number) => {
+      const proceed = (lessonNumber: number | undefined) => {
         // Pressed to watch: it opens playing (the press lets it play with
         // sound), whether or not the readied video is in yet.
         requestLessonAutoplay(target.courseKey);
         go(lessonNumber);
       };
+      if (opensAsCourseAddress(target)) {
+        proceed(getCourseAddressLesson(target.courseKey));
+        return;
+      }
       const known = readLesson(queryClient, target);
       if (known) {
         proceed(known);
@@ -232,7 +261,7 @@ function useIntentCore(
       const fallback = window.setTimeout(() => {
         if (settled) return;
         settled = true;
-        proceed(getStoredCourseLessonId(target.courseKey));
+        proceed(getCourseAddressLesson(target.courseKey));
       }, PRESS_WAIT_MS);
       void resolveLesson(queryClient, target).then((lessonNumber) => {
         if (settled) return;
@@ -267,7 +296,9 @@ function useIntentCore(
     handlers,
     open,
     ready,
-    pageLinks: readiedPath ? <PrefetchPageLinks page={readiedPath} /> : null,
+    pageLinks: readiedPath ? (
+      <PrefetchRoute page={readiedPath} routeId="learning" />
+    ) : null,
   };
 }
 
@@ -325,7 +356,7 @@ export function useLessonListOpenIntent(courseKey: string | null) {
     [core.handlers, pick],
   );
   const open = useCallback(
-    (lessonNumber: number, go: (lessonNumber: number) => void) => {
+    (lessonNumber: number, go: (lessonNumber: number | undefined) => void) => {
       pick(lessonNumber);
       core.open(go);
     },

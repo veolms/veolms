@@ -144,6 +144,33 @@ test("a package file no test imports runs that package's own unit tests", () => 
   assert.deepEqual(s.packageUnit, ["packages/video-player/src/p.test.ts"]);
 });
 
+test("the web app's and the VS Code extension's own unit tests are picked", () => {
+  const web = "apps/web/src/lib/crop-picture.test.ts";
+  const editor = "apps/vscode-extension/src/test/auth.test.ts";
+  const s = pick([web, editor]);
+  assert.deepEqual(s.packageUnit, [editor, web]);
+});
+
+test("an extension file no test imports runs the extension's own unit tests", () => {
+  const editor = "apps/vscode-extension/src/test/auth.test.ts";
+  const s = pick(["apps/vscode-extension/media/guide.html"], {
+    allTests: {
+      ...allTests,
+      packageUnit: [...allTests.packageUnit, editor],
+    },
+  });
+  assert.deepEqual(s.packageUnit, [editor]);
+});
+
+test("a hit in the web app does not stand in for the package's own unit tests", () => {
+  const web = "apps/web/src/lib/crop-picture.test.ts";
+  const s = pick(["packages/video-player/src/x.ts"], {
+    testsFor: (file) => [{ test: web, chain: [file, web] }],
+    flowsFor: () => ({ flows: [], via: "not used by the API" }),
+  });
+  assert.deepEqual(s.packageUnit, [web, "packages/video-player/src/p.test.ts"]);
+});
+
 test("a last failure whose file is gone is not run again", () => {
   const s = pick([], {
     lastFailed: [
@@ -158,6 +185,15 @@ test("unmapped web file is reported and runs no journeys", () => {
   const s = pick(["apps/web/src/x/Y.tsx"]);
   assert.deepEqual(s.journeys, []);
   assert.deepEqual(s.notCoveredByJourney, ["apps/web/src/x/Y.tsx"]);
+});
+
+test("a web file no rule covers runs the short set, and is still reported", () => {
+  const short = "apps/web/tests/journeys/15-chat-mentions.spec.ts";
+  const withShortSet = { rules: { ...rules, sharedWeb: [short] } };
+  const s = pick(["apps/web/src/x/Y.tsx"], withShortSet);
+  assert.deepEqual(s.journeys, [short]);
+  assert.deepEqual(s.notCoveredByJourney, ["apps/web/src/x/Y.tsx"]);
+  assert.deepEqual(pick(["docs/x.md"], withShortSet).journeys, []);
 });
 
 test("area rule picks its flows and journeys", () => {

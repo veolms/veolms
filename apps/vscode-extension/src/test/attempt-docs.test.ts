@@ -9,6 +9,7 @@ import type { CodingFile } from "@veolms/contracts";
 
 import { createAttemptDocs, type DocsLab } from "../attempt-docs.ts";
 import { createAttempts } from "../attempts.ts";
+import { writeLabState } from "../lab-state.ts";
 
 const report = (passed: number, total: number): CheckReport => ({
   durationMs: 1,
@@ -43,7 +44,7 @@ describe("attempt docs", () => {
     const log: string[] = [];
     const lines: string[] = [];
     const written: Array<[string, string]> = [];
-    const diffs: Array<[string, string, string]> = [];
+    const diffs: Array<[{ scheme: string; path: string }, string, string]> = [];
     let picks: string[] = [];
     const docs = createAttemptDocs({
       attempts,
@@ -126,7 +127,7 @@ describe("attempt docs", () => {
       "v1",
     );
     await s.docs.compare(lab, 1);
-    const path = s.diffs[0]![0];
+    const path = s.diffs[0]![0].path;
     who = "u2"; // B signs in and has an attempt 1 of their own
     await s.attempts.add(
       lab.labKey,
@@ -242,16 +243,28 @@ describe("attempt docs", () => {
       { attemptId: "a1", suiteHash: "h", status: "confirmed" },
     );
     await s.docs.compare(lab, 1);
-    assert.equal(s.diffs[0]![2], "server.js (attempt 1 ↔ now)");
-    assert.match(s.diffs[0]![0], /\/1\/server\.js$/);
+    assert.equal(s.diffs[0]![2], "server.js (try 1 ↔ now)");
+    assert.equal(s.diffs[0]![0].scheme, "procodrr-attempt");
+    assert.match(s.diffs[0]![0].path, /\/1\/server\.js$/);
     assert.equal(s.diffs[0]![1], join("/lab", "server.js"));
     assert.deepEqual(s.picks(), ["util.js"]);
-    assert.equal(s.diffs[1]![2], "util.js (attempt 1 ↔ now)");
-    assert.ok(
-      s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
-    );
+    assert.equal(s.diffs[1]![2], "util.js (try 1 ↔ now)");
+    assert.ok(s.lines.some((l) => l.includes("5 of 8 checks passed (try 1)")));
     // A fail the server agreed with is a fail, not "confirmed".
     assert.ok(!s.lines.some((l) => l.includes("Confirmed by")));
+  });
+
+  it("looking at an old attempt does not show the terminal", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "1" }],
+      report(5, 8),
+      "v1",
+    );
+    await s.docs.compare(lab, 1);
+    assert.ok(!s.log.includes("show"));
+    assert.ok(s.lines.length > 0); // still written, for whoever opens the terminal
   });
 
   it("compare says confirmed for a confirmed pass", async () => {
@@ -273,6 +286,39 @@ describe("attempt docs", () => {
     });
     await s.docs.compare(lab, 1);
     assert.ok(s.lines.some((l) => l.includes("Confirmed by ProCodrr")));
+  });
+
+  it("restore writes nothing into a folder that holds another account's work", async () => {
+    const folder = await mkdtemp(join(dir, "lab-"));
+    await writeLabState(folder, {
+      site: "site",
+      courseId: crypto.randomUUID(),
+      lessonId: null,
+      assignmentId: crypto.randomUUID(),
+      versionId: "v1",
+      kind: "node",
+      entry: "server.js",
+      syncedAt: null,
+      files: {},
+      readOnly: {},
+      account: "A",
+    });
+    let who = "B";
+    const s = setup([{ path: "server.js", content: "now" }], async () => who);
+    const add = () =>
+      s.attempts.add(
+        lab.labKey,
+        [{ path: "server.js", content: "old" }],
+        report(1, 1),
+        "v1",
+      );
+    await add();
+    assert.equal(await s.docs.restore({ ...lab, folder }, 1), false);
+    assert.deepEqual(s.written, []);
+    assert.ok(s.lines.some((l) => l.includes("another account")));
+    who = "A";
+    await add();
+    assert.equal(await s.docs.restore({ ...lab, folder }, 1), true);
   });
 
   it("a restored attempt is never sent", async () => {

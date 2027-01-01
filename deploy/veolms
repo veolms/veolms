@@ -5,6 +5,12 @@ cd "$(dirname "$0")"
 [ -f .env ] || { echo "No .env here. Run ./install.sh first." >&2; exit 1; }
 dc() { docker compose --env-file .env "$@"; }
 env_value() { { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+site_url() {
+  local port
+  port="$(env_value HTTPS_PORT)"
+  if [ -n "$port" ] && [ "$port" != "443" ]; then port=":$port"; else port=""; fi
+  echo "https://$(env_value VEOLMS_DOMAIN)$port"
+}
 
 backup() {
   mkdir -p backups
@@ -58,8 +64,7 @@ case "${1:-help}" in
       if [ -n "$code" ]; then echo "Your sign-in code for $email: $code (valid for 10 minutes)"; else echo "A code was sent to $email."; fi
       exit 0
     fi
-    site="https://$(env_value VEOLMS_DOMAIN)"; port="$(env_value HTTPS_PORT)"
-    [ -n "$port" ] && [ "$port" != "443" ] && site="$site:$port"
+    site="$(site_url)"
     before="$(last_code)"
     printf '  Open %s, choose Sign in and enter %s.\n  Your code appears here. Press Enter to skip.\n\n    Waiting' "$site" "$email"
     for _ in $(seq 1 200); do
@@ -73,28 +78,8 @@ case "${1:-help}" in
     done
     printf '\n  No code was asked for. Run ./veolms login %s when you are ready.\n' "$email"
     ;;
-  first-login)
-    # The installer calls this at the end: the owner's first code, if they have not set up email.
-    if [ -s .first-login ]; then
-      email="$(cat .first-login)"
-      bash "$0" login "$email" || true
-      rm -f .first-login
-    fi
-    ;;
-  done)
-    # What is set up and what is left, after the install.
-    domain="$(env_value VEOLMS_DOMAIN)"; port="$(env_value HTTPS_PORT)"
-    site="https://$domain"; [ -n "$port" ] && [ "$port" != "443" ] && site="$site:$port"
-    bold=$'\e[1m'; green=$'\e[32m'; dim=$'\e[2m'; reset=$'\e[0m'
-    mark() { if [ -n "$2" ]; then printf '    %s✓%s %s\n' "$green" "$reset" "$1"; else printf '    %s·%s %s  %s%s%s\n' "$dim" "$reset" "$1" "$dim" "$3" "$reset"; fi; }
-    printf '\n  %s%sThank you for choosing VeoLMS!%s\n\n' "$green" "$bold" "$reset"
-    printf '  Your academy is live:  %s%s%s\n\n' "$bold" "$site" "$reset"
-    mark "Video and photo storage" "$(env_value STORAGE_BUCKET)" "not set up: ./veolms settings storage"
-    mark "Email for sign-in codes" "$([ "$(env_value EMAIL_TRANSPORT)" = smtp ] && echo 1)" "not set up: ./veolms settings email"
-    mark "Sign in with Google for learners" "$(env_value GOOGLE_CLIENT_ID)" "not set up: ./veolms settings google_sign_in"
-    mark "Razorpay payments" "$(env_value RAZORPAY_KEY_ID)" "not set up: ./veolms settings payments"
-    printf '\n  Guides: https://veolms.org/docs     Everyday commands: cd %s && ./veolms help\n\n' "$PWD"
-    ;;
+  # v0.1.4's get.sh still calls these after an update; the installer prints what they did.
+  first-login|done) ;;
   settings)
     # Email, Google sign-in, storage, payments, Cloudflare DNS: asks for the
     # keys (hidden), saves them, restarts and tests. No AI involved.
@@ -107,7 +92,25 @@ case "${1:-help}" in
     VEOLMS_INSTALL_COMMAND="cd $(printf '%q' "$PWD") && bash ./install.sh${image:+ --image $(printf '%q' "$image")}" \
       sh ./helper.sh server ai "$@" ;;
   setup-key)
-    echo "https://$(env_value VEOLMS_DOMAIN)/setup#key=$(env_value SETUP_TOKEN)" ;;
+    echo "$(site_url)/setup#key=$(env_value SETUP_TOKEN)" ;;
+  domain)
+    [ -n "${2:-}" ] || { echo "Usage: ./veolms domain learn.example.com [--force]" >&2; exit 1; }
+    # Tidied as install.sh does: "https://Learn.Example.com/x" is learn.example.com.
+    name="${2#http://}"; name="${name#https://}"; name="${name%%/*}"; name="${name,,}"
+    if [ "${3:-}" != "--force" ] && [ "$name" != "localhost" ] && command -v getent >/dev/null 2>&1 \
+      && [ -z "$(getent ahostsv4 "$name" 2>/dev/null || true)" ]; then
+      echo "$name does not point anywhere yet, so nothing was changed." >&2
+      echo "Add an A record for it to this server's IP first, or add --force to change it anyway." >&2
+      exit 1
+    fi
+    echo "People must sign in again on the new address."
+    echo "Passkeys made on the old address stop working: use a code plus the authenticator app or a recovery code, then add a new passkey."
+    todo=""
+    [ -z "$(env_value GOOGLE_CLIENT_ID)" ] || todo="the redirect address at Google"
+    [ -z "$(env_value RAZORPAY_KEY_ID)" ] || todo="${todo:+$todo and }the webhook address at Razorpay"
+    [ -z "$todo" ] || echo "Update $todo to the new domain."
+    image="$(env_value VEOLMS_IMAGE)"
+    exec bash ./install.sh --domain "$2" ${image:+--image "$image"} ;;
   backup) backup ;;
   restore)
     file="${2:-}"; [ -f "$file" ] || { echo "Usage: ./veolms restore backups/<file>.sql.gz" >&2; exit 1; }
@@ -160,8 +163,9 @@ VeoLMS commands (run from the deploy folder):
   ./veolms status        Is everything running?
   ./veolms logs [svc]    Live logs (api, caddy, postgres, web-build). Ctrl+C to stop.
   ./veolms codes         Sign-in codes, while email is not set up yet
-  ./veolms setup-key     The one-time admin setup link again
-  ./veolms settings     Set up email, Google sign-in, storage or payments (asks, tests)
+  ./veolms setup-key     The one-time setup link again
+  ./veolms domain NAME   Move to your own domain (learn.example.com)
+  ./veolms settings      Set up email, Google sign-in, storage or payments (asks, tests)
   ./veolms ai            Let your AI check, repair or finish this install
   ./veolms restart       Apply changes you made in .env
   ./veolms start | stop  Start or stop VeoLMS

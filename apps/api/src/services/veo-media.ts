@@ -140,7 +140,13 @@ export function createVeoMediaClient(
   if (!url || !key) return null;
   const base = `${url.replace(/\/+$/u, "")}/v1`;
 
-  async function call<T>(method: string, path: string, body?: unknown) {
+  async function call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ) {
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const response = await fetchImpl(`${base}${path}`, {
       method,
       headers: {
@@ -148,7 +154,7 @@ export function createVeoMediaClient(
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const json = (await response.json().catch(() => null)) as
       (T & { error?: { code?: string; message?: string } }) | null;
@@ -185,18 +191,22 @@ export function createVeoMediaClient(
       ),
     completeUpload: (id: string) =>
       call<{ video: VeoMediaVideo }>("POST", `${video(id)}/upload-complete`),
-    getVideo: (id: string) => call<{ video: VeoMediaVideo }>("GET", video(id)),
+    getVideo: (id: string, signal?: AbortSignal) =>
+      call<{ video: VeoMediaVideo }>("GET", video(id), undefined, signal),
     getProgress: (id: string) =>
       call<{ percent: number }>("GET", `${video(id)}/progress`),
     playback: (
       id: string,
       body: { ttl_seconds?: number; viewer_id?: string },
     ) =>
-      call<{ hls: string; dash: string; expires_at: string; final?: boolean }>(
-        "POST",
-        `${video(id)}/playback`,
-        body,
-      ),
+      call<{
+        hls: string;
+        dash: string;
+        /** A signed link to a JPEG; null when the video has none. */
+        poster?: string | null;
+        expires_at: string;
+        final?: boolean;
+      }>("POST", `${video(id)}/playback`, body),
     deleteVideo: (id: string) => call<unknown>("DELETE", video(id)),
   };
 }

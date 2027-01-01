@@ -1,46 +1,60 @@
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
-import type { TaskPriority } from "@veolms/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
+import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
+import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import type { TaskPerson } from "@veolms/contracts";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useParams } from "react-router";
+import {
+  isItemStillOpen,
+  useItemNavigate,
+} from "../navigation/useItemNavigate";
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
-import { FilterChips } from "../components/FilterChips";
+import { filterControlClasses } from "../components/FilterBar";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
+import { StatBoxes } from "../components/StatBoxes";
+import { useStartDirectChat } from "../chat/useStartDirectChat";
+import { useCompactList } from "../coupons/useCompactList";
+import { useStableHandlers } from "../learning/discussion/useStableHandlers";
 import { useCapabilities } from "../services/authorization";
-import {
-  useTasks,
-  useTaskStats,
-  useTaskTeam,
-  type TaskFilters,
-} from "../services/tasks";
+import { useTasks, useTaskStats, useTaskTeam } from "../services/tasks";
 import {
   getApplicationScrollElement,
   scrollApplicationTo,
-  withKeepScroll,
 } from "../shell/applicationScroll";
-import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
-import { SupportSelect } from "../support/SupportSelect";
-import { SearchField } from "../team/TeamBits";
-import { NewTaskDialog } from "./NewTaskDialog";
-import { TaskCard } from "./TaskCard";
-import { TaskPanel } from "./TaskPanel";
+import { useExtensionPageSidebarPreferences } from "../shell/extensionPageOutlet";
+import { getNavigationIconColor } from "../shell/navigation";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { useAuthStore } from "../store/auth.store";
+import { NEW_TASK, TaskPanel } from "./TaskPanel";
+import { taskColumns, taskOpenColumns, TaskRow } from "./TaskRow";
 import { tasksPageClasses } from "./taskLayout";
-import { TeamOverview } from "./TeamOverview";
-
-type View = "mine" | "given" | "team";
-type StatusChip =
-  "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
-const ANY = "any";
-const PRIORITY_ORDER: readonly TaskPriority[] = [
-  "urgent",
-  "high",
-  "medium",
-  "low",
-];
+import { TasksFiltersBar } from "./TasksFiltersBar";
+import { TaskProfileContext } from "./TaskProfile";
+import { TASK_OVERDUE_TONE } from "./taskCatalog";
+import {
+  focusNewTaskButton,
+  focusRowIfLost,
+  useListKeyboard,
+} from "./useListKeyboard";
+import { useStableOrder } from "./useStableOrder";
+import { useTaskChanges } from "./useTaskChanges";
+import { belongsInList, useTasksFilter } from "./useTasksFilter";
 
 /** /tasks(/:taskId): what is given to you, what you gave, and (for the team lead) everyone's. */
 export function TasksPage() {
@@ -48,248 +62,202 @@ export function TasksPage() {
   if (capabilities.isLoading) return <PageSkeleton />;
   const canSeeTeam =
     capabilities.can("tasks.read") || capabilities.can("tasks.manage");
-  return <Tasks canSeeTeam={canSeeTeam} />;
+  return (
+    <Tasks canSeeTeam={canSeeTeam} manages={capabilities.can("tasks.manage")} />
+  );
 }
 
-function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
+/** One list, so that rows waiting for the team are not drawn again. */
+const NO_PEOPLE: readonly TaskPerson[] = [];
+
+function Tasks({
+  canSeeTeam,
+  manages,
+}: {
+  canSeeTeam: boolean;
+  manages: boolean;
+}) {
   const { taskId } = useParams();
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const requested = params.get("view");
-  const view: View =
-    requested === "given"
-      ? "given"
-      : requested === "team" && canSeeTeam
-        ? "team"
-        : "mine";
-  // "N open tasks" in a chat opens the list of that chat's tasks.
-  const roomParam = params.get("room");
-  const roomId =
-    roomParam && /^[0-9a-f-]{36}$/i.test(roomParam) ? roomParam : undefined;
-  const stats = useTaskStats(view, roomId);
-  const team = useTaskTeam(view === "team");
-
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  const [chip, setChip] = useState<StatusChip>("open");
-  const [assignee, setAssignee] = useState<string>(ANY);
-  const [priority, setPriority] = useState<string>(ANY);
-  const [sort, setSort] = useState<TaskFilters["sort"]>("newest");
-  const [creating, setCreating] = useState(false);
-  // Filters belong to one view.
-  useEffect(() => {
-    setChip("open");
-    setAssignee(ANY);
-    setPriority(ANY);
-  }, [view]);
-
-  const filters = useMemo<TaskFilters>(
-    () => ({
-      scope: view,
-      sort,
-      ...(roomId ? { roomId } : {}),
-      ...(chip === "overdue"
-        ? { overdue: "1" as const }
-        : chip === "stuck"
-          ? { stuck: "1" as const }
-          : chip !== "all"
-            ? { status: chip }
-            : {}),
-      ...(assignee !== ANY ? { assignee } : {}),
-      ...(priority !== ANY ? { priority: priority as TaskPriority } : {}),
-      ...(search ? { search } : {}),
-    }),
-    [view, sort, roomId, chip, assignee, priority, search],
+  const navigateItem = useItemNavigate();
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const sidebarPreferences = useExtensionPageSidebarPreferences();
+  const [teamWanted, setTeamWanted] = useState(false);
+  const wantTeam = useCallback(() => setTeamWanted(true), []);
+  const namesAPerson = new URLSearchParams(
+    typeof window === "undefined" ? "" : window.location.search,
+  ).has("assignee");
+  const team = useTaskTeam(teamWanted || namesAPerson);
+  const people = team.data?.people;
+  const filter = useTasksFilter({
+    returnTo: {
+      path: taskId && taskId !== NEW_TASK ? `/tasks/${taskId}` : "/tasks",
+      list: "/tasks",
+    },
+    canSeeTeam,
+  });
+  const { view, roomId, filters } = filter;
+  // The numbers are of the list's person, whatever else is filtered.
+  const stats = useTaskStats(view, roomId, true, filter.assignee);
+  const teamStats = useTaskStats("team", undefined, canSeeTeam && teamWanted);
+  const teamCounts = useDeferredValue(teamStats.data?.people);
+  const noteOf = useCallback(
+    (userId: string) => {
+      if (!teamCounts) return undefined;
+      const counts = teamCounts.find((row) => row.person?.id === userId);
+      if (
+        !counts ||
+        !(counts.todo + counts.doing + counts.review + counts.overdue)
+      )
+        return "No open tasks";
+      return (
+        <>
+          {counts.todo} to do, {counts.doing} doing, {counts.review} in review
+          {counts.overdue ? (
+            <span className={TASK_OVERDUE_TONE}>
+              , {counts.overdue} overdue
+            </span>
+          ) : null}
+        </>
+      );
+    },
+    [teamCounts],
   );
+
+  const list = useTasks(filters);
+  const keepKeyboard = useListKeyboard();
+  const changes = useTaskChanges((task) =>
+    belongsInList(task, filter, viewerId),
+  );
+  // A changed task stays where it is until the filters or the order change.
+  const loaded = useStableOrder(
+    list.data?.pages.flatMap((page) => page.items) ?? [],
+    JSON.stringify(filters),
+    list.isFetching,
+  );
+  // The team is asked for at the first touch, and every row's menu holds it:
+  // the rows take it a few at a time, or it held a phone still in the middle
+  // of the scroll that the touch began.
+  const rowTeam = useDeferredValue(people ?? NO_PEOPLE);
+  const total = list.data?.pages.at(-1)?.total;
+  const quarterHour = Math.floor(Date.now() / 900_000);
+
   const latestView = useRef({ taskId, filters });
   useEffect(() => {
     latestView.current = { taskId, filters };
   });
-  const list = useTasks(filters);
-  const tasks = list.data?.pages.flatMap((page) => page.items) ?? [];
-
   // The open task is kept in the address, so it can be shared and reloaded.
-  // Stepping to the next one replaces the entry rather than adding to it.
   const select = (nextId: string | null) => {
-    const query = new URLSearchParams();
-    if (view !== "mine") query.set("view", view);
-    if (roomId) query.set("room", roomId);
-    const suffix = query.size ? `?${query}` : "";
-    void navigate(`/tasks${nextId ? `/${nextId}` : ""}${suffix}`, {
-      replace: Boolean(taskId),
-      state: withKeepScroll(null),
-    });
+    navigateItem(
+      `/tasks${nextId ? `/${nextId}` : ""}${window.location.search}`,
+      { open: Boolean(taskId), closes: nextId === null },
+    );
   };
-  const selectedIndex = tasks.findIndex((task) => task.id === taskId);
-  const prevId = selectedIndex > 0 ? tasks[selectedIndex - 1]?.id : undefined;
-  const nextId = selectedIndex >= 0 ? tasks[selectedIndex + 1]?.id : undefined;
+  const selectedIndex = loaded.findIndex((task) => task.id === taskId);
+  const prevId = selectedIndex > 0 ? loaded[selectedIndex - 1]?.id : undefined;
+  const nextId = selectedIndex >= 0 ? loaded[selectedIndex + 1]?.id : undefined;
 
-  const withRoom = (path: string) =>
-    roomId ? `${path}${path.includes("?") ? "&" : "?"}room=${roomId}` : path;
-  const open = stats.data ? stats.data.todo + stats.data.doing : undefined;
-  const chips = [
-    { id: "open" as const, label: "Open", count: open },
-    { id: "todo" as const, label: "To do", count: stats.data?.todo },
-    { id: "doing" as const, label: "Doing", count: stats.data?.doing },
-    { id: "done" as const, label: "Done", count: stats.data?.done },
-    { id: "overdue" as const, label: "Overdue", count: stats.data?.overdue },
-    { id: "stuck" as const, label: "Stuck", count: stats.data?.stuck },
-    { id: "all" as const, label: "All" },
-  ];
-  const filtered =
-    search || chip !== "open" || assignee !== ANY || priority !== ANY;
+  const { ref, filterBarRef, compact } = useCompactList();
+  const beside = Boolean(taskId) && !compact;
+  const openChat = useStartDirectChat({ onError: changes.say });
+  const { onMessage, ...rowHandlers } = useStableHandlers({
+    change: changes.change,
+    forward: changes.forward,
+    onMessage: openChat.openDirectByUserId,
+    // Pressed again, the open one closes.
+    onOpen: (id: string) =>
+      select(id === taskId && isItemStillOpen("/tasks") ? null : id),
+  });
+  // The same until the counts change: a new one would draw every row's faces.
+  const profiles = useMemo(
+    () => ({ viewerId, noteOf, onMessage, onWanted: wantTeam }),
+    [viewerId, noteOf, onMessage, wantTeam],
+  );
+
+  // Beyond which of the three lists it is: something to take off.
+  const canClear = Boolean(
+    filter.search ||
+    filter.statusInUse ||
+    filter.priority.selected.length ||
+    filter.assignee,
+  );
+  const color = getNavigationIconColor("Tasks", sidebarPreferences);
+  // A sheet or slide-over shuts the page off, to a screen reader too: the
+  // message, and its Undo, then go inside it.
+  const covered = useSidePanelVariant() !== "desktop" && Boolean(taskId);
+  const notice = changes.notice ? (
+    <div
+      role="status"
+      data-task-undo={changes.notice.taskId}
+      className="fixed bottom-[calc(1.5rem+var(--app-inset-bottom,0px))] left-1/2 z-1500 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-(--text) px-4 py-2.5 text-sm font-semibold text-(--canvas) shadow-lg max-[780px]:bottom-[calc(5rem+var(--app-inset-bottom,0px)+var(--side-panel-below-edge,0px))]"
+    >
+      {changes.notice.text}
+      {changes.notice.undo ? (
+        <button
+          type="button"
+          aria-disabled={changes.notice.saving || undefined}
+          onClick={changes.notice.saving ? undefined : changes.notice.undo}
+          className="aria-disabled:cursor-progress aria-disabled:opacity-55 min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
+        >
+          Undo
+        </button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
-    <main className={tasksPageClasses} aria-labelledby="tasks-title">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <PageHeading
-          id="tasks-title"
-          title="Tasks"
-          description="What is given to you, what you gave, and how it is going."
-        />
-        <div className="flex min-w-60 flex-1 items-center justify-end gap-2.5 max-sm:w-full max-sm:flex-col-reverse max-sm:items-stretch">
-          <SearchField
-            value={searchInput}
-            onChange={setSearchInput}
-            label="Search tasks"
-            placeholder="Search by title, text or #number"
-            shortcut
-            className="max-w-sm max-sm:max-w-none"
-          />
-          <Button
-            motion="static"
-            elevation="flat"
-            onClick={() => setCreating(true)}
-          >
-            <Plus size={16} weight="bold" aria-hidden="true" />
-            New task
-          </Button>
-        </div>
-      </div>
-
-      {roomId ? (
-        <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
-          Only the tasks made in{" "}
-          <span className="font-semibold text-(--text)">
-            {tasks.find((task) => task.source.roomTitle)?.source.roomTitle ??
-              "one chat"}
-          </span>
-          <Link
-            to={view === "mine" ? "/tasks" : `/tasks?view=${view}`}
-            className="font-semibold text-(--accent) hover:underline"
-          >
-            Show all tasks
-          </Link>
-        </p>
-      ) : null}
-
-      <nav
-        aria-label="Tasks"
-        className="flex gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+    <TaskProfileContext value={profiles}>
+      <main
+        ref={ref}
+        onFocus={keepKeyboard}
+        className={`@container ${tasksPageClasses} gap-0!`}
+        aria-labelledby="tasks-title"
       >
-        <ViewTab
-          to={withRoom("/tasks")}
-          active={view === "mine"}
-          label="My tasks"
-        />
-        <ViewTab
-          to={withRoom("/tasks?view=given")}
-          active={view === "given"}
-          label="Given by me"
-        />
-        {canSeeTeam ? (
-          <ViewTab
-            to={withRoom("/tasks?view=team")}
-            active={view === "team"}
-            label="Team"
-          />
+        <TasksHeading color={color} onNewTask={() => select(NEW_TASK)} />
+
+        <StatBoxes stats={taskStatBoxes(stats.data)} />
+
+        {roomId ? (
+          <p className="m-0 mb-3 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
+            Only the tasks made in{" "}
+            <span className="font-semibold text-(--text)">
+              {loaded.find((task) => task.source.roomTitle)?.source.roomTitle ??
+                "one chat"}
+            </span>
+            <button
+              type="button"
+              onClick={filter.showAllChats}
+              className="cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+            >
+              Show all tasks
+            </button>
+          </p>
         ) : null}
-      </nav>
 
-      <FilterChips
-        ariaLabel="Filter by status"
-        items={chips}
-        value={chip}
-        onChange={setChip}
-      />
-
-      {view === "team" && stats.data?.people ? (
-        <TeamOverview
-          people={stats.data.people}
-          selectedId={assignee !== ANY && assignee !== "none" ? assignee : null}
-          onSelect={(personId) => setAssignee(personId ?? ANY)}
+        <TasksFiltersBar
+          ref={filterBarRef}
+          compact={compact}
+          total={total}
+          filter={filter}
+          canSeeTeam={canSeeTeam}
+          team={people ?? []}
+          viewerId={viewerId}
+          onTeamWanted={wantTeam}
         />
-      ) : null}
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        <p className="m-0 mr-auto text-sm text-(--muted)">
-          {list.data
-            ? `${tasks.length}${list.hasNextPage ? "+" : ""} ${tasks.length === 1 ? "task" : "tasks"}`
-            : ""}
-        </p>
-        <div className="ml-auto flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
-          {view === "team" ? (
-            <SupportSelect
-              value={assignee}
-              onValueChange={setAssignee}
-              ariaLabel="Assignee"
-              className="w-48 max-sm:col-span-2 max-sm:w-full"
-              options={[
-                [ANY, "Assignee: Anyone"],
-                ["none", "Nobody has it"],
-                ...(team.data?.people ?? []).map(
-                  (person) => [person.id, person.name] as const,
-                ),
-              ]}
-            />
-          ) : null}
-          <SupportSelect
-            value={priority}
-            onValueChange={setPriority}
-            ariaLabel="Priority"
-            className="w-44 max-sm:w-full"
-            options={[
-              [ANY, "All priorities"],
-              ...PRIORITY_ORDER.map(
-                (value) => [value, QUEUE_PRIORITIES[value].label] as const,
-              ),
-            ]}
-          />
-          <SupportSelect
-            value={sort}
-            onValueChange={setSort}
-            ariaLabel="Sort"
-            className="w-44 max-sm:w-full"
-            options={[
-              ["newest", "Latest activity"],
-              ["oldest", "Oldest activity"],
-              ["due", "Due soonest"],
-              ["priority", "Highest priority"],
-            ]}
-          />
-        </div>
-      </div>
-
-      <div>
         {list.isPending ? (
           <ListSkeleton />
-        ) : list.error ? (
+        ) : list.error && !list.data ? (
           <ElevatedCard padded className="text-sm text-(--muted)">
             {list.error.message}{" "}
             <button
               type="button"
               onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Try again
             </button>
           </ElevatedCard>
-        ) : tasks.length === 0 ? (
+        ) : loaded.length === 0 ? (
           <ElevatedCard
             padded
             className="flex flex-col items-center gap-2 py-12 text-center"
@@ -297,12 +265,12 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
             <Tray
               size={36}
               weight="duotone"
-              className="text-(--accent)"
+              className="text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
             <p className="m-0 font-semibold text-(--text)">No tasks here</p>
             <p className="m-0 text-sm text-(--muted)">
-              {filtered
+              {canClear
                 ? "Nothing matches these filters."
                 : view === "mine"
                   ? "Nothing is waiting for you."
@@ -310,94 +278,161 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
                     ? "Tasks you give to someone show up here."
                     : "Nobody on the team has a task yet."}
             </p>
+            {canClear ? (
+              <button
+                type="button"
+                onClick={filter.clear}
+                className="cursor-pointer border-0 bg-transparent text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+              >
+                Clear filters
+              </button>
+            ) : null}
           </ElevatedCard>
         ) : (
           <div className="flex flex-col gap-3">
-            <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2.5 p-0">
-              {tasks.map((task) => (
-                <TaskCard
-                  key={task.id}
-                  task={task}
-                  selected={task.id === taskId}
-                  onSelect={() => select(task.id)}
-                  onReveal={revealInList}
-                />
-              ))}
-            </ul>
+            <ElevatedCard as="div" className="overflow-clip">
+              {compact ? null : (
+                <div
+                  aria-hidden="true"
+                  className={`h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-[0.6875rem] font-bold tracking-[0.06em] text-(--muted) uppercase ${beside ? taskOpenColumns : taskColumns}`}
+                >
+                  <span className="col-span-2">Task</span>
+                  <span>Status</span>
+                  <span>Priority</span>
+                  <span>{beside ? "" : "Assigned to"}</span>
+                  <span>Due</span>
+                </div>
+              )}
+              <ul aria-label="Tasks list" className="m-0 list-none p-0">
+                {loaded.map((task) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    viewerId={viewerId}
+                    manages={manages}
+                    team={rowTeam}
+                    onTeamWanted={wantTeam}
+                    open={task.id === taskId}
+                    quarterHour={quarterHour}
+                    beside={beside}
+                    compact={compact}
+                    {...rowHandlers}
+                    onReveal={revealInList}
+                  />
+                ))}
+              </ul>
+            </ElevatedCard>
             <InfiniteListEnd
               hasNextPage={Boolean(list.hasNextPage)}
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={() => list.fetchNextPage()}
+              isFetchNextPageError={list.isFetchNextPageError}
               label="tasks"
             />
           </div>
         )}
-      </div>
 
-      <TaskPanel
-        taskId={taskId ?? null}
-        onClose={() => select(null)}
-        onReopen={select}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex >= 0 &&
-          (selectedIndex < tasks.length - 1 || Boolean(list.hasNextPage))
-        }
-        onPrev={() => {
-          if (prevId) select(prevId);
-        }}
-        onNext={() => {
-          if (nextId) {
-            select(nextId);
-            return;
-          }
-          // The last one loaded: bring the next page and open its first.
-          if (!list.hasNextPage || list.isFetchingNextPage) return;
-          const requestedView = { taskId, filters };
-          void list.fetchNextPage().then((result) => {
-            // Another one opened, or the filters changed, while it loaded.
-            const current = latestView.current;
-            if (
-              current.taskId !== requestedView.taskId ||
-              current.filters !== requestedView.filters
-            )
-              return;
-            const first = result.data?.pages.at(-1)?.items[0];
-            if (first) select(first.id);
-          });
-        }}
-      />
+        {covered ? null : notice}
 
-      {creating ? (
-        <NewTaskDialog
-          onClose={() => setCreating(false)}
-          onCreated={(createdId) => {
-            setCreating(false);
-            select(createdId);
+        <TaskPanel
+          taskId={taskId ?? null}
+          changes={changes}
+          notice={covered ? notice : null}
+          onClose={() => {
+            select(null);
+            if (taskId && taskId !== NEW_TASK) focusRowIfLost(taskId);
+            else focusNewTaskButton();
+          }}
+          onCreated={select}
+          onReopen={select}
+          step={{
+            hasPrev: selectedIndex > 0,
+            hasNext:
+              selectedIndex >= 0 &&
+              (selectedIndex < loaded.length - 1 || Boolean(list.hasNextPage)),
+            onPrev: () => {
+              if (prevId) select(prevId);
+            },
+            onNext: () => {
+              if (nextId) {
+                select(nextId);
+                return;
+              }
+              // The last one loaded: bring the next page and open its first.
+              if (!list.hasNextPage || list.isFetchingNextPage) return;
+              const requestedView = { taskId, filters };
+              void list.fetchNextPage().then((result) => {
+                // Another one opened, or the filters changed, while it loaded.
+                const current = latestView.current;
+                if (
+                  current.taskId !== requestedView.taskId ||
+                  current.filters !== requestedView.filters
+                )
+                  return;
+                const first = result.data?.pages.at(-1)?.items[0];
+                if (first) select(first.id);
+              });
+            },
           }}
         />
-      ) : null}
-    </main>
+      </main>
+    </TaskProfileContext>
   );
 }
 
-function ViewTab({
-  to,
-  active,
-  label,
+function taskStatBoxes(counts: ReturnType<typeof useTaskStats>["data"]) {
+  const stats = [
+    ["To do", counts?.todo, Circle, "var(--text)", "bold"],
+    ["Doing", counts?.doing, CircleHalf, "#f5b83d", "fill"],
+    ["Manual review", counts?.review, Eye, "#a78bfa", "fill"],
+    ["Overdue", counts?.overdue, Clock, "#fb7185", "fill"],
+    ["Stuck", counts?.stuck, PauseCircle, "#fb923c", "fill"],
+  ] as const;
+  return stats.map(([label, value, icon, color, weight]) => ({
+    label,
+    value,
+    icon,
+    weight,
+    color,
+  }));
+}
+
+/** Without `onNewTask` the button only keeps its place. */
+function TasksHeading({
+  color,
+  onNewTask,
 }: {
-  to: string;
-  active: boolean;
-  label: string;
+  color: string;
+  onNewTask?: () => void;
 }) {
   return (
-    <Link
-      to={to}
-      aria-current={active ? "page" : undefined}
-      className="-mb-px inline-flex h-11 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-semibold text-(--muted) no-underline transition-colors hover:text-(--text) aria-[current=page]:border-(--accent) aria-[current=page]:text-(--text)"
-    >
-      {label}
-    </Link>
+    <div className="mb-4 flex items-start justify-between gap-4">
+      <PageHeading
+        id="tasks-title"
+        copyClassName="min-w-0 flex-1 @max-[27rem]:[&>p]:hidden"
+        title="Tasks"
+        icon={
+          <ListChecks
+            size={28}
+            weight="fill"
+            aria-hidden="true"
+            style={{ color }}
+            className="shrink-0"
+          />
+        }
+        description="What is given to you, what you gave, and how it is going."
+      />
+      <Button
+        motion="static"
+        elevation="flat"
+        className={`rounded-xl! text-sm! font-semibold! ${onNewTask ? "" : "invisible"}`}
+        data-new-task={onNewTask ? "" : undefined}
+        onClick={onNewTask}
+      >
+        <Plus size={16} weight="bold" aria-hidden="true" />
+        New task
+      </Button>
+    </div>
   );
 }
 
@@ -419,30 +454,41 @@ function revealInList(item: HTMLElement | null) {
   });
 }
 
+/** The list while it loads: its card, with rows as high as the real ones. */
 function ListSkeleton() {
   return (
-    <div className="flex flex-col gap-2.5" aria-hidden="true">
-      {[0, 1, 2, 3].map((row) => (
-        <ElevatedCard
+    <ElevatedCard as="div" className="overflow-clip" aria-hidden="true">
+      <div className="h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[699px]:hidden" />
+      {[0, 1, 2, 3, 4, 5].map((row) => (
+        <div
           key={row}
-          as="div"
-          className="flex items-start gap-3 px-4 py-4"
+          className="flex h-19 items-center gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 last:border-b-0 @max-[699px]:h-28 @max-[699px]:items-start @max-[699px]:px-3.5 @max-[699px]:pt-3"
         >
-          <span className="size-5 rounded-full bg-(--surface-strong)" />
+          <span className="size-11 shrink-0 rounded-full bg-(--surface-strong)" />
           <span className="flex-1">
             <span className="block h-3.5 w-1/2 rounded bg-(--surface-strong)" />
             <span className="mt-2 block h-3 w-1/3 rounded bg-(--surface-strong)" />
           </span>
-        </ElevatedCard>
+        </div>
       ))}
-    </div>
+    </ElevatedCard>
   );
 }
 
+/**
+ * Before it is known what this person may do: heading, numbers and filters
+ * where the page puts them, so the list does not jump down under them.
+ */
 function PageSkeleton() {
   return (
-    <main className={tasksPageClasses} aria-busy="true">
-      <span className="block h-9 w-40 rounded-lg bg-(--surface-strong)" />
+    <main
+      className={`@container ${tasksPageClasses} gap-0!`}
+      aria-busy="true"
+      aria-label="Tasks"
+    >
+      <TasksHeading color="var(--muted)" />
+      <StatBoxes stats={taskStatBoxes(undefined)} />
+      <div className={`${filterControlClasses} mb-4`} />
       <ListSkeleton />
     </main>
   );
@@ -455,7 +501,7 @@ export function TasksAccessDenied() {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>

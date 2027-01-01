@@ -33,6 +33,7 @@ interface MentionCompletion extends Completion {
 /** Creates the existing CodeMirror @mention completion source. */
 export function createMentionCompletionSource(
   courseId: string,
+  codingAssignmentId?: string,
   fetchFn?: (query: string) => Promise<UserAutocompleteItem[]>,
 ): CompletionSource {
   const cache = new Map<string, UserAutocompleteItem[]>();
@@ -43,7 +44,9 @@ export function createMentionCompletionSource(
   return async (
     context: CompletionContext,
   ): Promise<CompletionResult | null> => {
-    const match = context.matchBefore(/@([A-Za-z0-9_]*)$/);
+    // A name may hold dots and hyphens. Right after one nothing is suggested:
+    // it may be the end of the sentence, and Enter should then post it.
+    const match = context.matchBefore(/@(?:[A-Za-z0-9._-]*[A-Za-z0-9_])?$/);
     if (!match) return null;
 
     if (match.from > 0) {
@@ -104,6 +107,7 @@ export function createMentionCompletionSource(
         : (
             await learningInteractionsService.autocompleteUsers({
               courseId,
+              ...(codingAssignmentId ? { codingAssignmentId } : {}),
               query: normalizedQuery,
               limit: 10,
             })

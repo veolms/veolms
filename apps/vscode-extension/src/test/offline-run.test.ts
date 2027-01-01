@@ -66,7 +66,7 @@ const suite: LabSuite = {
   settings: { showHiddenInputs: false } as never,
 };
 
-/** Everything of Run & check as extension.ts and labs-commands.ts wire it, with the site unreachable. */
+/** Everything of Run as extension.ts and labs-commands.ts wire it, with the site unreachable. */
 async function wire(down: ApiError, as: string | null = "u1") {
   const signedInAs = as ?? undefined; // null: nobody signed in
   const state = lab();
@@ -97,7 +97,6 @@ async function wire(down: ApiError, as: string | null = "u1") {
     folderOf: async () => folder,
     check: (f, opts) => sync.check(f, opts),
     saveDirty: async () => {},
-    flush: (f) => sync.flush(f),
   });
   // As extension.ts wires it: each account has its own log.
   const attempts = createAttempts(join(root, "store"), async () => signedInAs);
@@ -122,6 +121,8 @@ async function wire(down: ApiError, as: string | null = "u1") {
       runProgram: async () => {},
     } as never,
     harness: "/h/check-harness.js",
+    reveal: async () => {},
+    sync: { check: async () => "offline", pulls: () => 0 },
     nodePath: async () => "node",
     saveFiles: async () => {},
     // The same line labs-commands.ts gives createRunCheck.
@@ -139,7 +140,7 @@ async function wire(down: ApiError, as: string | null = "u1") {
   return { state, runCheckNow, attempts, written, reader };
 }
 
-describe("Run & check with the site unreachable", () => {
+describe("Run with the site unreachable", () => {
   for (const [name, down] of [
     ["no network", new ApiError(0, "Could not reach the site.")],
     [
@@ -160,7 +161,7 @@ describe("Run & check with the site unreachable", () => {
       assert.equal(await runCheckNow.pending(), 1);
       assert.ok(
         written.includes(
-          "Waiting to send. It is sent when you are back online.",
+          "Passed on your computer. It is sent to ProCodrr when you are back online.",
         ),
         written.join("\n"),
       );
@@ -195,7 +196,6 @@ describe("Run & check with the site unreachable", () => {
       folderOf: async () => folder,
       check: async () => "blocked",
       saveDirty: async () => {},
-      flush: async () => "nothing",
     });
     await assert.rejects(
       blocked.read(state.assignmentId, { allowOffline: true }),

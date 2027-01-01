@@ -92,6 +92,7 @@ export function createAuthContext({
     database,
     authService,
     sessionService,
+    storageService: services.storage,
   });
 
   const authenticated = [

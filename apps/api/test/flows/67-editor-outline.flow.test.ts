@@ -161,7 +161,13 @@ await test("the tree lists a learner's courses, by cookie or by the extension's 
   );
   assert.deepEqual(
     listed.find((course) => course.id === mine.course.id),
-    { id: mine.course.id, title: mine.course.title, slug: mine.course.slug },
+    {
+      id: mine.course.id,
+      title: mine.course.title,
+      slug: mine.course.slug,
+      progress: { done: 0, total: 5 },
+      hasLabs: false,
+    },
   );
   assert.ok(
     !listed.some((course) => course.id === stranger.id),
@@ -327,6 +333,65 @@ await test("a lesson's notes and quiz show on it, a hidden quiz does not, and a 
   );
 });
 
+await test("the list counts each course as its outline does: published lessons, finished by this learner only", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}, {}],
+  });
+  const untouched = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const busy = await signedUpLearner(flow, "countbusy");
+  const idle = await signedUpLearner(flow, "countidle");
+  for (const learner of [busy, idle]) {
+    assert.equal((await enrollForFree(learner.client, course)).status, 200);
+  }
+  assert.equal((await enrollForFree(busy.client, untouched)).status, 200);
+  const saved = await report(
+    busy.client,
+    course,
+    [100, 100, 99, 100].map((progressPercent, index) => ({
+      lessonId: course.lessons[index]!.id,
+      progressPercent,
+      positionSeconds: 600,
+    })),
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  // Lesson 4, finished, is unpublished afterwards.
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ is_published: false })
+    .where("id", "=", course.lessons[3]!.id)
+    .execute();
+  clearAllCaches();
+
+  for (const [learner, expected] of [
+    [busy, { done: 2, total: 3 }],
+    [idle, { done: 0, total: 3 }],
+  ] as const) {
+    const { editor, token } = await editorToken(learner.client);
+    const listed = await editor.request<{
+      courses: { id: string; progress: { done: number; total: number } }[];
+    }>("GET", "/v1/editor/courses", undefined, bearer(token));
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    for (const row of listed.body.data!.courses) {
+      const outline = (
+        await outlineAs(editor, token, { ...course, id: row.id })
+      ).body.data!;
+      const lessons = outline.sections.flatMap((section) => section.lessons);
+      assert.deepEqual(row.progress, {
+        done: lessons.filter((lesson) => lesson.done).length,
+        total: lessons.length,
+      });
+    }
+    assert.deepEqual(
+      listed.body.data!.courses.find((row) => row.id === course.id)!.progress,
+      expected,
+    );
+  }
+});
+
 await test("a learner who is not in a course is refused its outline; a bad id, a visitor and a revoked token get no answer either", async () => {
   const paid = await createCourse(flow, { pricing: "paid" });
   const free = await createCourse(flow, { pricing: "free" });
@@ -386,7 +451,7 @@ await test("a learner who is not in a course is refused its outline; a bad id, a
   );
 });
 
-await test("the extension's token reaches the tree and no other learner route", async () => {
+await test("the extension's token reaches the tree but not the browser-only learner routes", async () => {
   const { course, client } = await partOfACourse();
   const { editor, token } = await editorToken(client);
 
@@ -400,7 +465,6 @@ await test("the extension's token reaches the tree and no other learner route", 
   for (const path of [
     `/v1/learning-progress/${course.slug}`,
     "/v1/notifications",
-    "/v1/me/quizzes",
   ]) {
     const refused = await editor.request("GET", path, undefined, bearer(token));
     assert.equal(refused.status, 401, `${path} needs a browser`);
@@ -560,6 +624,54 @@ await test("submitting a quiz tells the learner's streams", async () => {
     "the stream is told the quiz was submitted",
   );
   stream.close();
+});
+
+await test("an answer the extension already has is 304 with no body, until it changes or the token is gone", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const { client } = await signedUpLearner(flow, "outlineetag");
+  assert.equal((await enrollForFree(client, course)).status, 200);
+  const { editor, token, tokenId } = await editorToken(client);
+  const ask = (url: string, tag?: unknown) =>
+    editor.request("GET", url, undefined, {
+      ...bearer(token),
+      ...(tag ? { "if-none-match": String(tag) } : {}),
+    });
+
+  const tags = new Map<string, unknown>();
+  for (const url of [
+    "/v1/editor/courses",
+    `/v1/editor/courses/${course.id}/outline`,
+  ]) {
+    const first = await ask(url);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.ok(first.headers.etag, url);
+    const again = await ask(url, first.headers.etag);
+    assert.equal(again.status, 304, url);
+    assert.deepEqual(again.body, {}, "no body");
+    assert.equal(again.headers["cache-control"], "private, no-store");
+    tags.set(url, first.headers.etag);
+  }
+
+  await report(client, course, [
+    {
+      lessonId: course.lessons[0]!.id,
+      progressPercent: 100,
+      positionSeconds: 600,
+    },
+  ]);
+  for (const [url, tag] of tags) {
+    const after = await ask(url, tag);
+    assert.equal(after.status, 200, `${url} changed`);
+    assert.notEqual(after.headers.etag, tag);
+  }
+
+  await client.delete(`/v1/auth/editor/tokens/${tokenId}`);
+  for (const [url, tag] of tags) {
+    assert.equal((await ask(url, tag)).status, 401, `${url} after sign-out`);
+  }
 });
 
 await flow.close();

@@ -64,8 +64,20 @@ export function cleanMessage(error: unknown) {
 }
 
 /** JSX, TypeScript and import/export to CommonJS the sandbox can load. */
-export async function compileModule(path: string, source: string) {
+export const compileModule = async (path: string, source: string) =>
+  (await loadCompiler())(path, source);
+
+/** The same for code that cannot wait, once the compiler is here. */
+export async function loadCompiler() {
   const { transform } = await import("sucrase");
+  return (path: string, source: string) => compileWith(transform, path, source);
+}
+
+function compileWith(
+  transform: typeof import("sucrase").transform,
+  path: string,
+  source: string,
+) {
   const isTs = /\.tsx?$/.test(path);
   const hasJsx = /\.(jsx|tsx)$/.test(path) || /<[A-Za-z>]/.test(source);
   try {

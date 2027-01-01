@@ -1,4 +1,4 @@
-import { sql } from "kysely";
+import { sql, type RawBuilder } from "kysely";
 import type { DatabaseExecutor } from "@veolms/database";
 
 export type LearningProgressExecutor = DatabaseExecutor;
@@ -22,7 +22,7 @@ export function listUserCourseProgress(
     .execute();
 }
 
-/** Where the learner last was in one lesson's video, and when. */
+/** One learner's saved row for a lesson: where they were, and when. */
 export function findLessonPosition(
   database: LearningProgressExecutor,
   userId: string,
@@ -31,11 +31,10 @@ export function findLessonPosition(
 ) {
   return database
     .selectFrom("learning_progress")
-    .select(["position_seconds", "position_updated_at"])
+    .select(["position_seconds", "position_updated_at", "updated_at"])
     .where("user_id", "=", userId)
     .where("course_id", "=", courseId)
     .where("lesson_id", "=", lessonId)
-    .where("position_seconds", "is not", null)
     .executeTakeFirst();
 }
 
@@ -357,26 +356,34 @@ export interface DailyActivityAccrual {
  *     after the accrual had committed, a failure in between lost the
  *     event for good — the goal is only crossed once.
  *
- * Seconds credited by one batch are capped by the time since the learner's
- * previous heartbeat (see ACCRUAL_* below). Progress is a position the
+ * Seconds credited are capped by the time that passed since the learner's
+ * last counted batch (see ACCRUAL_* below). Progress is a position the
  * client reports, so without the cap a single request claiming 100% was
- * credited the whole lesson at once.
+ * credited the whole lesson at once. What a batch leaves of the allowance is
+ * kept for the next in learning_watch_allowances: a learner's second device
+ * may report the same minutes a moment later. Its row lock makes batches sent
+ * at the same moment take turns, so no time is credited twice.
  *
- * A replayed/retried batch yields old = new (delta 0), so nothing is
- * credited twice — idempotent by construction. Single statement means
- * atomicity without transaction round-trips (measured: a separate
- * read+BEGIN/COMMIT flow cost ~12% heartbeat throughput).
+ * A replayed/retried batch yields old = new (delta 0), so its progress and
+ * completions are not credited twice. Its watchedSeconds are: nothing tells
+ * a resend of a batch whose answer was lost from a new one, so they are
+ * added again, within the cap above. Single statement means atomicity
+ * without transaction round-trips (measured: a separate read+BEGIN/COMMIT
+ * flow cost ~12% heartbeat throughput).
  *
  * Returns the credited day's NEW totals, or null when the batch earned
- * nothing (replay or zero-delta) — callers use this for goal/streak
- * threshold checks.
+ * nothing (no watched time, no new progress) — callers use this for
+ * goal/streak threshold checks.
  */
 /** Fastest preset the player offers: content watched per second of time. */
 const ACCRUAL_MAX_PLAYBACK_RATE = 3;
-/** Allowance for clock skew and the heartbeat's own latency. */
+/** Allowance for clock skew and the heartbeat's own latency, given once. */
 const ACCRUAL_SLACK_SECONDS = 30;
 /** A gap longer than this earns no more than the gap itself would. */
 const ACCRUAL_MAX_GAP_SECONDS = 2 * 60 * 60;
+/** The most a learner's allowance ever holds. */
+const ACCRUAL_MAX_ALLOWANCE_SECONDS =
+  ACCRUAL_MAX_GAP_SECONDS * ACCRUAL_MAX_PLAYBACK_RATE + ACCRUAL_SLACK_SECONDS;
 /** What a learner's very first heartbeat may claim. */
 const ACCRUAL_FIRST_HEARTBEAT_SECONDS = 5 * 60;
 
@@ -467,6 +474,21 @@ export async function upsertProgressAndAccrueActivity(
               * coalesce(ma.duration_seconds, 0)
           ), 0)`;
 
+  /** What may be credited: the time since `since`, plus what was `spare`. */
+  const allowanceSince = (
+    since: RawBuilder<unknown>,
+    spare: RawBuilder<unknown>,
+  ) =>
+    sql`least(
+          greatest(extract(epoch from (${now}::timestamptz - ${since})), 0)
+            * ${ACCRUAL_MAX_PLAYBACK_RATE} + ${spare},
+          ${ACCRUAL_MAX_ALLOWANCE_SECONDS}
+        )`;
+  const storedAllowance = allowanceSince(
+    sql`learning_watch_allowances.counted_until`,
+    sql`learning_watch_allowances.spare_seconds`,
+  );
+
   const result = await sql<DailyActivityAccrual>`
     with settings as (
       select s.time_zone, s.daily_goal_minutes, s.accrual_floor_date
@@ -515,30 +537,61 @@ export async function upsertProgressAndAccrueActivity(
       from learning_progress
       where user_id = ${userId}::uuid
     ),
-    allowance as (
+    first_allowance as (
+      -- For a learner with no stored allowance yet.
       select case
         when last_at is null then ${ACCRUAL_FIRST_HEARTBEAT_SECONDS}::numeric
-        else least(
-          greatest(extract(epoch from (${now}::timestamptz - last_at)), 0),
-          ${ACCRUAL_MAX_GAP_SECONDS}
-        ) * ${ACCRUAL_MAX_PLAYBACK_RATE} + ${ACCRUAL_SLACK_SECONDS}
+        else ${allowanceSince(sql`last_at`, sql`${ACCRUAL_SLACK_SECONDS}`)}
       end as seconds
       from previous
     ),
     upserted as (${upserted}
     ),
-    credit as (
+    claim as (
       select
-        least(
-          ${claimedSeconds},
-          (select seconds from allowance)
-        ) as earned_seconds,
+        ${claimedSeconds} as seconds,
         count(*) filter (
           where u.current_percent >= 100 and coalesce(u.previous_percent, 0) < 100
         ) as completions
       from upserted u
       left join course_lessons cl on cl.id = u.lesson_id
       left join media_assets ma on ma.id = cl.content_media_id
+    ),
+    granted as (
+      -- On conflict the stored row is locked and read as it is now, not as
+      -- it was in this statement's snapshot: a batch sent at the same moment
+      -- finds what the one before it left.
+      insert into learning_watch_allowances
+        (user_id, counted_until, spare_seconds)
+      select
+        ${userId}::uuid,
+        ${now}::timestamptz,
+        greatest(f.seconds - claim.seconds, 0)
+      from claim, first_allowance f
+      where claim.seconds > 0
+      on conflict (user_id) do update set
+        counted_until = greatest(
+          learning_watch_allowances.counted_until,
+          EXCLUDED.counted_until
+        ),
+        spare_seconds = greatest(
+          ${storedAllowance} - (select seconds from claim),
+          0
+        )
+      returning least(
+        (select seconds from claim),
+        case
+          when old.user_id is null then (select seconds from first_allowance)
+          else ${allowanceSince(sql`old.counted_until`, sql`old.spare_seconds`)}
+        end
+      ) as seconds
+    ),
+    credit as (
+      select
+        coalesce(granted.seconds, 0) as earned_seconds,
+        claim.completions
+      from claim
+      left join granted on true
     ),
     target as (
       select
@@ -690,11 +743,15 @@ export async function upsertProgressAndAccrueActivity(
         and a.seconds >= coalesce(a.goal_minutes, ${defaultGoalMinutes}::int) * 60
       on conflict (dedupe_key) do nothing
     )
-    select * from accrued
+    -- Always one row, so the setting is always made: it holds for this commit
+    -- only, as \`withLocalCommit\` does, without that one's three round trips.
+    select accrued.*, set_config('synchronous_commit', 'local', true) as commit
+    from (select) as always
+    left join accrued on true
   `.execute(database);
 
   const accrual = result.rows[0];
-  if (!accrual) return null;
+  if (!accrual?.activity_date) return null;
   return {
     activity_date: accrual.activity_date,
     seconds: Number(accrual.seconds),
@@ -829,22 +886,6 @@ export async function seedUserTimeZone(
     .returning("user_id")
     .executeTakeFirst();
   return inserted !== undefined;
-}
-
-/**
- * Which of these zone ids Postgres can bucket days in. JavaScript's `Intl`
- * accepts ids Postgres rejects ("CTT"), and `at time zone` throws on those.
- */
-export async function listSupportedTimeZones(
-  database: LearningProgressExecutor,
-  candidates: readonly string[],
-): Promise<string[]> {
-  if (candidates.length === 0) return [];
-  const result = await sql<{ name: string }>`
-    select name from pg_timezone_names
-    where name = any(${[...candidates]}::text[])
-  `.execute(database);
-  return result.rows.map((row) => row.name);
 }
 
 /**

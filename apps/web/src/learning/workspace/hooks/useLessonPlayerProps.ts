@@ -18,6 +18,7 @@ import {
   warmLessonPlayback,
 } from "../../earlyHlsPreload";
 import { warmOpenedLesson } from "../../player/cdnWarm";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import type { CourseLesson } from "@veolms/contracts";
 import type { LessonAudioSource } from "./useLessonStagePlan";
@@ -84,7 +85,10 @@ export interface UseLessonPlayerPropsArgs {
   previousLessonId: number | undefined;
   nextLessonId: number | undefined;
   courseThumbnail: string | undefined;
+  /** The picture for the phone's media controls (getCourseCoverArtUrl). */
+  coverArtUrl: string | undefined;
   nextLessonInfo: NextLessonInfo | undefined;
+  previousLessonTitle: string | undefined;
   shortPlayer: boolean;
   seekTimeOnly: boolean;
   selectedLessonRecord: CourseLesson | null;
@@ -111,6 +115,7 @@ export interface UseLessonPlayerPropsArgs {
       }
     | undefined;
   playerCourseLessonsOpen: boolean;
+  fullscreenLessonPanelOpen: boolean;
   fullscreenVideoLayoutWidthPercent: number;
   fullscreenCoursePanel: JSX.Element;
 }
@@ -153,7 +158,9 @@ export function useLessonPlayerProps({
   previousLessonId,
   nextLessonId,
   courseThumbnail,
+  coverArtUrl,
   nextLessonInfo,
+  previousLessonTitle,
   shortPlayer,
   seekTimeOnly,
   selectedLessonRecord,
@@ -172,6 +179,7 @@ export function useLessonPlayerProps({
   playerCourseLessonsSidePanel,
   playerCourseLessonsSecondPressHold,
   playerCourseLessonsOpen,
+  fullscreenLessonPanelOpen,
   fullscreenVideoLayoutWidthPercent,
   fullscreenCoursePanel,
   audioSource = null,
@@ -223,6 +231,11 @@ export function useLessonPlayerProps({
     },
     [courseSlug, nextLessonId, selectedLesson, showingQuiz],
   );
+
+  // For a lesson opened by a link or Back; a press has said so already.
+  useEffect(() => {
+    if (courseSlug) endOtherPreparations(courseSlug, selectedLesson);
+  }, [courseSlug, selectedLesson]);
 
   // The open lesson's start, asked for as soon as its answer is in, however
   // it was opened (a page load has asked already; see earlyHlsPreload.ts).
@@ -329,6 +342,7 @@ export function useLessonPlayerProps({
         playbackBootstrap?.lessonId,
       watchTimeCourseKey: courseSlug,
       courseTitle,
+      coverArtUrl,
       lessonIndex: currentLessonIndex >= 0 ? currentLessonIndex + 1 : 1,
       totalLessons: lessonSequence.length,
       theaterMode,
@@ -338,9 +352,12 @@ export function useLessonPlayerProps({
       playbackSuspended: showingQuiz,
       canGoNext: nextLessonId !== undefined,
       canGoPrevious: previousLessonId !== undefined,
+      nextLessonTitle: nextLessonInfo?.title,
+      previousLessonTitle,
       nextLessonInfo,
       courseComplete,
       courseLessonsOpen: playerCourseLessonsOpen,
+      courseLessonsFullscreenOpen: fullscreenLessonPanelOpen,
       courseLessonsDrawerOpen: lessonDrawer,
       courseLessonsPanel: fullscreenCoursePanel,
       courseLessonsSecondPressHold: playerCourseLessonsSecondPressHold,
@@ -393,6 +410,7 @@ export function useLessonPlayerProps({
       coursePersistenceKey,
       courseSlug,
       courseTitle,
+      coverArtUrl,
       curriculumCollapsed,
       currentLesson,
       currentLessonMedia,
@@ -423,10 +441,12 @@ export function useLessonPlayerProps({
       retryPlaybackBootstrap,
       refreshPlaybackToken,
       playerCourseLessonsOpen,
+      fullscreenLessonPanelOpen,
       playerCourseLessonsSecondPressHold,
       playerCourseLessonsSidePanel,
       phoneLessonDrawer,
       previousLessonId,
+      previousLessonTitle,
       selectedLesson,
       selectedLessonRecord?.id,
       selectedLessonDescription,

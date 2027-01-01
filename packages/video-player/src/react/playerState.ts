@@ -70,11 +70,19 @@ export interface PlayerZoomState {
    * shown.
    */
   snap: "fill" | "original" | null;
+  /**
+   * The zoom at which the picture fills the player.
+   * shortcut: as of the last gesture, so a resize while zoomed (full screen,
+   * a turned phone) is stale until the next one; measure on resize if seen.
+   */
+  fillScale: number;
 }
 
 export interface PlayerUiState {
   controlsVisible: boolean;
   controlsLocked: boolean;
+  /** Locked against stray touches: no controls until it is unlocked. */
+  screenLocked: boolean;
   temporarySpeedBoost: boolean;
   settingsView: PlayerSettingsView;
   scrubbing: boolean;
@@ -121,6 +129,7 @@ export function createInitialPlayerUiState(): PlayerUiState {
   return {
     controlsVisible: true,
     controlsLocked: false,
+    screenLocked: false,
     temporarySpeedBoost: false,
     settingsView: "closed",
     scrubbing: false,
@@ -147,5 +156,6 @@ export function createInitialPlayerZoomState(): PlayerZoomState {
     feedbackVisible: false,
     transitioning: false,
     snap: null,
+    fillScale: 1,
   };
 }

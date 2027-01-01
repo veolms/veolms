@@ -3,7 +3,7 @@ import type {
   StorageEventAction,
   StorageRequestStatus,
 } from "@veolms/database";
-import { ASSISTANT_USER_IDS } from "@veolms/database";
+import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "@veolms/database";
 import type {
   StorageFileKind,
   StorageFileSort,
@@ -176,7 +176,7 @@ export function createStorageRepository() {
         support: string;
       }>`
         select
-          (select coalesce(sum(storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes)), 0)
+          (select coalesce(sum(storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes, c.storage_exempt)), 0)
             from chat_uploads c where c.owner_id = ${userId}) as chat,
           (select coalesce(sum(storage_learning_attachment_bytes(l.status, l.created_at, l.file_size)), 0)
             from learning_attachments l where l.owner_id = ${userId}) as discussion,
@@ -227,7 +227,7 @@ export function createStorageRepository() {
         join chat_rooms r on r.id = c.room_id
         left join courses co on co.id = r.course_id
         where c.owner_id = ${userId}
-          and storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes) > 0
+          and storage_chat_upload_bytes(c.is_copy, c.message_deleted, c.status, c.created_at, c.size_bytes, c.storage_exempt) > 0
           and not exists (
             select 1 from chat_rooms ir where ir.icon_upload_id = c.id
           )
@@ -244,7 +244,10 @@ export function createStorageRepository() {
               where t.id = l.target_id
             )
             when 'reply' then (
-              select coalesce(t.title, tc.title) from learning_replies rp
+              -- Someone else's title may name a coding problem's answer.
+              select case when t.question_assignment_id is null
+                then coalesce(t.title, tc.title) else tc.title end
+              from learning_replies rp
               join learning_threads t on t.id = rp.thread_id
               left join courses tc on tc.id = t.course_id
               where rp.id = l.target_id
@@ -582,7 +585,7 @@ export function createStorageRepository() {
             on r.user_id = u.id and r.status = 'pending'
           where settings.id
             and u.is_deleted = false
-            and u.id <> all (${[...ASSISTANT_USER_IDS]}::uuid[])
+            and u.id <> all (${[...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID]}::uuid[])
             and not ${isStaffUser(sql.ref("u.id"))}
             ${input.userId ? sql`and u.id = ${input.userId}` : sql``}
             ${
@@ -619,7 +622,7 @@ export function createStorageRepository() {
           left join user_storage s on s.user_id = u.id
           where settings.id
             and u.is_deleted = false
-            and u.id <> all (${[...ASSISTANT_USER_IDS]}::uuid[])
+            and u.id <> all (${[...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID]}::uuid[])
             and not ${isStaffUser(sql.ref("u.id"))}
         )
         select

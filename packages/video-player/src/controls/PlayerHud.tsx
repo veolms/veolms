@@ -106,7 +106,7 @@ export function PlayerHud() {
       >
         <div className="absolute top-[14%] left-1/2 -translate-x-1/2">
           <span
-            className="grid min-h-11 min-w-20 place-items-center rounded-lg border border-(--video-player-control-border) bg-(--video-player-control-surface) px-4 py-2 text-center text-xl leading-none font-medium tabular-nums text-(--video-player-control-text) shadow-(--video-player-control-shadow) backdrop-blur-sm lg:text-2xl"
+            className="grid min-h-11 min-w-20 place-items-center rounded-lg border border-(--video-player-control-border) bg-(--video-player-control-surface) px-4 py-2 text-center text-xl leading-none font-medium tabular-nums text-(--video-player-control-text) shadow-(--video-player-control-shadow) lg:text-2xl"
             data-playback-feedback-duration={PLAYER_FEEDBACK_DURATION_MS}
             data-playback-feedback-surface=""
             data-player-playback-rate={hud.text}
@@ -120,7 +120,7 @@ export function PlayerHud() {
           aria-hidden="true"
         >
           <span
-            className="grid size-20 place-items-center rounded-full border border-(--video-player-control-border) bg-(--video-player-control-surface) text-(--video-player-control-text) shadow-(--video-player-control-shadow) backdrop-blur-sm lg:size-22"
+            className="grid size-20 place-items-center rounded-full border border-(--video-player-control-border) bg-(--video-player-control-surface) text-(--video-player-control-text) shadow-(--video-player-control-shadow) lg:size-22"
             data-playback-feedback-duration={PLAYER_FEEDBACK_DURATION_MS}
             data-playback-feedback-surface=""
             style={durationStyle}
@@ -158,7 +158,10 @@ export function PlayerHud() {
           className="absolute top-[14%] left-1/2 -translate-x-1/2"
           aria-hidden="true"
         >
-          <span className="flex items-center gap-2.5 rounded-full bg-black/60 px-3.5 py-2 text-sm leading-none font-semibold whitespace-nowrap tabular-nums text-white shadow-lg backdrop-blur-sm">
+          <span
+            className="flex items-center gap-2.5 rounded-full border border-(--video-player-control-border) bg-(--video-player-control-surface) px-3.5 py-2 text-sm leading-none font-semibold whitespace-nowrap tabular-nums text-(--video-player-control-text) shadow-(--video-player-control-shadow)"
+            data-player-swipe-hud-pill=""
+          >
             {isBrightness ? (
               <BrightnessIcon level={level} />
             ) : (
@@ -170,9 +173,9 @@ export function PlayerHud() {
                 size={18}
               />
             )}
-            <span className="h-1.5 w-18 overflow-hidden rounded-full bg-white/25">
+            <span className="h-1.5 w-18 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--video-player-control-text)_25%,transparent)]">
               <span
-                className="block h-full rounded-full bg-white transition-[width] duration-75 motion-reduce:transition-none"
+                className="block h-full rounded-full bg-(--video-player-control-text) transition-[width] duration-75 motion-reduce:transition-none"
                 style={{ width: `${Math.round(level * 100)}%` }}
               />
             </span>

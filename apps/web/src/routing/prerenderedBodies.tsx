@@ -35,10 +35,21 @@ export function definePrerenderedBody<Module, Props extends object>(
   let loaded: ComponentType<Props> | null = null;
   let pending: Promise<ComponentType<Props>> | null = null;
   const preload = () => {
-    pending ??= load().then((module) => {
-      loaded = pick(module);
-      return loaded;
-    });
+    pending ??= load().then(
+      (module) => {
+        loaded = pick(module);
+        return loaded;
+      },
+      (error: unknown) => {
+        // Not remembered: a load ahead of need that failed without a
+        // connection would otherwise fail the page opened later, too.
+        pending = null;
+        throw error;
+      },
+    );
+    // A load ahead of need that fails is no error: opening the page asks
+    // again, and whoever waits for this promise still gets its failure.
+    pending.catch(() => undefined);
     return pending;
   };
   const Lazy = lazy(() =>

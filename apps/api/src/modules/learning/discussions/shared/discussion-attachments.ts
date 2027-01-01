@@ -4,6 +4,7 @@ import type {
   LearningThreadAttachmentSummary,
 } from "@veolms/contracts";
 import type { S3StorageService } from "@veolms/storage";
+import { httpError } from "../../../../lib/errors.ts";
 import { getCdnDeliveryUrl } from "../../../../services/cdn-delivery.ts";
 import { getAttachmentDimensionFields } from "./discussion-attachment-metadata.ts";
 import { createDiscussionRepository } from "./discussion.repository.ts";
@@ -48,6 +49,31 @@ export async function listReadyAttachments(
     else byTargetId.set(targetId, [attachment]);
   }
   return byTargetId;
+}
+
+/**
+ * The files of a post after an edit that added `addedIds`. One that could
+ * not be added refuses the edit, so its author hears of it. One already in
+ * this post is fine: the same edit may be sent again when its answer was lost.
+ */
+export async function listAttachmentsAfterEdit(
+  db: DatabaseExecutor,
+  targetType: "thread" | "reply",
+  targetId: string,
+  addedIds: readonly string[] = [],
+): Promise<DiscussionAttachmentRow[]> {
+  const byTarget = await listReadyAttachments(db, targetType, [targetId]);
+  const attachments = byTarget.get(targetId) ?? [];
+  const attachedIds = new Set(attachments.map((it) => it.id));
+  const missing = addedIds.find((id) => !attachedIds.has(id.toLowerCase()));
+  if (missing) {
+    throw httpError(
+      400,
+      "INVALID_ATTACHMENT",
+      `Attachment ${missing} is unavailable or already attached elsewhere`,
+    );
+  }
+  return attachments;
 }
 
 export function presentDiscussionAttachment(

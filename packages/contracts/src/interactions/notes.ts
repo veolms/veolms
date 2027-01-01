@@ -8,11 +8,13 @@ import {
 import {
   discussionVisibilitySchema,
   learningThreadAttachmentSummarySchema,
+  writtenContentSchema,
 } from "./threads.ts";
 
 /**
- * The longest a note's `content` and `plainText` may be. A note written in
- * the notes editor keeps its Markdown digest and its words cut to this.
+ * The longest `content` and `plainText` a note is written with. A note
+ * written in the notes editor keeps its Markdown digest and its words cut to
+ * this.
  */
 export const LEARNING_NOTE_CONTENT_MAX_LENGTH = 50_000;
 
@@ -34,9 +36,10 @@ export const learningNoteSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
-  title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH),
-  plainText: z.string().max(LEARNING_NOTE_CONTENT_MAX_LENGTH),
+  // No length cap on what is sent back, as for a thread.
+  title: z.string().nullable().optional(),
+  content: z.string().min(1),
+  plainText: z.string(),
   /**
    * The note's document when it was written in the notes editor (`content`
    * is then its Markdown digest), or null for a note written in Markdown.
@@ -58,6 +61,11 @@ export const learningNoteSchema = z.object({
     .default([]),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /**
+   * Only in the answer to a change: the note was changed elsewhere meanwhile,
+   * and the older of the two versions is kept as this private note.
+   */
+  otherVersionId: z.uuid().optional(),
 });
 export type LearningNote = z.infer<typeof learningNoteSchema>;
 
@@ -89,10 +97,16 @@ export function hasAtMostOneNoteBody(body: {
  * extends these and adds the rule again).
  */
 export const createLearningNoteFieldsSchema = z.object({
+  /**
+   * The new entry's own id, chosen by the app, so that sending it again (no
+   * answer came, or it waited on the device for a connection) gives back
+   * the first one instead of a second.
+   */
+  id: z.uuid().optional(),
   courseId: z.uuid(),
   lessonId: z.uuid(),
   title: z.string().max(255).optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  content: writtenContentSchema(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
   /**
    * A note written in the notes editor.
    *
@@ -122,7 +136,7 @@ export type CreateLearningNoteRequest = z.infer<
 /** The fields of a note's change, without the at-most-one-body rule. */
 export const updateLearningNoteFieldsSchema = z.object({
   title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  content: writtenContentSchema(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
   /**
    * Only for a note written in the notes editor.
    *
@@ -138,6 +152,17 @@ export const updateLearningNoteFieldsSchema = z.object({
     .array(z.uuid())
     .max(LEARNING_NOTE_MAX_ATTACHMENTS)
     .optional(),
+  /**
+   * The note's `content` this change was made to. When the note has other
+   * words by now (changed on another device), the newest of the two is the
+   * note and the other one is kept as a private note, `otherVersionId`.
+   * Without both of these the change replaces what is there.
+   */
+  basedOn: z.string().optional(),
+  /** The id the app chose for that other note, so it is made only once. */
+  otherVersionId: z.uuid().optional(),
+  /** How long ago it was written, when it waited for a connection. */
+  ageMs: z.number().int().nonnegative().optional(),
 });
 
 export const updateLearningNoteRequestSchema =

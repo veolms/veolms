@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { isIP } from "node:net";
 
-import { withLocalCommit, type Database } from "@veolms/database";
+import { withLocalCommit, withPrimary, type Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
@@ -47,6 +47,7 @@ import {
 } from "../shared/request-location.ts";
 import { createPlatformSettingsService } from "../../platform/platform-settings.service.ts";
 import type { OtpService } from "../otp/otp.service.ts";
+import { findLiveEditorTokenById } from "../editor-tokens/editor-token.repository.ts";
 import {
   createEditorTokenService,
   databaseEditorTokenStore,
@@ -167,6 +168,34 @@ export function maskDestination(
   const domain = destination.slice(at);
   const visible = Math.min(2, Math.max(1, local.length - 1));
   return `${local.slice(0, visible)}••••${domain}`;
+}
+
+function accountChanged(): AppError {
+  return new AppError(
+    409,
+    "ACCOUNT_CHANGED",
+    "This account was changed while you were signing in. Sign in again.",
+  );
+}
+
+/**
+ * The account, held, is still the one the sign-in was proven for: open, and
+ * with the email and number it had when the code or provider was checked.
+ */
+export function assertSameAccount(
+  proven: Pick<SessionUser, "email" | "phone_no">,
+  locked: Awaited<ReturnType<typeof sessionRepository.lockUserForSignIn>>,
+): void {
+  if (locked?.is_deleted) {
+    throw new AppError(
+      403,
+      "ACCOUNT_DEACTIVATED",
+      "This account has been deactivated.",
+    );
+  }
+  if (locked?.email !== proven.email || locked?.phone_no !== proven.phone_no) {
+    throw accountChanged();
+  }
 }
 
 export function createSessionService({
@@ -332,10 +361,25 @@ export function createSessionService({
     // its owner joined the team.
     const mfaVerified = !mfa.mfaRequired && isStaffAccount(roles);
 
-    if (request.editor) {
-      const sessionId = crypto.randomUUID();
-      await sessionRepository.insertSession(database, {
-        id: sessionId,
+    // A new device for a student counts against the academy's limit; staff
+    // and the shared test accounts (TEST_LOGIN_ACCOUNTS), which several
+    // testers sign in to at once, are never limited.
+    const limit =
+      request.editor || isStaffAccount(roles) || isTestLoginAccount(user.email)
+        ? null
+        : await platformSettings.maxDevicesPerStudent();
+
+    const sessionId = await database.transaction().execute(async (trx) => {
+      // The account's row is held: two sign-ins of the same person at once
+      // count one after the other, and a change of the email or number, or
+      // the account being closed, either ends this session or is seen here.
+      assertSameAccount(
+        user,
+        await sessionRepository.lockUserForSignIn(trx, user.id),
+      );
+
+      const newSession = {
+        id: crypto.randomUUID(),
         userId: user.id,
         tokenHash,
         ipAddress,
@@ -343,74 +387,57 @@ export function createSessionService({
         location: request.location ?? null,
         mfaVerified,
         expiresAt,
-        editorTokenId: request.editor.tokenId,
-      });
-      return { token, sessionId, mfa, roles };
-    }
-
-    // Check if the client supplied an active, unexpired session belonging to this same user
-    if (
-      existingTokenHash &&
-      existingSession &&
-      existingSession.user_id === user.id
-    ) {
-      // Reuse the existing session record and rotate its token with optimistic concurrency check
-      const rotated = await sessionRepository.rotateSession(
-        database,
-        existingSession.id,
-        {
-          previousTokenHash: existingTokenHash,
-          tokenHash,
-          ipAddress,
-          userAgent,
-          mfaVerified,
-          expiresAt,
-        },
-      );
-
-      if (rotated) {
-        return { token, sessionId: existingSession.id, mfa, roles };
+      };
+      if (request.editor) {
+        const { tokenId } = request.editor;
+        if (!(await findLiveEditorTokenById(trx, tokenId, new Date()))) {
+          throw accountChanged();
+        }
+        await sessionRepository.insertSession(trx, {
+          ...newSession,
+          editorTokenId: tokenId,
+        });
+        return newSession.id;
       }
-    }
 
-    const sessionId = crypto.randomUUID();
-    const newSession = {
-      id: sessionId,
-      userId: user.id,
-      tokenHash,
-      ipAddress,
-      userAgent,
-      location: request.location ?? null,
-      mfaVerified,
-      expiresAt,
-    };
+      // A browser already signed in to this same account keeps its session
+      // record, with a new token: it is no new device.
+      if (
+        existingTokenHash &&
+        existingSession &&
+        existingSession.user_id === user.id
+      ) {
+        const rotated = await sessionRepository.rotateSession(
+          trx,
+          existingSession.id,
+          {
+            previousTokenHash: existingTokenHash,
+            tokenHash,
+            ipAddress,
+            userAgent,
+            mfaVerified,
+            expiresAt,
+          },
+        );
+        if (rotated) return existingSession.id;
+      }
 
-    // A new device for a student counts against the academy's limit; staff
-    // and the shared test accounts (TEST_LOGIN_ACCOUNTS), which several
-    // testers sign in to at once, are never limited, and a browser already
-    // signed in (above) is no new device.
-    const limit =
-      isStaffAccount(roles) || isTestLoginAccount(user.email)
-        ? null
-        : await platformSettings.maxDevicesPerStudent();
-    if (limit === null) {
-      await sessionRepository.insertSession(database, newSession);
-      return { token, sessionId, mfa, roles };
-    }
-
-    await database.transaction().execute(async (trx) => {
-      // Two sign-ins of the same student at once count one after the other.
-      await sessionRepository.lockUserForSignIn(trx, user.id);
       // At the limit, the newest sign-in always gets in: the devices used
       // longest ago are signed out to make room, without a notice. Each
       // finds itself signed out at its next request.
-      await sessionRepository.revokeLeastRecentlyUsedSessions(
-        trx,
-        user.id,
-        limit - 1,
-      );
+      if (limit !== null) {
+        await sessionRepository.revokeLeastRecentlyUsedSessions(
+          trx,
+          user.id,
+          limit - 1,
+        );
+      }
       await sessionRepository.insertSession(trx, newSession);
+      return newSession.id;
     });
+    // Dropped after the commit as well: a request between the rotation and
+    // the commit could have cached the session as it was.
+    if (sessionId === existingSession?.id) evictCachedSession(sessionId);
 
     return { token, sessionId, mfa, roles };
   }
@@ -689,9 +716,10 @@ export function createSessionService({
   async function loadAuthContext(
     tokenHash: string,
   ): Promise<AuthenticatedRequestContext | null> {
-    const session = await sessionRepository.findActiveSession(
-      database,
-      tokenHash,
+    // Always asked of the main database: a copy a moment behind would still
+    // show a session that has just ended, and it would be cached again.
+    const session = await withPrimary(() =>
+      sessionRepository.findActiveSession(database, tokenHash),
     );
     if (!session) {
       return null;
@@ -793,8 +821,10 @@ export function createSessionService({
     }
     try {
       await taSignIn.assertMaySignIn(userId);
-    } catch {
-      return null;
+    } catch (error) {
+      // A refusal, not a fault: callers end an AI app's connection on null.
+      if (error instanceof AppError && error.statusCode < 500) return null;
+      throw error;
     }
     return loaded.user;
   }
@@ -817,7 +847,7 @@ export function createSessionService({
    * An editor token is a device, like a browser sign-in: at a student's
    * limit, the device used longest ago is signed out to make room (a token
    * too, with its embedded pages). Call it inside the transaction that
-   * makes the token.
+   * makes the token, with the user's row held.
    */
   async function makeRoomForEditorDevice(
     user: { id: string; email: string | null },
@@ -829,7 +859,6 @@ export function createSessionService({
         ? null
         : await platformSettings.maxDevicesPerStudent();
     if (limit === null) return;
-    await sessionRepository.lockUserForSignIn(executor, user.id);
     await sessionRepository.revokeLeastRecentlyUsedSessions(
       executor,
       user.id,

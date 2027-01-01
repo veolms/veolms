@@ -7,80 +7,36 @@ import {
 } from "@veolms/contracts";
 import type { z } from "zod";
 
-import { ApiError } from "./api.ts";
-import { FLAVOUR, id } from "./flavour.ts";
+import { ApiError, WrongAccountError } from "./api.ts";
+import { FLAVOUR } from "./flavour.ts";
+import type { SavedOutlines } from "./saved-outline.ts";
 import type { StoredToken } from "./tokens.ts";
 
-type Lesson = EditorOutline["sections"][number]["lessons"][number];
-type Section = EditorOutline["sections"][number];
-
-export type TreeNode =
-  | { kind: "message"; id: string; label: string; command?: string }
-  | { kind: "course"; id: string; site: string; course: EditorCourse }
-  | {
-      kind: "section";
-      id: string;
-      site: string;
-      courseId: string;
-      section: Section;
-    }
-  | {
-      kind: "lesson";
-      id: string;
-      site: string;
-      courseId: string;
-      lesson: Lesson;
-    }
-  | {
-      kind: "child";
-      id: string;
-      site: string;
-      courseId: string;
-      lesson: Lesson;
-      child: "notes" | "quiz";
-    }
-  | {
-      kind: "lab";
-      id: string;
-      site: string;
-      courseId: string;
-      lesson: Lesson;
-      lab: EditorOutlineLab;
-      /** Read when the row is listed: the learner has run checks on it. */
-      started?: boolean;
-    };
-
-/** URI scheme of lab rows; the editor's file decorations match on it. */
-export const LAB_SCHEME = `${FLAVOUR.name}-lab`;
-
-/** Lessons done and all lessons, as the "3/12" shown beside a course or section. */
-function progressOf(lessons: Lesson[]): string {
-  return `${lessons.filter((l) => l.done).length}/${lessons.length}`;
+/** One request at a time for a thing: the list and a click may ask together. */
+function shared<T>(
+  reads: Map<string, Promise<T>>,
+  key: string,
+  read: () => Promise<T>,
+): Promise<T> {
+  let running = reads.get(key);
+  if (!running) {
+    running = read().finally(() => {
+      if (reads.get(key) === running) reads.delete(key);
+    });
+    reads.set(key, running);
+  }
+  return running;
 }
 
-export interface NodeView {
-  id: string;
-  label: string;
-  description?: string;
-  tooltip?: string;
-  /** A codicon id; `color` is a theme colour id. */
-  icon?: { id: string; color?: string };
-  /** Labs only: lets the editor decorate the row with pass or fail. */
-  resourceUri?: string;
-  collapsible: "none" | "collapsed" | "expanded";
-  /** What the view's menus match on (`viewItem == ...`). */
-  contextValue?: "course" | "course-labs" | "lab";
-  command?: { command: string; title: string; arguments?: unknown[] };
-}
-
-/** What `open` receives: Task 7 turns it into a panel. */
+/** What `open` receives: notes, a quiz, or the page of a lab. */
 export interface OpenArgs {
   site: string;
   courseId: string;
   lessonId: string;
-  kind: "notes" | "quiz" | "online-lab" | "lab-run";
+  /** `lab` is a website link's: the outline says whether it opens on this computer. */
+  kind: "notes" | "quiz" | "lab" | "online-lab" | "lab-run";
   quizAssignmentId?: string;
-  /** The lab, for `online-lab` and `lab-run`. */
+  /** The lab, for `lab`, `online-lab` and `lab-run`. */
   assignmentId?: string;
 }
 
@@ -99,16 +55,6 @@ export function hasLabs(outline: EditorOutline): boolean {
   );
 }
 
-/** A lab row's command arguments, also what the row's menu buttons receive. */
-export function labArgsOf(node: Extract<TreeNode, { kind: "lab" }>): LabArgs {
-  return {
-    site: node.site,
-    courseId: node.courseId,
-    lessonId: node.lesson.id,
-    assignmentId: node.lab.assignmentId,
-  };
-}
-
 /** Local labs: function and node. Web and react labs stay on the website. */
 export const isLocalLab = (lab: EditorOutlineLab): boolean =>
   lab.kind === "function" || lab.kind === "node";
@@ -122,314 +68,230 @@ export function lockMessage(reason: string | null): string {
 
 export interface TreeDeps {
   sites: { active(): string | undefined };
-  /** True when the learner has run checks on this lab (so it is started, not just unopened). */
-  started?: (site: string, assignmentId: string) => boolean | Promise<boolean>;
   tokens: { get(site: string): Promise<StoredToken | undefined> };
   api: {
     get<S extends z.ZodType>(
       site: string,
       path: string,
       schema: S,
+      /** Read only if the site is signed in as this account. */
+      account?: string,
     ): Promise<z.infer<S>>;
   };
+  /** The last online course list and outlines, shown when the server cannot be reached. */
+  saved?: SavedOutlines;
+  /** The account signed in to the site now: copies are kept per account. */
+  who?(site: string): Promise<string | undefined>;
+  /** Told of each outline the site answered with (never of a saved copy). */
+  loaded?(outline: EditorOutline): void;
 }
 
-function message(id: string, label: string, command?: string): TreeNode {
-  return { kind: "message", id, label, command };
-}
+/** Only a server we could not reach or that failed may be answered from the saved copy. */
+const canUseSaved = (e: unknown) =>
+  !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
 
-function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
-  const status = error instanceof ApiError ? error.status : 0;
-  if (status === 401)
-    return message(nodeId, "Signed out. Press Sign in.", id("signIn"));
-  if (status === 403) return message(nodeId, forbidden);
-  return message(
-    nodeId,
-    "Could not load. Check your connection, then refresh.",
-  );
-}
-
-/** The tree's data and shape, free of the editor so it can be tested. */
-export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
+/** The learner's courses and outlines as last read, free of the editor so it can be tested. */
+export function createTreeModel({
+  sites,
+  tokens,
+  api,
+  saved,
+  who,
+  loaded,
+}: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
-  // Whether each course's outline has labs: kept across refresh, so the row's button does not flicker.
-  const hasLabsByCourse = new Map<string, boolean>();
-  // "done/total" per course, kept across refresh so the row does not blink empty.
-  const progressByCourse = new Map<string, string>();
-  const courseRows = new Map<string, TreeNode>();
-  const listeners = new Set<(node?: TreeNode) => void>();
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  const listReads = new Map<string, Promise<EditorCourse[]>>();
+  const outlineReads = new Map<string, Promise<EditorOutline>>();
+  // Every request takes the next number, so a late reply can be told from a newer one.
+  let asks = 0;
+  let refreshedAt = 0;
+  // A read failed that the live stream's next "ready" makes worth asking again; or that ready came first.
+  let missed = false;
+  let streamIsUp = false;
+  // The number of the request that gave each remembered outline.
+  const outlineAt = new Map<string, number>();
 
-  async function outline(
+  /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
+  function refresh(courseId?: string): void {
+    missed = streamIsUp = false;
+    refreshedAt = ++asks;
+    if (courseId) {
+      for (const key of outlines.keys())
+        if (key.endsWith(`|${courseId}`)) outlines.delete(key);
+    } else outlines.clear();
+    // Every read on its way is old now: nothing may join it.
+    outlineReads.clear();
+    // The list is read again too: a course may be new, or gone.
+    courses.clear();
+    listReads.clear();
+    changed();
+  }
+
+  /** The site did not answer a read: asked once more when the live stream shows it is there. */
+  function miss(error: unknown): void {
+    if (
+      !canUseSaved(error) &&
+      !(error instanceof ApiError && error.status === 429)
+    )
+      return;
+    if (streamIsUp) refresh();
+    else missed = true;
+  }
+
+  function outline(
     site: string,
     courseId: string,
+    reread = false,
+    needOnline = false,
+  ): Promise<EditorOutline> {
+    const read = () => readOutline(site, courseId, reread, needOnline);
+    return reread || needOnline
+      ? read()
+      : shared(outlineReads, `${site}|${courseId}`, read);
+  }
+
+  async function readOutline(
+    site: string,
+    courseId: string,
+    /** Skip the remembered copy: a click must see a lock that came after the list was drawn. */
+    reread: boolean,
+    /** Refuse the saved copy: a throw (ApiError status 0) when the site did not answer. */
+    needOnline: boolean,
   ): Promise<EditorOutline> {
     const key = `${site}|${courseId}`;
-    const cached = outlines.get(key);
+    const cached = reread ? undefined : outlines.get(key);
     if (cached) return cached;
-    const fresh = await api.get(
-      site,
-      `/editor/courses/${encodeURIComponent(courseId)}/outline`,
-      editorOutlineSchema,
-    );
-    outlines.set(key, fresh);
-    const labs = hasLabs(fresh);
-    const progress = progressOf(fresh.sections.flatMap((s) => s.lessons));
-    if (
-      (hasLabsByCourse.get(key) ?? false) !== labs ||
-      progressByCourse.get(key) !== progress
-    ) {
-      hasLabsByCourse.set(key, labs);
-      progressByCourse.set(key, progress);
-      // The button or the count changes: draw that one row again.
-      const row = courseRows.get(key);
-      if (row) for (const listener of listeners) listener(row);
+    const asked = ++asks;
+    const account = await who?.(site);
+    // What a later request already brought.
+    const newer = () =>
+      asked < (outlineAt.get(key) ?? 0) ? outlines.get(key) : undefined;
+    let fresh: EditorOutline;
+    let online = true;
+    try {
+      fresh = await api.get(
+        site,
+        `/editor/courses/${encodeURIComponent(courseId)}/outline`,
+        editorOutlineSchema,
+        account,
+      );
+      // A reply for an account that has since signed out is not for the one signed in now.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      // Made old by a refresh: the read already on its way since then answers this one too.
+      if (asked < refreshedAt)
+        return (
+          (!needOnline && outlineReads.get(key)) ||
+          outline(site, courseId, reread, needOnline)
+        );
+    } catch (error) {
+      // The account may have changed while the request was out: A's copy is not for B.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      // A download wants the site itself: say what went wrong, not "needs the internet".
+      if (needOnline) throw error;
+      miss(error);
+      const copy =
+        account !== undefined && canUseSaved(error)
+          ? await saved?.readOutline(account, site, courseId)
+          : undefined;
+      if (!copy) {
+        // Looked at after the account, with no await between.
+        if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+        const later = newer();
+        if (later) return later;
+        throw error;
+      }
+      // The account may have changed while the copy was read.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      fresh = copy;
+      online = false;
+    }
+    const later = newer();
+    if (later) return later;
+    // A saved copy is not remembered, so the next refresh asks the server again.
+    if (online) {
+      const before = outlines.get(key);
+      outlineAt.set(key, asked);
+      outlines.set(key, fresh);
+      loaded?.(fresh);
+      // A click or a download brought something newer than the list on screen was drawn from.
+      if (before && JSON.stringify(before) !== JSON.stringify(fresh)) changed();
+    }
+    // After memory is set: a switch during this write clears the memory, and A's outline is not put back.
+    if (online && account !== undefined) {
+      const written = saved
+        ?.writeOutline(account, site, courseId, fresh)
+        .catch(() => {});
+      // Only a download must have it on disk; a click does not wait for the disk.
+      if (needOnline) await written;
     }
     return fresh;
   }
 
-  async function children(node: TreeNode | undefined): Promise<TreeNode[]> {
-    if (!node) {
-      const site = sites.active();
-      if (!site) return [message("add-site", "Add a site", id("addSite"))];
-      if (!(await tokens.get(site))?.userName)
-        return [message(`site:${site}:sign-in`, "Sign in", id("signIn"))];
-      const rootId = `site:${site}`;
-      try {
-        let list = courses.get(site);
-        if (!list) {
-          list = (await api.get(site, "/editor/courses", editorCoursesSchema))
-            .courses;
-          courses.set(site, list);
-        }
-        if (list.length === 0)
-          return [message(`${rootId}:none`, "No courses yet")];
-        return list.map((course) => {
-          const row: TreeNode = {
-            kind: "course",
-            id: `${rootId}/c:${course.id}`,
-            site,
-            course,
-          };
-          courseRows.set(`${site}|${course.id}`, row);
-          return row;
-        });
-      } catch (error) {
-        return [
-          failure(
-            `${rootId}:error`,
-            error,
-            "You do not have access to these courses.",
-          ),
-        ];
-      }
+  /** The signed-in account's courses: from memory, else the site, else its own saved copy. */
+  const courseList = (site: string): Promise<EditorCourse[]> =>
+    shared(listReads, site, () => readCourseList(site));
+
+  async function readCourseList(site: string): Promise<EditorCourse[]> {
+    let list = courses.get(site);
+    if (list) return list;
+    const asked = ++asks;
+    const account = await who?.(site);
+    try {
+      list = (
+        await api.get(site, "/editor/courses", editorCoursesSchema, account)
+      ).courses;
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      if (asked < refreshedAt) return courseList(site);
+      courses.set(site, list);
+      if (account !== undefined)
+        void saved?.writeCourses(account, site, list).catch(() => {});
+    } catch (error) {
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      miss(error);
+      list =
+        account !== undefined && canUseSaved(error)
+          ? await saved?.readCourses(account, site)
+          : undefined;
+      if (!list) throw error;
     }
-    switch (node.kind) {
-      case "course": {
-        try {
-          const read = await outline(node.site, node.course.id);
-          return read.sections.map((section) => ({
-            kind: "section",
-            id: `${node.id}/s:${section.id}`,
-            site: node.site,
-            courseId: node.course.id,
-            section,
-          }));
-        } catch (error) {
-          return [
-            failure(
-              `${node.id}:error`,
-              error,
-              "You are not enrolled in this course.",
-            ),
-          ];
-        }
-      }
-      case "section":
-        return node.section.lessons.map((lesson) => ({
-          kind: "lesson",
-          id: `${node.id}/l:${lesson.id}`,
-          site: node.site,
-          courseId: node.courseId,
-          lesson,
-        }));
-      case "lesson": {
-        const kids: TreeNode[] = [];
-        const base = {
-          site: node.site,
-          courseId: node.courseId,
-          lesson: node.lesson,
-        } as const;
-        if (node.lesson.hasNotes)
-          kids.push({
-            kind: "child",
-            id: `${node.id}/notes`,
-            child: "notes",
-            ...base,
-          });
-        if (node.lesson.quizAssignmentId)
-          kids.push({
-            kind: "child",
-            id: `${node.id}/quiz`,
-            child: "quiz",
-            ...base,
-          });
-        if (!node.lesson.locked)
-          for (const lab of node.lesson.labs ?? [])
-            kids.push({
-              kind: "lab",
-              id: `${node.id}/lab:${lab.assignmentId}`,
-              lab,
-              // One small log read per local lab that is not done yet.
-              started:
-                !lab.done && isLocalLab(lab) && started
-                  ? await Promise.resolve(
-                      started(node.site, lab.assignmentId),
-                    ).catch(() => false)
-                  : undefined,
-              ...base,
-            });
-        return kids;
-      }
-      default:
-        return [];
-    }
+    return list;
   }
 
-  function describe(node: TreeNode): NodeView {
-    switch (node.kind) {
-      case "message":
-        return {
-          id: node.id,
-          label: node.label,
-          collapsible: "none",
-          command: node.command
-            ? { command: node.command, title: node.label }
-            : undefined,
-        };
-      case "course":
-        return {
-          id: node.id,
-          label: node.course.title,
-          description: progressByCourse.get(`${node.site}|${node.course.id}`),
-          collapsible: "collapsed",
-          // Only a course known to have labs gets the Set up button.
-          contextValue: hasLabsByCourse.get(`${node.site}|${node.course.id}`)
-            ? "course-labs"
-            : "course",
-        };
-      case "section":
-        return {
-          id: node.id,
-          label: node.section.title,
-          description: progressOf(node.section.lessons),
-          collapsible: "collapsed",
-        };
-      case "lesson": {
-        const { lesson } = node;
-        const hasKids =
-          lesson.hasNotes ||
-          lesson.quizAssignmentId !== null ||
-          (!lesson.locked && (lesson.labs?.length ?? 0) > 0);
-        const view: NodeView = {
-          id: node.id,
-          label: lesson.title,
-          icon: lesson.locked
-            ? { id: "lock", color: "disabledForeground" }
-            : lesson.done
-              ? { id: "pass-filled", color: "testing.iconPassed" }
-              : { id: "circle-large-outline", color: "descriptionForeground" },
-          collapsible: hasKids ? "collapsed" : "none",
-        };
-        if (lesson.locked) {
-          view.description = "Locked";
-          const text = lockMessage(lesson.lockReason);
-          view.tooltip = text;
-          view.command = {
-            command: id("lockedInfo"),
-            title: "Locked",
-            arguments: [text],
-          };
-        }
-        return view;
-      }
-      case "child": {
-        const { lesson } = node;
-        const label = node.child === "notes" ? "Notes" : "Quiz";
-        if (lesson.locked) {
-          return {
-            id: node.id,
-            label,
-            collapsible: "none",
-            command: {
-              command: id("lockedInfo"),
-              title: "Locked",
-              arguments: [lockMessage(lesson.lockReason)],
-            },
-          };
-        }
-        const args: OpenArgs = {
-          site: node.site,
-          courseId: node.courseId,
-          lessonId: lesson.id,
-          kind: node.child,
-        };
-        if (node.child === "quiz" && lesson.quizAssignmentId)
-          args.quizAssignmentId = lesson.quizAssignmentId;
-        return {
-          id: node.id,
-          label,
-          collapsible: "none",
-          command: { command: id("open"), title: "Open", arguments: [args] },
-        };
-      }
-      case "lab": {
-        const { lab } = node;
-        const local = isLocalLab(lab);
-        const command = local
-          ? {
-              command: id("openLab"),
-              title: "Open lab",
-              arguments: [labArgsOf(node)],
-            }
-          : {
-              command: id("open"),
-              title: "Open",
-              arguments: [
-                {
-                  site: node.site,
-                  courseId: node.courseId,
-                  lessonId: node.lesson.id,
-                  kind: "online-lab",
-                  assignmentId: lab.assignmentId,
-                } satisfies OpenArgs,
-              ],
-            };
-        return {
-          id: node.id,
-          label: lab.title,
-          description: local ? undefined : "Online",
-          // The one status mark: done, started, or not started.
-          icon: lab.done
-            ? { id: "pass-filled", color: "testing.iconPassed" }
-            : node.started
-              ? { id: "circle-large-filled", color: "focusBorder" }
-              : { id: "circle-large-outline", color: "descriptionForeground" },
-          resourceUri: local
-            ? `${LAB_SCHEME}:/${lab.assignmentId}?done=${lab.done ? 1 : 0}`
-            : undefined,
-          collapsible: "none",
-          contextValue: local ? "lab" : undefined,
-          command,
-        };
-      }
-    }
+  /** The outline if already known (memory or the saved copy); never asks the server. */
+  async function cachedOutline(
+    site: string,
+    courseId: string,
+  ): Promise<EditorOutline | undefined> {
+    const known = outlines.get(`${site}|${courseId}`);
+    if (known) return known;
+    const account = await who?.(site);
+    if (account === undefined) return undefined;
+    return saved?.readOutline(account, site, courseId).catch(() => undefined);
+  }
+
+  /** The course list if already known (memory or the saved copy); never asks the server. */
+  async function cachedCourses(
+    site: string,
+  ): Promise<EditorCourse[] | undefined> {
+    const account = await who?.(site);
+    if (account === undefined) return undefined;
+    return (
+      courses.get(site) ??
+      saved?.readCourses(account, site).catch(() => undefined)
+    );
   }
 
   return {
     outline,
-    children,
-    describe,
+    cachedOutline,
+    cachedCourses,
+    /** The signed-in account's courses. */
+    courses: courseList,
     /** Shown beside the view's title: who is signed in, and on which site when the build opens any site. */
     async viewDescription(): Promise<string | undefined> {
       const site = sites.active();
@@ -439,22 +301,13 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
         ? `${name} on ${new URL(site).host}`
         : name;
     },
-    /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
-    refresh(courseId?: string): void {
-      if (courseId) {
-        for (const key of outlines.keys())
-          if (key.endsWith(`|${courseId}`)) outlines.delete(key);
-      } else {
-        outlines.clear();
-        courses.clear();
-      }
-      for (const listener of listeners) listener();
+    refresh,
+    /** The live stream opened. `gap`: it was down before, so changes were missed; the first one after a start missed none. */
+    streamUp(gap: boolean): void {
+      if (gap || missed) refresh();
+      else streamIsUp = true;
     },
-    /** Draw the rows again without reading anything (a lab's started mark changed). */
-    redraw(): void {
-      for (const listener of listeners) listener();
-    },
-    onDidChange(listener: (node?: TreeNode) => void): () => void {
+    onDidChange(listener: () => void): () => void {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },

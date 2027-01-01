@@ -1,3 +1,8 @@
+import {
+  notificationsService,
+  QUIET_HOURS,
+} from "../services/notifications/notifications.service";
+import { isActionPending } from "../services/waitingActions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
@@ -8,6 +13,7 @@ import type {
 
 import { getApiError, type ApiError } from "../lib/api-error";
 import { getDeviceTimeZone } from "../lib/device-time-zone";
+import type { QuietHoursSchedule } from "../lib/quiet-hours";
 import { authStore, useAuthStore } from "../store/auth.store";
 import {
   notificationKeys,
@@ -20,7 +26,6 @@ import {
 import type {
   QuietHoursOverride,
   QuietHoursSaveStatus,
-  QuietHoursSchedule,
 } from "./DailyQuietHoursCard";
 
 const DEFAULT_SCHEDULE: QuietHoursSchedule = {
@@ -442,6 +447,22 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
       clearTimer();
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
+        if (isActionPending(QUIET_HOURS)) {
+          // An earlier edit is on its way: this one takes its place, or
+          // it would be lost with the tab. It answers the earlier save.
+          void notificationsService
+            .upsertQuietHours(
+              {
+                timezone: timeZoneRef.current,
+                startTime: formatApiTime(next.start),
+                endTime: formatApiTime(next.end),
+                enabled: next.enabled,
+              },
+              accountIdRef.current,
+            )
+            .catch(() => undefined);
+          return;
+        }
         void flushSchedule().catch(() => undefined);
       }, SAVE_DEBOUNCE_MS);
     },
@@ -603,7 +624,8 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     saveStatus,
     saveError,
     isLoading: looksSignedIn && query.isPending,
-    isError: query.isError,
+    // A failed refresh keeps the saved times: only having none is an error.
+    isError: query.isError && !query.data,
     retry,
     refresh: retry,
     retrySave: flushSchedule,

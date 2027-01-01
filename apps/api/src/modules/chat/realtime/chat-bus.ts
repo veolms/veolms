@@ -20,6 +20,8 @@
  *   u|<roomId>|<seq>|<eventSeq>|<message json>     message changed
  *   q|<roomId>|<seq>|<eventSeq>                    message changed, too big
  *   t|<roomId>|<userId>|<name>                     typing (private/team chats)
+ *   v|<roomId>|<userId>|<name>                     recording a voice message
+ *   x|<roomId>|<userId>|                           that recording ended
  *   g|<roomId>|<eventSeq>                          chat settings changed
  *   a|<roomId>|<userId>,<userId>,…                 users gained this chat
  *   r|<roomId>|<userId>,<userId>,…                 users lost this chat
@@ -31,10 +33,15 @@
  *   c|<roomId>|<json>                              an assistant card changed
  *                                                  (assistant.card SSE data;
  *                                                  change null when too big)
+ *   w|<userId>                                     that person's messages sent
+ *                                                  later changed (their own
+ *                                                  streams only)
  *   d|-|<json [[roomId,userId,readSeq,deliveredSeq,isDirect,hideRead],…]>
  *                                                  receipts (hideRead: read
  *                                                  receipts off, private chat)
  */
+
+import type { ChatTypingActivity } from "@veolms/contracts";
 
 export const CHAT_CHANNEL = "veolms_chat";
 
@@ -50,10 +57,17 @@ export type ChatBusEvent =
       /** The client JSON, already serialised; null when it was too big. */
       json: string | null;
     }
-  | { type: "typing"; roomId: string; userId: string; name: string }
+  | {
+      type: "typing";
+      roomId: string;
+      userId: string;
+      name: string;
+      activity?: ChatTypingActivity;
+    }
   | { type: "room"; roomId: string; eventSeq: number }
   | { type: "added" | "removed"; roomId: string; userIds: string[] }
   | { type: "opened"; roomId: string }
+  | { type: "scheduled"; userId: string }
   | {
       type: "assistant_card";
       roomId: string;
@@ -106,14 +120,25 @@ export function encodeChatEvent(event: ChatBusEvent): string[] {
         `${event.type === "message" ? "p" : "q"}|${event.roomId}|${event.seq}|${event.eventSeq}`,
       ];
     }
-    case "typing":
+    case "typing": {
+      // Its own letter for each: a process still on the old code drops the
+      // two it does not know, and never reads one as part of a name.
+      const kind =
+        event.activity === "recording"
+          ? "v"
+          : event.activity === "stopped"
+            ? "x"
+            : "t";
       return [
-        `t|${event.roomId}|${event.userId}|${event.name.replaceAll("|", " ").slice(0, 80)}`,
+        `${kind}|${event.roomId}|${event.userId}|${event.name.replaceAll("|", " ").slice(0, 80)}`,
       ];
+    }
     case "room":
       return [`g|${event.roomId}|${event.eventSeq}`];
     case "opened":
       return [`o|${event.roomId}`];
+    case "scheduled":
+      return [`w|${event.userId}`];
     case "assistant_card": {
       const full = `c|${event.roomId}|${event.json ?? ""}`;
       if (
@@ -219,10 +244,19 @@ export function decodeChatEvent(payload: string): ChatBusEvent | null {
           json: json === "" ? null : json,
         };
       }
-      case "t": {
+      case "t":
+      case "v":
+      case "x": {
         const [, , userId, ...rest] = payload.split("|");
         if (!UUID.test(roomId) || !userId || !UUID.test(userId)) return null;
-        return { type: "typing", roomId, userId, name: rest.join("|") };
+        return {
+          type: "typing",
+          roomId,
+          userId,
+          name: rest.join("|"),
+          ...(kind === "v" ? { activity: "recording" as const } : {}),
+          ...(kind === "x" ? { activity: "stopped" as const } : {}),
+        };
       }
       case "g": {
         const [, , eventSeq] = parts(3);
@@ -232,6 +266,9 @@ export function decodeChatEvent(payload: string): ChatBusEvent | null {
       }
       case "o":
         return UUID.test(roomId) ? { type: "opened", roomId } : null;
+      case "w":
+        // The second field is the person, not a chat.
+        return UUID.test(roomId) ? { type: "scheduled", userId: roomId } : null;
       case "c": {
         if (!UUID.test(roomId)) return null;
         const json = payload.slice(2 + roomId.length + 1);

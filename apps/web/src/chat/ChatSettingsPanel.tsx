@@ -2,6 +2,7 @@ import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ClockCountdownIcon as ClockCountdown } from "@phosphor-icons/react/ClockCountdown";
 import { HardDrivesIcon as HardDrives } from "@phosphor-icons/react/HardDrives";
 import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/ImageSquare";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
@@ -22,7 +23,11 @@ import {
 } from "../services/assistant";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
-import { useChatProfile, useUpdateChatProfile } from "../services/chat";
+import {
+  useChatPlatformSettings,
+  useChatProfile,
+  useUpdateChatProfile,
+} from "../services/chat";
 import { useMyStorage } from "../services/storage";
 import { StorageSpaceDetails } from "../storage/StorageSpaceDetails";
 import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
@@ -42,6 +47,7 @@ import { BlockedPeople } from "./BlockedPeople";
 import { ChatNotificationSettings } from "./ChatNotificationSettings";
 import { NoticesSenderSettings } from "./NoticesSenderSettings";
 import { SpeechToTextSettings } from "./SpeechToTextSettings";
+import { ScheduledMessagesSettings } from "./schedule/ScheduledMessagesSettings";
 import {
   ChatSelect,
   ChatToggle,
@@ -53,6 +59,7 @@ import {
   CHAT_TEXT_SIZES,
   CHAT_WALLPAPERS,
 } from "./chatWallpapers";
+import { LoadError } from "../components/LoadError";
 
 type Page =
   | "root"
@@ -63,7 +70,8 @@ type Page =
   | "notifications"
   | "storage"
   | "notices"
-  | "speech";
+  | "speech"
+  | "scheduled";
 
 /** The page Back (or the arrow) returns to. */
 const PARENT: Record<Page, Page> = {
@@ -76,6 +84,7 @@ const PARENT: Record<Page, Page> = {
   storage: "root",
   notices: "root",
   speech: "root",
+  scheduled: "root",
 };
 
 const chevron = (
@@ -158,6 +167,7 @@ export function ChatSettingsPanel({
   });
   const me = useCurrentUser();
   const canManageChat = useCapabilities().can("chat.manage");
+  const platform = useChatPlatformSettings(canManageChat);
   const assistant = useAssistantInfo();
   const uploadAssistantAvatar = useUploadAssistantAvatar();
   const removeAssistantAvatar = useRemoveAssistantAvatar();
@@ -188,6 +198,18 @@ export function ChatSettingsPanel({
   );
 
   if (page === "privacy") {
+    // Switches drawn without the saved choices would show, and save, guesses.
+    if (profile.isError && !profile.data)
+      return panel(
+        "Privacy",
+        "root",
+        <LoadError
+          compact
+          subject="your privacy settings"
+          retrying={profile.isFetching}
+          onRetry={() => void profile.refetch()}
+        />,
+      );
     return panel(
       "Privacy",
       "root",
@@ -450,6 +472,14 @@ export function ChatSettingsPanel({
     );
   }
 
+  if (page === "scheduled") {
+    return panel(
+      "Scheduled messages",
+      "root",
+      <ScheduledMessagesSettings onToast={onToast} />,
+    );
+  }
+
   if (page === "storage") {
     return panel(
       "Media storage",
@@ -497,7 +527,7 @@ export function ChatSettingsPanel({
             remove={removeAssistantAvatar}
             hasPhoto={Boolean(assistant.data.assistant?.avatarUrl)}
             onToast={onToast}
-            triggerAriaLabel="Update Claude assistant profile image"
+            triggerAriaLabel={`Update ${assistant.data.assistant?.name ?? "Claude"} assistant profile image`}
             triggerClassName="mb-2 flex w-full cursor-pointer items-center gap-4 rounded-xl border-0 bg-transparent px-4 py-3 text-left text-inherit hover:bg-(--chat-hover) disabled:cursor-default disabled:opacity-60"
             align="end"
           >
@@ -579,6 +609,20 @@ export function ChatSettingsPanel({
             note="On or off for the team, minutes a day, names to spell right"
             icon={<Subtitles size={22} />}
             onClick={() => setPage("speech")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
+        {canManageChat ? (
+          <SettingsRow
+            title="Scheduled messages"
+            note={
+              platform.data
+                ? `Up to ${platform.data.maxScheduledPerPerson} waiting per person`
+                : "How many can wait per person"
+            }
+            icon={<ClockCountdown size={22} />}
+            onClick={() => setPage("scheduled")}
           >
             {chevron}
           </SettingsRow>

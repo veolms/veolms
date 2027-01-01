@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { CHECKING_TEXT, DIFFERENT_TEXT } from "./serverCheck";
+import {
+  CHECKING_TEXT,
+  DIFFERENT_TEXT,
+  EARLIER_PASSED_TEXT,
+  keptWords,
+} from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
@@ -16,14 +21,29 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
       ) : null}
     </div>
   );
+  // The big tests are not in the list below: name the ones that failed.
+  const big =
+    outcome.kind === "failed" || outcome.kind === "different"
+      ? outcome.big?.map((test) => (
+          <p key={test.name} className="px-4 pt-1 text-sm text-(--text)">
+            <b>Failed: {test.name}.</b>{" "}
+            {test.message ?? "Too slow on a big input."}
+          </p>
+        ))
+      : null;
   if (outcome.kind === "passed" || outcome.kind === "failed") {
     const { passedCount, totalCount } = outcome.response;
     if (outcome.kind === "passed" && totalCount === 0)
       return heading("Done", true, "Marked as done.");
-    return heading(
-      outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
-      outcome.kind === "passed",
-      `${passedCount} / ${totalCount} passed`,
+    return (
+      <>
+        {heading(
+          outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
+          outcome.kind === "passed",
+          `${passedCount} / ${totalCount} passed`,
+        )}
+        {big}
+      </>
     );
   }
   if (outcome.kind === "checking")
@@ -44,22 +64,26 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
         <p className="px-4 pt-1 text-sm text-(--text-secondary)">
           {DIFFERENT_TEXT}
         </p>
+        {big}
       </>
     );
   }
   if (outcome.kind === "saving") {
     return (
       <div className="px-4 pt-3 text-sm text-(--text)">
-        <p className="font-semibold">
-          {outcome.passed ? "Passed. Saving…" : "Saving your submit…"}
-        </p>
+        <p className="font-semibold">{keptWords(outcome).title}</p>
         <p className="mt-0.5 text-(--text-secondary)">
-          We could not reach the server. Your code is safe on this device and
-          will be sent when you are back online.
+          {keptWords(outcome).text}
         </p>
       </div>
     );
   }
+  if (outcome.kind === "earlierPassed")
+    return (
+      <p className="px-4 pt-3 text-sm font-semibold text-(--text)">
+        {EARLIER_PASSED_TEXT}
+      </p>
+    );
   if (outcome.kind === "updated") {
     return (
       <p className="px-4 pt-3 text-sm text-(--text)">

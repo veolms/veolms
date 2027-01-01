@@ -68,7 +68,7 @@ export interface UseLessonHeaderArgs {
 }
 
 export interface UseLessonHeaderResult {
-  lessonHeader: (contained?: boolean, titleLoading?: boolean) => JSX.Element;
+  lessonHeader: (titleLoading?: boolean) => JSX.Element;
 }
 
 export function useLessonHeader({
@@ -154,15 +154,9 @@ export function useLessonHeader({
   // Over the note viewer the button edits the notes: the Edit lesson page
   // opens on Notes, ready to type. Otherwise it opens on Content.
   const lessonEditPath = lessonEditHref?.(notesOpen ? "notes" : "content");
-  const lessonHeader = (contained = false, titleLoading = false) => (
+  const lessonHeader = (titleLoading = false) => (
     <header
-      // At phone width the header goes into the discussion's scroll area,
-      // which is padded 10px at its top; this one stands there until the
-      // page knows it is on a phone (a page built ahead of time does not),
-      // and is set the same so that nothing moves when it is swapped.
-      className={`learning-workspace__lesson-header ${
-        contained ? "" : "max-[640px]:pt-2.5"
-      }`}
+      className="learning-workspace__lesson-header max-[640px]:pt-2.5"
       data-lesson-edit={lessonEditPath ? "" : undefined}
       // Tells the video's resize grip when a mouse is over its strip (at
       // phone width the strip lies over the top of this header).
@@ -173,7 +167,9 @@ export function useLessonHeader({
         id="learning-course-content-trigger"
         ref={lessonTriggerRef}
         type="button"
-        className={`learning-workspace__lesson-heading ${appliedPlayerHeight === null && !readingGrowable ? "touch-pan-up" : "touch-none"}`}
+        // On a phone drawn on its own: pressed, it changes, and the page
+        // around it was drawn again with it while the lessons slid in.
+        className={`learning-workspace__lesson-heading max-sm:will-change-transform ${appliedPlayerHeight === null && !readingGrowable ? "touch-pan-up" : "touch-none"}`}
         {...(stickyPlayer ? titleSwipeHandlers : undefined)}
         aria-label={`Open course lessons for ${currentLesson[1]}`}
         aria-expanded={lessonDrawer}

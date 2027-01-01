@@ -41,6 +41,49 @@ export function pathTokenCacheKey(uri: string): string {
   );
 }
 
+/**
+ * `uri` with its path token cut to the folder, which says what video it is:
+ * the same for every token of one video, whoever it was given to. A URI
+ * without one is returned unchanged.
+ */
+export function withoutPathToken(uri: string): string {
+  return uri.replace(PATH_TOKEN, (match) => `/t/${match.split(".")[2]}/`);
+}
+
+/** A folder of kept pieces, and the lesson it was last played for. */
+export interface KeptFolder {
+  lessonKey: string;
+  lessonId?: string;
+  /** When a page last began to use it. */
+  usedAt: number;
+}
+
+/** `…/t/<folder>.<viewer>/`: one video, kept apart for each viewer. */
+const withoutViewer = (lessonKey: string) =>
+  lessonKey.replace(/(\/t\/[^/.]+)\.[^/]+\/$/u, "$1/");
+
+/**
+ * The folders a lesson's video was in before it was published again into
+ * `current`. By the lesson's id: its number moves when another lesson goes.
+ * A folder used since the server was asked (`askedAt`) may be the newer one:
+ * a page can sleep, or hold an answer fetched ahead, while it is published.
+ */
+export function replacedFolders(
+  kept: readonly KeptFolder[],
+  lessonId: string,
+  current: string,
+  askedAt: number,
+): string[] {
+  return kept
+    .filter(
+      (folder) =>
+        folder.lessonId === lessonId &&
+        folder.usedAt < askedAt &&
+        withoutViewer(folder.lessonKey) !== withoutViewer(current),
+    )
+    .map((folder) => folder.lessonKey);
+}
+
 function resolvePlaylistUri(
   uri: string,
   manifestUrl: string,

@@ -6,12 +6,12 @@ import {
 import {
   discussionMentionEmail,
   discussionReplyEmail,
-  escapeHtml,
   type EmailContent,
 } from "@veolms/services/email";
 
 import { config } from "../../config.ts";
 import { clampText } from "../../lib/text.ts";
+import { noticeEmailHtml } from "./notice-email-layout.ts";
 
 /** Limits of `notificationSchema` in @veolms/contracts. */
 export const NOTIFICATION_TITLE_MAX = 255;
@@ -117,16 +117,18 @@ function emailContent(
   const actionUrl = absoluteUrl(deepLink);
   const actionLabel = `Open ${brand.name}`;
   const action = actionUrl ? `\n\n${actionLabel}: ${actionUrl}` : "";
-  const actionHtml = actionUrl
-    ? `<p style="margin-top: 20px;"><a href="${escapeHtml(actionUrl)}">${escapeHtml(actionLabel)}</a></p>`
-    : "";
   const settingsUrl = settingsPageUrl();
   const footer = `\n\nManage which emails you receive: ${settingsUrl}`;
-  const footerHtml = `<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p>`;
   return {
     subject,
     text: `${body}${action}${footer}`,
-    html: `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body)}</p>${actionHtml}${footerHtml}</div>`,
+    html: noticeEmailHtml({
+      brand,
+      subject,
+      lines: [body],
+      action: actionUrl ? { url: actionUrl, label: actionLabel } : null,
+      settingsUrl,
+    }),
   };
 }
 
@@ -261,17 +263,16 @@ function workshopRegisteredEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${escapeHtml(openLabel)}</a></p>`
-      : ""
-  }${
-    calendarUrl
-      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl ? { url: pageUrl, label: openLabel } : null,
+    link: calendarUrl
+      ? { url: calendarUrl, label: "Add to Google Calendar" }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -282,6 +283,7 @@ function workshopRegisteredEmail(
 function workshopAnnouncedEmail(
   data: NotificationTemplateData,
   deepLink: string | null,
+  brand: NotificationEmailBrand,
 ): EmailContent {
   const title = stringValue(data, "workshopTitle");
   const summary = optionalString(data, "summary");
@@ -334,17 +336,16 @@ function workshopAnnouncedEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">Open the workshop</a></p>`
-      : ""
-  }${
-    calendarUrl
-      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl ? { url: pageUrl, label: "Open the workshop" } : null,
+    link: calendarUrl
+      ? { url: calendarUrl, label: "Add to Google Calendar" }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -381,14 +382,18 @@ function workshopReminderEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${window === "now" ? "Join now" : "Open the workshop"}</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
-  void brand;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl
+      ? {
+          url: pageUrl,
+          label: window === "now" ? "Join now" : "Open the workshop",
+        }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -460,6 +465,20 @@ export function renderNotificationTemplate(
       inApp = {
         title: "Passkey added",
         body: `A new passkey was added to your ${config.ACADEMY_NAME} account.`,
+      };
+      break;
+    case "auth.ai_app_connected": {
+      const host = stringValue(data, "returnHost");
+      inApp = {
+        title: "An AI app was connected",
+        body: `${host ? `An app that calls itself "${stringValue(data, "appName")}" (${host})` : `A personal key named "${stringValue(data, "appName")}"`} was connected to your ${config.ACADEMY_NAME} account. If this was not you, sign out everywhere: that disconnects it.`,
+      };
+      break;
+    }
+    case "ai.confirm_asked":
+      inApp = {
+        title: `${stringValue(data, "appName") || "Your AI"} asks you to confirm`,
+        body: stringValue(data, "summary"),
       };
       break;
     case "auth.session_revoked":
@@ -601,6 +620,12 @@ export function renderNotificationTemplate(
         body: stringValue(data, "taskTitle"),
       };
       break;
+    case "task.unassigned":
+      inApp = {
+        title: "A new task has nobody to do it",
+        body: `${stringValue(data, "taskTitle")}. Its area has no owner or backup who is there now.`,
+      };
+      break;
     case "task.reminder": {
       const count = Number(data.openCount);
       const late = Number(data.overdueCount ?? 0);
@@ -629,15 +654,34 @@ export function renderNotificationTemplate(
         stringValue(data, "ticketKind") === "feedback"
           ? "feedback"
           : "support report";
+      const number = stringValue(data, "ticketNumber");
       inApp = {
-        title: "New " + label + " #" + stringValue(data, "ticketNumber"),
-        body: stringValue(data, "ticketTitle"),
+        title: data["reports"]
+          ? `${numberValue(data, "reports")} people report the same, #${number} is the latest`
+          : optionalString(data, "nobodyThere")
+            ? `New ${label} #${number} has no owner: they are away`
+            : `New ${label} #${number}`,
+        body: optionalString(data, "outside")
+          ? "Set who gets these under Platform, AI."
+          : stringValue(data, "ticketTitle"),
       };
       break;
     }
+    case "whatsapp.message_received":
+      inApp = {
+        title: `${stringValue(data, "name")} on WhatsApp`,
+        body: stringValue(data, "preview"),
+      };
+      break;
     case "support.reply_posted":
       inApp = {
         title: `Reply to your ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
+        body: stringValue(data, "replySnippet"),
+      };
+      break;
+    case "support.learner_replied":
+      inApp = {
+        title: `${stringValue(data, "learnerName")} replied on ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
         body: stringValue(data, "replySnippet"),
       };
       break;
@@ -653,8 +697,16 @@ export function renderNotificationTemplate(
     }
     case "support.assigned":
       inApp = {
-        title: `${stringValue(data, "assignedByName")} assigned ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")} to you`,
+        title: data["reports"]
+          ? `${numberValue(data, "reports")} people report the same, all assigned to you`
+          : `${stringValue(data, "assignedByName")} assigned ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")} to you`,
         body: stringValue(data, "ticketTitle"),
+      };
+      break;
+    case "support.task_done":
+      inApp = {
+        title: `The developer task of ticket #${stringValue(data, "ticketNumber")} is done`,
+        body: `${stringValue(data, "actorName")} finished it. The learner was not told: answer them when you have checked.`,
       };
       break;
     case "quiz.attempt_passed":
@@ -765,11 +817,12 @@ export function renderNotificationTemplate(
     case "workshop.updated": {
       const workshopTitle = stringValue(data, "workshopTitle");
       const change = optionalString(data, "change");
+      const noun = optionalString(data, "meeting") ? "Meeting" : "Workshop";
       if (change === "cancelled") {
         const reason = optionalString(data, "reason");
         const refunding = optionalString(data, "refunding") === "yes";
         inApp = {
-          title: "Workshop cancelled",
+          title: `${noun} cancelled`,
           body: [
             reason
               ? `${workshopTitle} was cancelled: ${reason}`
@@ -782,10 +835,13 @@ export function renderNotificationTemplate(
       } else {
         const when = workshopWhenLabel(data);
         inApp = {
-          title: "Workshop time changed",
-          body: when
-            ? `${workshopTitle} now starts ${when}. Your calendar entry may need updating.`
-            : `${workshopTitle} has a new schedule. See the workshop page.`,
+          title: `${noun} time changed`,
+          // A meeting's length can change alone, so it is said too.
+          body: optionalString(data, "meeting")
+            ? `${workshopTitle} now starts ${when} and lasts ${Math.round((Date.parse(stringValue(data, "endsAt")) - Date.parse(stringValue(data, "startsAt"))) / 60_000)} minutes. Your calendar entry may need updating.`
+            : when
+              ? `${workshopTitle} now starts ${when}. Your calendar entry may need updating.`
+              : `${workshopTitle} has a new schedule. See the workshop page.`,
         };
       }
       break;
@@ -796,6 +852,43 @@ export function renderNotificationTemplate(
       inApp = {
         title: "A learner unsubscribed",
         body: `${name}${email ? ` (${email})` : ""} unsubscribed from "${stringValue(data, "groupLabel")}" emails. They will not get these emails again; in-app notices continue.`,
+      };
+      break;
+    }
+    case "veo_agent.failing":
+      inApp = {
+        title: "Veo can't read some messages",
+        body: `${numberValue(data, "failed")} of ${numberValue(data, "total")} messages failed in the last ${numberValue(data, "minutes")} minutes. People can still use the support form. Check the AI settings.`,
+      };
+      break;
+    case "veo_agent.takeover": {
+      const learner = stringValue(data, "learnerName");
+      const reason = stringValue(data, "reason");
+      inApp =
+        reason === "message"
+          ? {
+              title: `${learner} wrote in Veo's chat`,
+              body: "You took over this chat, so Veo does not answer. Open it to reply.",
+            }
+          : {
+              title: `${learner}'s chat with Veo is still taken over`,
+              body:
+                reason === "idle"
+                  ? "Nobody has written there for 30 minutes and Veo stays quiet. Reply, or hand it back."
+                  : "Nobody from the team has written there for 2 hours and Veo stays quiet. Reply, or hand it back.",
+            };
+      break;
+    }
+    case "webhook.held": {
+      const why = {
+        failing: "it has not accepted a message for 5 days",
+        gone: "it says this address is no longer in use",
+        secret_unreadable:
+          "its saved address or secret can no longer be read on this server",
+      }[stringValue(data, "reason")];
+      inApp = {
+        title: `Webhook "${stringValue(data, "name")}" stopped`,
+        body: `We stopped sending to ${stringValue(data, "host")}: ${why}. New events are kept for 30 days. Check the connection, then turn the webhook on again.`,
       };
       break;
     }
@@ -843,7 +936,7 @@ export function renderNotificationTemplate(
           : templateKey === "workshop.reminder"
             ? workshopReminderEmail(data, deepLink, brand)
             : templateKey === "workshop.announced"
-              ? workshopAnnouncedEmail(data, deepLink)
+              ? workshopAnnouncedEmail(data, deepLink, brand)
               : emailContent(inApp.title, inApp.body, deepLink, brand),
   };
 }

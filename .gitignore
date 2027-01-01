@@ -7,6 +7,8 @@ node_modules/
 build/
 .react-router/
 .env
+.env.new
+.env.before-settings*
 *.log
 .DS_Store
 s3-bucket/
@@ -31,3 +33,7 @@ apps/web/playwright-report/
 
 # Written by deploy/install.sh (release stamp for the website build)
 /.release
+
+# The report of the test set for AI apps
+ai-app-report.md
+ai-benchmark/

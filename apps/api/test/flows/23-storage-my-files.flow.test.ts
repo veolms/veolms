@@ -315,7 +315,7 @@ await test("restoring a deleted message does not bring a deleted file back into 
   );
 });
 
-await test("many files at once, and discussion and support files too", async () => {
+await test("many files at once, discussion files too; support files take no space and are not listed", async () => {
   // A note's attachment and a support attachment, as their upload routes
   // leave them (the streamed uploads themselves are covered elsewhere).
   const [discussion] = await flow.database
@@ -348,12 +348,12 @@ await test("many files at once, and discussion and support files too", async () 
 
   const before = await myFiles(ana.client, "?limit=100");
   const sources = new Set(before.files.map((file) => file.source));
-  assert.deepEqual([...sources].sort(), ["chat", "discussion", "support"]);
+  assert.deepEqual([...sources].sort(), ["chat", "discussion"]);
   const kinds = Object.fromEntries(
     before.files.map((file) => [file.name, file.kind]),
   );
   assert.equal(kinds["diagram.png"], "image");
-  assert.equal(kinds["receipt.pdf"], "file");
+  assert.equal(kinds["receipt.pdf"], undefined);
 
   const result = await remove(
     ana.client,
@@ -375,7 +375,7 @@ await test("many files at once, and discussion and support files too", async () 
     .select("id")
     .where("id", "=", support!.id)
     .executeTakeFirst();
-  assert.equal(ticketFile, undefined);
+  assert.ok(ticketFile, "freeing space leaves what was sent to support");
 });
 
 await test("blocking a learner turns down their open request for more space", async () => {

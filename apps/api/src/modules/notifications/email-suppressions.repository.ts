@@ -27,28 +27,39 @@ export async function listSuppressedEmails(
   return suppressed;
 }
 
-export async function addEmailSuppression(
+export interface NewEmailSuppression {
+  email: string;
+  reason: EmailSuppressionReason;
+  /** What reported it: "smtp", "webhook:<provider>", "admin". */
+  source: string;
+  detail?: string | null;
+}
+
+export async function addEmailSuppressions(
   database: DatabaseExecutor,
-  input: {
-    email: string;
-    reason: EmailSuppressionReason;
-    /** What reported it: "smtp", "webhook:<provider>", "admin". */
-    source: string;
-    detail?: string | null;
-  },
+  inputs: readonly NewEmailSuppression[],
 ): Promise<void> {
-  const email = input.email.trim().toLowerCase();
-  if (!email) return;
+  const rows = new Map(
+    inputs.flatMap(({ email: typed, reason, source, detail }) => {
+      const email = typed.trim().toLowerCase();
+      return email
+        ? [[email, { email, reason, source, detail: detail ?? null }] as const]
+        : [];
+    }),
+  );
+  if (!rows.size) return;
   await database
     .insertInto("email_suppressions")
-    .values({
-      email,
-      reason: input.reason,
-      source: input.source,
-      detail: input.detail ?? null,
-    })
+    .values([...rows.values()])
     .onConflict((conflict) => conflict.column("email").doNothing())
     .execute();
+}
+
+export async function addEmailSuppression(
+  database: DatabaseExecutor,
+  input: NewEmailSuppression,
+): Promise<void> {
+  await addEmailSuppressions(database, [input]);
 }
 
 export async function removeEmailSuppression(

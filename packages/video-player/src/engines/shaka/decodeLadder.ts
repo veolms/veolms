@@ -11,9 +11,11 @@ import type { VideoEngineError } from "../../core/errors";
  * The ladder, stopping at the first step that works:
  * 1. step down one quality at that spot (even a quality chosen by hand);
  * 2. once past it, test the higher quality in a hidden player, and come
- *    back up when it decodes;
+ *    back up when it decodes (where the test cannot run or ends without an
+ *    answer, as for a locked lesson or on a phone, just go back up once);
  * 3. if the higher quality fails again in this lesson, stay lower for the
- *    lesson (remembered on this device for a week);
+ *    lesson (remembered on this device for a week), until the learner picks
+ *    a quality that is held back;
  * 4. if the lower quality fails at the same spot too, skip to the next
  *    segment (at most about 6 s);
  * 5. after DECODE_ERRORS_BEFORE_STOP errors within DECODE_ERROR_WINDOW_MS,
@@ -28,20 +30,34 @@ const STAY_LOWER_KEY = "veolms.lowerQualityLessons";
 /** A background test that has not finished by then counts as failed. */
 const PROBE_TIMEOUT_MS = 20_000;
 
+/**
+ * The error's words: Shaka reports a failure of the video element as 3016
+ * (VIDEO_ERROR), with the browser's words in its details.
+ */
+function errorText(error: VideoEngineError): string {
+  try {
+    return `${error.message} ${JSON.stringify(error.details ?? "")}`;
+  } catch {
+    // Not serialisable: the message alone decides.
+    return error.message;
+  }
+}
+
 /** A decode failure, as opposed to a network, licence or support one. */
 export function isDecodeError(error: VideoEngineError): boolean {
   if (error.code === "MEDIA_ERR_DECODE") return true;
-  // Shaka reports the same failure as 3016 (VIDEO_ERROR), with the
-  // browser's words in its details.
-  let details = "";
-  try {
-    details = JSON.stringify(error.details ?? "");
-  } catch {
-    // Not serialisable: the message alone decides.
-  }
   return /PIPELINE_ERROR_DECODE|video decode error|MEDIA_ERR_DECODE/iu.test(
-    `${error.message} ${details}`,
+    errorText(error),
   );
+}
+
+/**
+ * The computer's sound output failed (a headset gone, the sound service
+ * stopped). Chrome gives it the code of a decode error; only its words tell
+ * the two apart, and other browsers have no words of their own for it.
+ */
+export function isSoundOutputError(error: VideoEngineError): boolean {
+  return errorText(error).includes("AUDIO_RENDERER_ERROR");
 }
 
 /**
@@ -89,7 +105,10 @@ export function bufferedEndAt(
   return null;
 }
 
-type StayLowerStore = Record<string, { height: number; at: number }>;
+type StayLowerStore = Record<
+  string,
+  { height: number; at: number; limited?: number[] }
+>;
 
 function readStore(): StayLowerStore {
   try {
@@ -104,14 +123,32 @@ function readStore(): StayLowerStore {
   }
 }
 
-/** The quality a lesson stays at on this device, if one was remembered. */
-export function rememberedLowerHeight(lessonKey: string): number | null {
+function rememberedLower(lessonKey: string) {
   const entry = readStore()[lessonKey];
-  if (!entry || Date.now() - entry.at > STAY_LOWER_KEEP_MS) return null;
-  return entry.height;
+  // Without its list (saved by an earlier version) the menu could not offer
+  // the way back: the lesson starts over.
+  if (!entry?.limited || Date.now() - entry.at > STAY_LOWER_KEEP_MS) {
+    return null;
+  }
+  return entry;
 }
 
-export function rememberLowerHeight(lessonKey: string, height: number): void {
+/** The quality a lesson stays at on this device, if one was remembered. */
+export function rememberedLowerHeight(lessonKey: string): number | null {
+  return rememberedLower(lessonKey)?.height ?? null;
+}
+
+/** The heights held back in that lesson. */
+export function rememberedLimitedHeights(lessonKey: string): number[] {
+  return rememberedLower(lessonKey)?.limited ?? [];
+}
+
+/** `height` null: the lesson is not held lower any more. */
+export function rememberLowerHeight(
+  lessonKey: string,
+  height: number | null,
+  limited: readonly number[] = [],
+): void {
   try {
     const now = Date.now();
     const kept = Object.fromEntries(
@@ -119,7 +156,8 @@ export function rememberLowerHeight(lessonKey: string, height: number): void {
         ([, entry]) => now - entry.at < STAY_LOWER_KEEP_MS,
       ),
     );
-    kept[lessonKey] = { height, at: now };
+    if (height === null) delete kept[lessonKey];
+    else kept[lessonKey] = { height, at: now, limited: [...limited] };
     localStorage.setItem(STAY_LOWER_KEY, JSON.stringify(kept));
   } catch {
     // Storage refused: the lesson stays lower for this visit only.
@@ -127,24 +165,43 @@ export function rememberLowerHeight(lessonKey: string, height: number): void {
 }
 
 /**
- * Whether the higher quality may be tested in the background here: a
- * computer (a precise pointer), not saving data, on a good connection. A
- * test costs about 2-3 MB at 1080p, once per bad spot.
+ * Why the higher quality may not be tested in the background here, or null:
+ * it takes a computer (a precise pointer), not saving data, on a good
+ * connection. A test costs about 2-3 MB at 1080p, once per bad spot.
  */
-export function backgroundTestAllowed(): boolean {
-  if (typeof window === "undefined" || typeof MediaSource === "undefined") {
-    return false;
-  }
+export function backgroundTestRefusal(): "connection" | "device" | null {
+  if (typeof window === "undefined") return "device";
   const connection = (
     navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
     }
   ).connection;
-  if (connection?.saveData) return false;
+  if (connection?.saveData) return "connection";
   if (connection?.effectiveType && connection.effectiveType !== "4g") {
-    return false;
+    return "connection";
   }
-  return window.matchMedia?.("(pointer: fine)").matches === true;
+  return typeof MediaSource !== "undefined" &&
+    window.matchMedia?.("(pointer: fine)").matches === true
+    ? null
+    : "device";
+}
+
+/**
+ * The address of a segment's init file, as the manifest gives it. Shaka's
+ * compiled build renames the fields that hold it; what stays is that the
+ * init reference has a byte range and one function, its addresses.
+ */
+export function initSegmentUri(reference: object): string | null {
+  for (const field of Object.values(reference) as unknown[]) {
+    if (!field || typeof field !== "object" || !("getStartByte" in field)) {
+      continue;
+    }
+    const uris = Object.values(field).find(
+      (value): value is () => string[] => typeof value === "function",
+    );
+    return uris?.()[0] ?? null;
+  }
+  return null;
 }
 
 export interface ProbeInput {

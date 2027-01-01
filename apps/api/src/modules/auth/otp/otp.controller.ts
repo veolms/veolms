@@ -93,6 +93,7 @@ export function createOtpController(context: AuthContext) {
       request.user!.id,
       request.body.phoneNo,
       request.body.code,
+      request.body.agreesToWhatsAppOffers,
     );
     return { message: "Mobile number verified successfully." };
   }

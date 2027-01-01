@@ -8,7 +8,7 @@ import {
   readCheckoutStartError,
   useAwaitPaidOrder,
   useCreateCheckoutOrder,
-  useReleaseCheckoutOrder,
+  useClosedPaymentWindow,
   useVerifyPayment,
   type StopGatewayCheckout,
 } from "../../services/payments";
@@ -33,7 +33,7 @@ export function useCourseUpgradePurchase({
 }) {
   const currentUser = useCurrentUser();
   const createOrder = useCreateCheckoutOrder();
-  const releaseOrder = useReleaseCheckoutOrder();
+  const closedWindow = useClosedPaymentWindow();
   const verify = useVerifyPayment();
   const awaitPaidOrder = useAwaitPaidOrder();
   const [busy, setBusy] = useState(false);
@@ -59,18 +59,15 @@ export function useCourseUpgradePurchase({
   }, []);
 
   /** Waits for an order the gateway charged to be marked paid. */
-  async function waitUntilPaid(orderId: string, message: string | null) {
+  async function waitUntilPaid(orderId: string) {
+    closedWindow.stopWatching();
     confirmationRef.current?.abort();
     const confirmation = new AbortController();
     confirmationRef.current = confirmation;
-    setBusy(message === null);
-    if (message) {
-      setError(message);
-    } else {
-      setNotice(
-        "Payment received. Unlocking the course, this can take a minute. Please do not pay again.",
-      );
-    }
+    setBusy(true);
+    setNotice(
+      "Payment received. Unlocking the course, this can take a minute. Please do not pay again.",
+    );
     const paid = await awaitPaidOrder(orderId, confirmation.signal);
     if (confirmation.signal.aborted) return;
     confirmationRef.current = null;
@@ -79,10 +76,24 @@ export function useCourseUpgradePurchase({
     if (paid) {
       setError(null);
       onUnlocked();
-    } else if (!message) {
+    } else {
       setError(
         "Your payment was received, but confirming it is taking longer than usual. The course unlocks by itself; check Purchase History in a few minutes. Please do not pay again.",
       );
+    }
+  }
+
+  /** A window that closed with a payment for it perhaps still on its way. */
+  async function followUpUnansweredClose(orderId: string) {
+    // One watcher for an order: two would both open what was bought.
+    confirmationRef.current?.abort();
+    setBusy(false);
+    setError(
+      "The payment window closed before we heard back from it. If your payment went through, the course unlocks by itself within a few minutes, so please check Purchase History before paying again.",
+    );
+    if (await closedWindow.watch(orderId)) {
+      setError(null);
+      onUnlocked();
     }
   }
 
@@ -103,7 +114,7 @@ export function useCourseUpgradePurchase({
         return;
       }
       if (order.order.status === "paid") {
-        await waitUntilPaid(order.order.id, null);
+        await waitUntilPaid(order.order.id);
         return;
       }
 
@@ -111,14 +122,12 @@ export function useCourseUpgradePurchase({
       // order had expired): the window closing afterwards is not a
       // cancellation.
       let paymentRefunded = false;
-      const releaseThisOrder = () =>
-        void releaseOrder
-          .mutateAsync(order.order.id)
-          .then((result) => {
-            if (result.released) idempotencyKeyRef.current = null;
-          })
-          .catch(() => undefined)
-          .finally(() => setBusy(false));
+      const releaseThisOrder = async () => {
+        const result = await closedWindow.release(order.order.id);
+        if (result.released) idempotencyKeyRef.current = null;
+        setBusy(false);
+        return result.mayStillArrive;
+      };
 
       const user = currentUser.data;
       stopGatewayRef.current?.();
@@ -140,6 +149,7 @@ export function useCourseUpgradePurchase({
         },
         {
           onPaid: async (proof) => {
+            closedWindow.stopWatching();
             endWindow();
             try {
               const result = await verify.mutateAsync({
@@ -157,7 +167,7 @@ export function useCourseUpgradePurchase({
             } catch {
               // Only our confirmation failed; the server still fulfils the
               // order from the gateway's webhook or its recovery cycle.
-              await waitUntilPaid(order.order.id, null);
+              await waitUntilPaid(order.order.id);
             }
           },
           onDismissed: () => {
@@ -165,23 +175,24 @@ export function useCourseUpgradePurchase({
             const confirmation = confirmationRef.current;
             if (confirmation && !confirmation.signal.aborted) return;
             if (paymentRefunded) return;
-            setError(
-              "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
-            );
-            releaseThisOrder();
+            void releaseThisOrder().then((mayStillArrive) => {
+              if (mayStillArrive) {
+                void followUpUnansweredClose(order.order.id);
+                return;
+              }
+              setError(
+                "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
+              );
+            });
           },
           onBlocked: (message) => {
             endWindow();
             setError(message);
-            releaseThisOrder();
+            void releaseThisOrder();
           },
           onClosedUnanswered: () => {
             endWindow();
-            if (paymentRefunded) return;
-            void waitUntilPaid(
-              order.order.id,
-              "The payment window closed before we heard back from it. If your payment went through, the course unlocks by itself within a few minutes, so please check Purchase History before paying again.",
-            );
+            if (!paymentRefunded) void followUpUnansweredClose(order.order.id);
           },
         },
       );

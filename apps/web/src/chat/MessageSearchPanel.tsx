@@ -1,12 +1,15 @@
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useDebounce } from "../hooks/useDebounce";
 import { getApiError } from "../lib/api-error";
 import { useMessageSearch } from "../services/chat";
-import { DrawerHeader } from "./ChatControls";
+import { ExpandableSearch } from "../ExpandableSearch";
 import { listTime } from "./chatFormat";
+import { usePhoneLayout } from "./usePhoneLayout";
+import { LoadError } from "../components/LoadError";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 
 /** The text with every match of `term` marked. */
 function highlight(text: string, term: string): ReactNode {
@@ -56,6 +59,7 @@ export function MessageSearchPanel({
   onClose: () => void;
   onJumpTo: (seq: number) => void;
 }) {
+  const phone = usePhoneLayout();
   const [text, setText] = useState("");
   const term = useDebounce(text.trim(), 250);
   const search = useMessageSearch(roomId, term);
@@ -68,40 +72,45 @@ export function MessageSearchPanel({
       aria-label="Search messages"
       className="flex h-full min-h-0 w-full flex-col bg-(--chat-panel)"
     >
-      <DrawerHeader title="Search messages" onClose={onClose} />
-      <label className="mx-3 my-2 flex h-10 shrink-0 items-center gap-3 rounded-full bg-(--chat-input) px-4 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)">
-        <MagnifyingGlass
-          size={18}
-          className="shrink-0 text-(--muted)"
-          aria-hidden="true"
-        />
-        <span className="sr-only">Search in this chat</span>
-        <input
-          autoFocus
+      {/* The site's own search field, across the whole bar: on a phone it
+          takes the place of the chat's top bar. */}
+      <div
+        className="flex h-16 shrink-0 items-center border-b border-solid border-(--chat-line) pr-3 pl-2"
+        onKeyDown={(event) => {
+          // Not Enter on the buttons beside the words.
+          if (
+            event.key === "Enter" &&
+            event.target instanceof HTMLInputElement &&
+            results[0]
+          )
+            onJumpTo(results[0].seq);
+        }}
+      >
+        <ExpandableSearch
+          open
+          inputId="chat-message-search"
+          label="Search in this chat"
+          placeholder="Search messages..."
           value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              if (text) setText("");
-              else onClose();
-            }
-            if (event.key === "Enter" && results[0]) onJumpTo(results[0].seq);
+          onValueChange={setText}
+          onOpenChange={(open) => {
+            if (!open) onClose();
           }}
-          placeholder="Search…"
-          className="min-w-0 flex-1 border-0 bg-transparent text-[0.9rem] text-(--text) outline-none placeholder:text-(--muted)"
-        />
-        {text ? (
-          <button
-            type="button"
-            onClick={() => setText("")}
-            aria-label="Clear search"
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
-          >
-            <X size={16} />
-          </button>
-        ) : null}
-      </label>
+          shortcut={false}
+          backLabel={phone ? "Back from search" : "Close search"}
+          backIcon={
+            phone ? (
+              <ArrowLeft size={24} weight="bold" aria-hidden="true" />
+            ) : (
+              <X size={22} aria-hidden="true" />
+            )
+          }
+          shellClassName="transition-[scale,opacity]! motion-reduce:transition-none! starting:scale-x-25 starting:opacity-0"
+          fieldClassName="bg-(--surface-strong)!"
+        >
+          {null}
+        </ExpandableSearch>
+      </div>
 
       <div
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
@@ -110,7 +119,8 @@ export function MessageSearchPanel({
           if (
             box.scrollHeight - box.scrollTop - box.clientHeight < 200 &&
             search.hasNextPage &&
-            !search.isFetchingNextPage
+            !search.isFetchingNextPage &&
+            !search.isFetchNextPageError
           ) {
             void search.fetchNextPage();
           }
@@ -120,10 +130,14 @@ export function MessageSearchPanel({
           <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
             Search for messages in this chat by any word in them.
           </p>
-        ) : search.isError ? (
-          <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
-            {getApiError(search.error).message}
-          </p>
+        ) : search.isError && !search.data ? (
+          <LoadError
+            compact
+            subject="the messages"
+            error={search.error}
+            retrying={search.isFetching}
+            onRetry={() => void search.refetch()}
+          />
         ) : search.isLoading ? (
           <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
             Searching…
@@ -153,7 +167,17 @@ export function MessageSearchPanel({
                 </button>
               </li>
             ))}
-            {search.isFetchingNextPage ? (
+            {search.isFetchNextPageError ? (
+              <li>
+                <InfiniteListEnd
+                  hasNextPage={search.hasNextPage}
+                  isFetchingNextPage={search.isFetchingNextPage}
+                  fetchNextPage={search.fetchNextPage}
+                  isFetchNextPageError
+                  label="messages"
+                />
+              </li>
+            ) : search.isFetchingNextPage ? (
               <li className="px-4 py-3 text-center text-[0.8rem] text-(--muted)">
                 Loading more…
               </li>

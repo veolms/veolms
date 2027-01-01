@@ -5,6 +5,7 @@ import type {
 } from "@veolms/contracts";
 import { chatUploadMaxBytes } from "@veolms/contracts";
 import {
+  isAssistantUserId,
   isSystemNoticesUserId,
   type DatabaseExecutor as Executor,
 } from "@veolms/database";
@@ -263,7 +264,10 @@ export function createRoomViews(
         b.blocker_id === userId ? b.blocked_id : b.blocker_id,
       ),
     );
-    const manager = await access.isManager(db, userId);
+    const [manager, maySchedule] = await Promise.all([
+      access.isManager(db, userId),
+      access.maySchedule(db, userId, { cached: true }),
+    ]);
     // Open tasks, only where tasks are allowed (checked for chats that have any).
     const openTasks = new Map<string, number>();
     for (const { roomId, count } of await repository.countOpenTasks(
@@ -415,6 +419,7 @@ export function createRoomViews(
           readReceipts: row.member_read_receipts ?? null,
           lastReadSeq,
           canPost: reason === null,
+          canSchedule: maySchedule && !notices && !isAssistantUserId(peer?.id),
           cannotPostReason: reason,
           canModerate,
           isHelper: row.room_role === "moderator",
@@ -557,16 +562,25 @@ export function createRoomViews(
       summary.me.canPost &&
       summary.peer &&
       (await access.isChatStaff(db, summary.peer.id)) &&
-      !(await access.isChatStaff(db, userId)) &&
+      !(await access.isTeamMemberNow(db, userId)) &&
       (await repository.countSenderMessages(db, room.id, summary.peer.id)) === 0
     ) {
       summary.me.canPost = false;
       summary.me.cannotPostReason = "staff_first";
     }
+    if (
+      summary.me.canPost &&
+      summary.peer &&
+      (await repository.isAccountClosed(db, summary.peer.id))
+    ) {
+      summary.me.canPost = false;
+      summary.me.cannotPostReason = "direct_not_allowed";
+    }
     if (room.kind === "direct" && summary.me.canPost && summary.peer) {
-      // A private chat stays writable only while the policy allows it.
+      // Outside the team, a private chat stays writable only while the policy
+      // allows it.
       const settings = await repository.getSettings(db);
-      const allowed = await access.directAllowed(
+      const allowed = await access.directWritable(
         db,
         settings.direct_policy,
         userId,

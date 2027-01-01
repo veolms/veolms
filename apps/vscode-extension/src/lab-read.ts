@@ -21,8 +21,6 @@ export interface LabReaderDeps {
   check(folder: string, opts: { wait: boolean }): Promise<string>;
   /** Save the folder's open, unsaved files. */
   saveDirty(folder: string): Promise<void>;
-  /** "blocked": a question about newer online code is open. */
-  flush(folder: string): Promise<"uploaded" | "nothing" | "failed" | "blocked">;
 }
 
 const isInside = (folder: string, path: string) => {
@@ -102,7 +100,7 @@ async function hasStrayFile(
 /**
  * Reads a lab's local files for the Run tests page. The page's bridge call
  * gives up after 10 s, so nothing here waits for a question to be answered.
- * `allowOffline` (Run & check): an unreachable site does not stop the read, the
+ * `allowOffline` (Run): an unreachable site does not stop the read, the
  * files on disk are what runs. The page keeps the stop: it submits online itself.
  */
 export function createLabReader(deps: LabReaderDeps) {
@@ -112,8 +110,7 @@ export function createLabReader(deps: LabReaderDeps) {
       opts: { allowOffline?: boolean } = {},
     ): Promise<EditorReadLabFilesResult> {
       const folder = await deps.folderOf(assignmentId);
-      if (!folder)
-        throw new LabFilesError("Open this lab from the course list first.");
+      if (!folder) throw new LabFilesError("Open this lab from My labs first.");
       // Unsaved edits are saved first, so the check sees them and never pulls over them.
       await deps.saveDirty(folder);
       const differ = () =>
@@ -128,7 +125,7 @@ export function createLabReader(deps: LabReaderDeps) {
       // Only a site that gave no answer may be run past (offline, or signed out): one that answered and refused is not.
       if (checked === "failed")
         throw new LabFilesError(
-          "The site would not check your code. Open this lab from the course list again.",
+          "The site would not check your code. Open this lab from My labs again.",
         );
       const offline = checked === "offline" || checked === "signed-out";
       if (offline && !opts.allowOffline)
@@ -137,11 +134,8 @@ export function createLabReader(deps: LabReaderDeps) {
             ? "You are signed out of the site. Sign in, then press the button again."
             : "Could not reach the site to check your code. Try again.",
         );
+      // The check has uploaded what was changed here: nothing is left to send.
       if (checked === "blocked") throw differ();
-      // A failed upload does not stop the read: the submission carries its own files.
-      // A flush can open a new question (the online draft moved meanwhile).
-      // Offline there is nothing to upload: the site was just tried, and the check is not asked twice.
-      if (!offline && (await deps.flush(folder)) === "blocked") throw differ();
 
       const state = await readLabState(folder);
       if (!state || state.assignmentId !== assignmentId)

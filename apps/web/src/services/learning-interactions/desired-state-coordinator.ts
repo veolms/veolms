@@ -849,6 +849,15 @@ export class DesiredStateCoordinator {
     }
   }
 
+  private sendLike(state: EntityLikeState) {
+    return learningInteractionsService.toggleLike({
+      targetType: state.targetType,
+      targetId: state.serverId!,
+      reaction: state.desiredState ? (state.reaction ?? "like") : null,
+      desiredLiked: state.desiredState,
+    });
+  }
+
   private processLikeConvergence(
     state: EntityLikeState,
     capturedGen: number,
@@ -856,7 +865,12 @@ export class DesiredStateCoordinator {
     if (this.generation !== capturedGen || !this.isLikeStateCurrent(state))
       return;
     if (!state.serverId) return;
-    if (state.inFlightState !== null) return;
+    if (state.inFlightState !== null) {
+      // The one in flight may wait for internet for hours: the newest choice
+      // goes behind it, in place of an earlier one there, and answers it.
+      void this.sendLike(state).catch(() => undefined);
+      return;
+    }
 
     // A convergence call is needed if:
     // 1) The liked boolean status differs (desiredState !== serverBaseline)
@@ -874,13 +888,7 @@ export class DesiredStateCoordinator {
     const controller = new AbortController();
     state.abortController = controller;
 
-    learningInteractionsService
-      .toggleLike({
-        targetType: state.targetType,
-        targetId: state.serverId,
-        reaction: targetState ? (targetReaction ?? "like") : null,
-        desiredLiked: targetState,
-      })
+    this.sendLike(state)
       .then((response) => {
         if (this.generation !== capturedGen || !this.isLikeStateCurrent(state))
           return;
@@ -1153,6 +1161,25 @@ export class DesiredStateCoordinator {
     }
   }
 
+  private sendBoolean({
+    targetType,
+    serverId,
+    desiredState,
+  }: ThreadBooleanState): Promise<any> {
+    if (targetType === "bookmark") {
+      return learningInteractionsService.toggleBookmark(
+        serverId!,
+        desiredState,
+      );
+    }
+    if (targetType === "follow") {
+      return learningInteractionsService.toggleFollow(serverId!, desiredState);
+    }
+    return learningInteractionsService.lockThread(serverId!, {
+      isLocked: desiredState,
+    });
+  }
+
   private processBooleanConvergence(
     state: ThreadBooleanState,
     capturedGen: number,
@@ -1162,7 +1189,13 @@ export class DesiredStateCoordinator {
     if (!state.serverId) return;
 
     // Never allow parallel requests for the same thread
-    if (state.inFlightState !== null) return;
+    if (state.inFlightState !== null) {
+      // As for likes; a lock is not kept for later.
+      if (state.targetType !== "lock") {
+        void this.sendBoolean(state).catch(() => undefined);
+      }
+      return;
+    }
 
     // If desiredState matches serverBaseline, we have converged!
     // Rapid toggles before dispatch coalesce to zero network calls.
@@ -1175,18 +1208,7 @@ export class DesiredStateCoordinator {
     const controller = new AbortController();
     state.abortController = controller;
 
-    let apiCall: Promise<any>;
-    if (state.targetType === "bookmark") {
-      apiCall = learningInteractionsService.toggleBookmark(state.serverId);
-    } else if (state.targetType === "follow") {
-      apiCall = learningInteractionsService.toggleFollow(state.serverId);
-    } else {
-      apiCall = learningInteractionsService.lockThread(state.serverId, {
-        isLocked: targetState,
-      });
-    }
-
-    apiCall
+    this.sendBoolean(state)
       .then((response) => {
         if (
           this.generation !== capturedGen ||

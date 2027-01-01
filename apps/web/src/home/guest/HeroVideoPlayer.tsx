@@ -6,10 +6,10 @@ import {
   usePlayerController,
   usePlayerState,
   VideoPlayer,
-  type VideoEngine,
   type VideoPlayerHandle,
 } from "@veolms/video-player";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { LessonAmbientProjection } from "../../learning/player/LessonAmbientProjection";
 import {
   LessonCentralControls,
@@ -24,10 +24,7 @@ import { useLearningPlayerTheme } from "../../learning/player/useLearningPlayerT
 import type { HeroVideoFrame } from "./HeroVideo";
 import { flyHeroLaptopVideo } from "./heroFullscreenFlight";
 import { heroVideoSync } from "./heroVideoSync";
-import {
-  createHeroVideoSource,
-  HERO_WAITING_BUFFER_SECONDS,
-} from "./heroVideoSource";
+import { createHeroVideoSource } from "./heroVideoSource";
 
 // As the lesson page's player (LessonVideoPlayer).
 const CONTROLS_IDLE_DELAY_MS = 1_000;
@@ -39,6 +36,7 @@ const SHORTCUTS = {
   togglePictureInPicture: false,
 } as const;
 const noop = () => undefined;
+const createEngine = () => new ShakaVideoEngine();
 /** How long after full screen opens or closes the page is left to settle. */
 const FULLSCREEN_SETTLE_MS = 1_500;
 
@@ -111,15 +109,13 @@ const laptopClasses =
  * the lesson's. A glow would only be cut off by the laptop's screen, so
  * the laptop has no ambient mode.
  *
- * It is put up under the poster, loaded and paused, ahead of a press on play,
- * or after the press, playing (see HeroVideo).
+ * It is put up after a press on play (see HeroVideo).
  */
 export default function HeroVideoPlayer({
   playback,
   poster,
   frame,
   autoPlay,
-  active,
   onPlayer,
 }: {
   playback: HeroVideoPlayback;
@@ -127,11 +123,6 @@ export default function HeroVideoPlayer({
   frame: HeroVideoFrame;
   /** Plays as soon as it is loaded (read when the video loads). */
   autoPlay: boolean;
-  /**
-   * False while it waits, loaded, under the poster: its keys are left to
-   * the page until the visitor has pressed play.
-   */
-  active: boolean;
   /** Told the player's handle once it is up (and null when it goes). */
   onPlayer: (player: VideoPlayerHandle | null) => void;
 }) {
@@ -142,7 +133,7 @@ export default function HeroVideoPlayer({
   // share the choice). The laptop draws no glow, so it changes nothing on a
   // wide page.
   const [ambientEnabled, setAmbientEnabled] = useState(() =>
-    readAmbientPreference(undefined, true),
+    readAmbientPreference(),
   );
   const [inView, setInView] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -239,21 +230,6 @@ export default function HeroVideoPlayer({
     };
   }, [carryOnFromOtherFrame]);
 
-  // While it waits under the poster it buffers only what the preload fetched
-  // (Shaka would otherwise fill its whole buffer for a visitor who may never
-  // play it); the press gives it its full buffer back.
-  const engineRef = useRef<VideoEngine | null>(null);
-  const engineFactory = useCallback(() => {
-    const engine = new ShakaVideoEngine();
-    engineRef.current = engine;
-    return engine;
-  }, []);
-  const activeRef = useRef(active);
-  useEffect(() => {
-    activeRef.current = active;
-    if (active) engineRef.current?.setBufferAheadLimit?.(null);
-  }, [active]);
-
   const setPlayerRef = useCallback(
     (handle: VideoPlayerHandle | null) => {
       playerRef.current = handle;
@@ -285,7 +261,14 @@ export default function HeroVideoPlayer({
   }, []);
 
   return (
-    <div ref={shellRef} className={card ? undefined : "size-full"}>
+    <div
+      ref={shellRef}
+      className={card ? undefined : "size-full"}
+      // The player draws the poster itself; an image's error does not bubble.
+      onErrorCapture={({ target }) => {
+        if (target instanceof HTMLImageElement) showOriginalThumbnail(target);
+      }}
+    >
       <VideoPlayer
         ref={setPlayerRef}
         source={source}
@@ -293,14 +276,14 @@ export default function HeroVideoPlayer({
         spriteStoryboardUrl={playback.storyboardUrl}
         theme={playerTheme}
         engine="shaka"
-        engineFactory={engineFactory}
+        engineFactory={createEngine}
         autoPlay={autoPlay}
         interactionMode={desktopFullscreen ? "desktop" : "mobile"}
         // A vertical swipe on the hero's video scrolls the page.
         fullscreenSwipe={false}
         swipeAdjustments="off"
         wakeLockEnabled={false}
-        keyboardEnabled={active && inView}
+        keyboardEnabled={inView}
         shortcuts={SHORTCUTS}
         emptyTapBehavior="responsive"
         controlsIdleDelay={CONTROLS_IDLE_DELAY_MS}
@@ -312,11 +295,6 @@ export default function HeroVideoPlayer({
         onEvent={(event) => {
           if (event.type === "loaded" && heroVideoSync.started) {
             carryOnFromOtherFrame();
-          }
-          if (event.type === "loaded" && !activeRef.current) {
-            engineRef.current?.setBufferAheadLimit?.(
-              HERO_WAITING_BUFFER_SECONDS,
-            );
           }
           if (event.type === "fullscreenchange") {
             handleFullscreenChange(event.detail.active);

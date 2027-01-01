@@ -42,10 +42,11 @@ const motionClasses: Record<ButtonMotion, string> = {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-(--button-primary) text-(--on-button-primary) hover:bg-(--button-primary-hover)",
+    // A spinner inside takes the button's words colour: its own is the accent.
+    "bg-(--button-primary) text-(--on-button-primary) hover:bg-(--button-primary-hover) [&_.animate-spin]:text-current",
   quiet:
     "bg-(--surface-strong) text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)",
-  danger: "bg-rose-500/12 text-rose-500 hover:bg-rose-500/20",
+  danger: "bg-rose-500/12 text-(--danger) hover:bg-rose-500/20",
   helper:
     "bg-(--button-helper) text-(--text) hover:bg-(--button-helper-hover) [&_svg]:text-(--button-helper-icon)",
   dangerOutline:

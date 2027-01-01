@@ -52,8 +52,8 @@ import { AiAssist } from "./AiAssist";
 import { checkHasProblems, describeCheck } from "./aiCheckReport";
 import { hasAnswer, runInputFor } from "./answer";
 import { LabSettingsTab } from "./LabSettingsTab";
-import { AnswerTab } from "./AnswerTab";
-import { CasesTable } from "./CasesTable";
+import { AnswerTab, SlowAnswer } from "./AnswerTab";
+import { CasesTable, type SwitchedTests } from "./CasesTable";
 import { CheckSummary } from "./CheckSummary";
 import { HintsEditor } from "./ExtrasEditors";
 import { EditorialTab } from "./EditorialTab";
@@ -301,6 +301,7 @@ export function ExerciseWorkbench({
   onAiReplaced,
 }: ExerciseWorkbenchProps) {
   const ids = useId();
+  const [switchedTests] = useState<SwitchedTests>(() => new Map());
   const {
     form,
     change,
@@ -757,7 +758,7 @@ export function ExerciseWorkbench({
                               <FunctionIcon
                                 size={15}
                                 aria-hidden="true"
-                                className="shrink-0 text-(--accent)"
+                                className="shrink-0 text-(--accent-ink,var(--accent))"
                               />
                               <input
                                 value={form.entry.name ?? ""}
@@ -802,6 +803,21 @@ export function ExerciseWorkbench({
                       />
                     </div>
                   ) : null}
+                  {tab === "answer" &&
+                  form.tests.format === "cases" &&
+                  form.tests.cases.some((item) => item.generate) ? (
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.slowSolutionFiles`}
+                    >
+                      <SlowAnswer
+                        form={form}
+                        onChange={(slowSolutionFiles) =>
+                          change({ slowSolutionFiles })
+                        }
+                      />
+                    </div>
+                  ) : null}
                   {tab === "tests" ? (
                     form.tests.format === "cases" ? (
                       <div
@@ -809,7 +825,11 @@ export function ExerciseWorkbench({
                         data-edit-path={`lab:${exercise.id}.tests`}
                       >
                         <CasesTable
+                          switchedTests={switchedTests}
                           cases={form.tests.cases}
+                          hiddenFiles={form.starterFiles
+                            .filter((file) => file.hidden)
+                            .map((file) => file.path)}
                           onChange={(cases) =>
                             change({ tests: { format: "cases", cases } })
                           }

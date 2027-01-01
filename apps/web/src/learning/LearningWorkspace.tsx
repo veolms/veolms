@@ -1,3 +1,4 @@
+import { OfflineLine } from "../components/OfflineLine";
 import "./learning-feature.css";
 import "./learning-split-layout.css";
 import type { LessonNotesMarks } from "./CurriculumLessonRows";
@@ -7,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLessonPractice } from "../coding-practice/learner/useLessonPractice";
@@ -19,7 +21,9 @@ import type {
 } from "./player";
 import type { LearningMiniPlayerRequest } from "./player/learningMiniPlayerTypes";
 import { PrerenderedMobileCommentComposer } from "./Discussion";
-import { Drawer } from "@/components/ui/drawer";
+import { Sheet } from "@/components/sheet/Sheet";
+import { useSheet } from "@/components/sheet/useSheet";
+import type { CurriculumHandle } from "./Curriculum";
 import { LessonPlayerSlot } from "./workspace/LessonPlayerSlot";
 import { LessonContentPanel } from "./workspace/LessonContentPanel";
 import { CurriculumColumn } from "./workspace/CurriculumColumn";
@@ -55,11 +59,24 @@ import { useShownAfterFirstPaint } from "./workspace/hooks/useShownAfterFirstPai
 import { useStageCoversPlayer } from "./workspace/hooks/useStageCoversPlayer";
 import { LEARNING_SPLIT_MIN_WIDTH } from "./learningShellPreferences";
 import type { CoursePlayerView } from "./coursePlayerNavigation";
+import { getCourseCoverArtUrl } from "../courses/courseMedia";
 
 interface LearningWorkspaceProps {
   courseSlug: string | undefined;
   userId?: string;
   lessonId: number;
+  /**
+   * The lesson the page is opening, while its number is not certain yet:
+   * nothing of another lesson plays or counts as opened meanwhile.
+   */
+  awaitedLessonUuid?: string | null;
+  /**
+   * A link's lesson, while its number is being found: held like
+   * `awaitedLessonUuid`, but opening it is the learner's wish to play it.
+   */
+  linkedLessonUuid?: string | null;
+  /** The lesson the address names by id, whether the course has it or not. */
+  targetLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -85,12 +102,18 @@ interface LearningWorkspaceProps {
   quizAssignment?: MyQuizAssignment | null;
   quizAssignments?: readonly MyQuizAssignment[] | null;
   quizAssignmentLoading?: boolean;
+  /** The learner's own quiz list could not be loaded at all. */
+  quizAssignmentsFailed?: boolean;
+  onRetryQuizAssignments?: () => void;
 }
 
 export function LearningWorkspace({
   courseSlug,
   userId,
   lessonId,
+  awaitedLessonUuid = null,
+  linkedLessonUuid = null,
+  targetLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -114,6 +137,8 @@ export function LearningWorkspace({
   quizAssignment = null,
   quizAssignments = null,
   quizAssignmentLoading = false,
+  quizAssignmentsFailed = false,
+  onRetryQuizAssignments,
 }: LearningWorkspaceProps) {
   const {
     isAuthenticated,
@@ -131,7 +156,6 @@ export function LearningWorkspace({
     isInteractionCapabilitiesLoading,
     interactionCapabilities,
     isLessonAvailable,
-    lessonStorageKey,
   } = useLearningCourseData({
     courseSlug,
   });
@@ -198,18 +222,11 @@ export function LearningWorkspace({
     floatingLessonDrawerResizing,
     setFloatingLessonDrawerResizing,
     courseContentDrawerViewport,
-    phoneLessonDrawerViewport,
     desktopLearningMinimizeViewport,
     phoneLessonDrawer,
     lessonDrawerSnapPoints,
     curriculumFocusRequest,
     setCurriculumFocusRequest,
-    lessonDrawerFocusRequest,
-    setLessonDrawerFocusRequest,
-    lessonDrawerTopRequest,
-    setLessonDrawerTopRequest,
-    lessonDrawerScrollTarget,
-    setLessonDrawerScrollTarget,
     curriculumWidth,
     setCurriculumWidth,
     curriculumCollapsed,
@@ -256,7 +273,6 @@ export function LearningWorkspace({
     curriculumScreenSwipeConsumedUntilRef,
   } = useWorkspaceRefs({
     onMinimizeGestureChange,
-    lessonDrawer,
   });
   const {
     isCourseContentDrawerLayout,
@@ -265,7 +281,7 @@ export function LearningWorkspace({
     curriculumLessonsById,
     firstCurriculumLessonId,
     currentLesson,
-    playbackBootstrapError,
+    playbackBootstrapError: requestError,
     setPlaybackBootstrapError,
     courseAccessRefused,
     courseQuizAssignments,
@@ -288,6 +304,17 @@ export function LearningWorkspace({
     courseOverview,
     selectedLesson,
   });
+  const heldLessonUuid = awaitedLessonUuid ?? linkedLessonUuid;
+  const lookingUpLesson = Boolean(
+    heldLessonUuid && heldLessonUuid !== currentLessonUuid,
+  );
+  // An opened quiz starts a try by itself: only the wanted lesson's may open.
+  const quizLessonUuid = awaitedLessonUuid ?? targetLessonUuid;
+  const quizWaitsForLesson = Boolean(
+    quizLessonUuid && quizLessonUuid !== currentLessonUuid,
+  );
+  // An error does not say which lesson it is about.
+  const playbackBootstrapError = heldLessonUuid ? null : requestError;
   const {
     protectedPlayback,
     playbackRequestKey,
@@ -298,6 +325,7 @@ export function LearningWorkspace({
     refreshPlaybackToken,
     retryPlaybackBootstrap,
   } = usePlaybackBootstrapState({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     isAuthenticated,
     selectedLesson,
@@ -335,6 +363,7 @@ export function LearningWorkspace({
     retryAudioSource,
     audioSourcePending,
   } = useLessonStagePlan({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     onUnlockCourse: unlockCourse,
     onOpenLogin,
@@ -426,6 +455,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     nextLessonInfo,
   } = useLessonProgressState({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     userId,
     isApiRoute,
@@ -503,6 +533,9 @@ export function LearningWorkspace({
     updateSelectedLessonProgress,
     handleLessonEnded,
   } = useLessonNavigation({
+    awaitedLessonUuid,
+    heldLessonUuid,
+    targetLessonUuid,
     lessonId,
     courseSlug,
     onSelectLesson,
@@ -525,7 +558,10 @@ export function LearningWorkspace({
     nextLessonId,
   });
 
+  const lessonSheet = useSheet();
+  const lessonListRef = useRef<CurriculumHandle>(null);
   const {
+    placeLessonSheet,
     toggleTheaterMode,
     openLessonDrawer,
     openLessonDrawerInPlace,
@@ -537,6 +573,8 @@ export function LearningWorkspace({
     lessonDrawerHeroControlProps,
     handleLessonDrawerTouchStartCapture,
   } = useLessonDrawerControls({
+    lessonSheet,
+    lessonListRef,
     lessonDrawer,
     setLessonDrawer,
     mobileLandscapeFullscreen,
@@ -555,9 +593,6 @@ export function LearningWorkspace({
     floatingLessonDrawerWidth,
     phoneLessonDrawer,
     setCurriculumFocusRequest,
-    setLessonDrawerFocusRequest,
-    setLessonDrawerTopRequest,
-    setLessonDrawerScrollTarget,
     curriculumCollapsed,
     setCurriculumCollapsed,
     setTheaterMode,
@@ -623,8 +658,10 @@ export function LearningWorkspace({
     toggleCurriculumFromResizeRail,
     curriculumToggleGesture,
   } = useCurriculumResize({
-    lessonStorageKey,
+    courseSlug,
     selectedLesson,
+    currentLessonUuid,
+    lookingUpLesson,
     lessonDrawer,
     courseContentDrawerViewport,
     curriculumWidth,
@@ -693,6 +730,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     selectLesson,
     handleOpenLessonQuiz,
+    curriculumShortcutLabel,
     closeFullscreenLessonPanel,
     curriculumToggleGesture,
   });
@@ -753,7 +791,12 @@ export function LearningWorkspace({
       previousLessonId,
       nextLessonId,
       courseThumbnail,
+      coverArtUrl: getCourseCoverArtUrl(courseOverview?.course),
       nextLessonInfo,
+      previousLessonTitle:
+        previousLessonId === undefined
+          ? undefined
+          : curriculumLessonsById.get(previousLessonId)?.[1],
       shortPlayer,
       seekTimeOnly,
       selectedLessonRecord,
@@ -772,6 +815,7 @@ export function LearningWorkspace({
       playerCourseLessonsSidePanel,
       playerCourseLessonsSecondPressHold,
       playerCourseLessonsOpen,
+      fullscreenLessonPanelOpen,
       fullscreenVideoLayoutWidthPercent,
       fullscreenCoursePanel,
     });
@@ -797,6 +841,11 @@ export function LearningWorkspace({
       };
     };
   }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
+
+  const hideCurriculum = useCallback(
+    () => setCurriculumCollapsed(true),
+    [setCurriculumCollapsed],
+  );
 
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
@@ -886,8 +935,6 @@ export function LearningWorkspace({
         data-split-frame-sized=""
         data-learning-quiz-active={stageCoversPlayer ? "true" : undefined}
         className={`learning-workspace__main ${curriculumCollapsed ? "is-curriculum-collapsed" : ""}`}
-        inert={lessonDrawer ? true : undefined}
-        aria-hidden={lessonDrawer || undefined}
       >
         {/* On a phone the page itself stays put and this column is what
             scrolls: the video, title, description and comments go up
@@ -901,7 +948,9 @@ export function LearningWorkspace({
             showingNotes={notesStageShown}
             lessonTitle={currentLesson[1]}
             onNotesAccessRefused={refuseNotesForSelectedLesson}
-            currentQuizAssignment={currentQuizAssignment}
+            currentQuizAssignment={
+              quizWaitsForLesson ? null : currentQuizAssignment
+            }
             currentLessonUuid={currentLessonUuid}
             selectedLesson={selectedLesson}
             courseId={courseId}
@@ -910,7 +959,10 @@ export function LearningWorkspace({
             updateSelectedLessonProgress={updateSelectedLessonProgress}
             nextLessonId={nextLessonId}
             onSelectLesson={onSelectLesson}
-            quizAssignmentLoading={quizAssignmentLoading}
+            quizAssignmentLoading={quizAssignmentLoading || quizWaitsForLesson}
+            quizAssignmentsAnswered={quizAssignments !== null}
+            quizAssignmentsFailed={quizAssignmentsFailed}
+            onRetryQuizAssignments={onRetryQuizAssignments}
             courseQuizAssignments={courseQuizAssignments}
             isDedicatedQuizLesson={isDedicatedQuizLesson}
             hasLessonQuiz={hasLessonQuiz}
@@ -926,12 +978,18 @@ export function LearningWorkspace({
             readingGrowable={readingGrowable}
           />
 
+          {/* Under the video or quiz, whose top bar has its own words. */}
+          {embedded ? null : (
+            <OfflineLine
+              className="m-2"
+              updatedAt={courseAccessQuery.dataUpdatedAt}
+            />
+          )}
           {embedded ? null : (
             <LessonContentPanel
               lessonContentRef={lessonContentRef}
               desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
               courseUnavailable={courseUnavailable}
-              phoneLessonDrawerViewport={phoneLessonDrawerViewport}
               lessonHeader={lessonHeader}
               isLearningBootstrapLoading={isLearningBootstrapLoading}
               isLearningDeepLinkReady={isLearningDeepLinkReady}
@@ -981,6 +1039,7 @@ export function LearningWorkspace({
           curriculumWidth={curriculumWidth}
           handleCurriculumResizeKeyDown={handleCurriculumResizeKeyDown}
           toggleCurriculumFromResizeRail={toggleCurriculumFromResizeRail}
+          hideCurriculum={hideCurriculum}
           startCurriculumResize={startCurriculumResize}
           moveCurriculumResize={moveCurriculumResize}
           endCurriculumResize={endCurriculumResize}
@@ -1027,17 +1086,18 @@ export function LearningWorkspace({
         disabled={curriculumCollapsed || theaterMode || lessonDrawer}
       />
 
-      <Drawer
+      <Sheet
+        sheet={lessonSheet}
         key={phoneLessonDrawer ? "phone-course-lessons" : "side-course-lessons"}
         open={lessonDrawer}
         onOpenChange={(open) => {
           if (!open) closeLessonDrawer();
         }}
         onOpenChangeComplete={(open) => {
-          if (!open) {
-            setLessonDrawerViewportBounds(null);
-            if (phoneLessonDrawer)
-              setLessonDrawerSnapPoint(lessonDrawerCollapsedSnapPoint);
+          // The bounds stay: a closed sheet put back in its default box
+          // would be measured again on the next opening.
+          if (!open && phoneLessonDrawer) {
+            setLessonDrawerSnapPoint(lessonDrawerCollapsedSnapPoint);
           }
         }}
         snapPoints={phoneLessonDrawer ? lessonDrawerSnapPoints : undefined}
@@ -1045,11 +1105,9 @@ export function LearningWorkspace({
         onSnapPointChange={
           phoneLessonDrawer ? setLessonDrawerSnapPoint : undefined
         }
-        snapToSequentialPoints={phoneLessonDrawer}
         showSwipeHandle={phoneLessonDrawer}
         swipeDirection={phoneLessonDrawer ? "down" : "right"}
-        swipeHandleClassName="pointer-events-none absolute inset-x-0 top-0 z-30 pt-[3px] after:pointer-events-auto group-data-[swipe-axis=y]/drawer-popup:h-7 group-data-[swipe-direction=down]/drawer-popup:items-start after:bg-white/75"
-        triggerId="learning-course-content-trigger"
+        swipeHandleClassName="pointer-events-none absolute inset-x-0 top-0 z-30 pt-[3px] after:pointer-events-auto group-data-[swipe-axis=y]/drawer-popup:h-7 group-data-[swipe-direction=down]/drawer-popup:items-start after:bg-white/75 [:root[data-theme=light]_&]:after:bg-[color-mix(in_srgb,var(--text)_55%,transparent)]"
       >
         <CourseLessonsDrawerContent
           lessonPractice={lessonPractice.marks}
@@ -1060,6 +1118,9 @@ export function LearningWorkspace({
           previousFocusRef={previousFocusRef}
           lessonTriggerRef={lessonTriggerRef}
           phoneLessonDrawer={phoneLessonDrawer}
+          courseContentDrawerViewport={courseContentDrawerViewport}
+          lessonListRef={lessonListRef}
+          placeLessonSheet={placeLessonSheet}
           lessonDrawerCollapsedSnapPoint={lessonDrawerCollapsedSnapPoint}
           lessonDrawerViewportBounds={lessonDrawerViewportBounds}
           floatingLessonDrawerWidth={floatingLessonDrawerWidth}
@@ -1086,9 +1147,6 @@ export function LearningWorkspace({
           courseTitle={courseTitle}
           courseThumbnail={courseThumbnail}
           courseThumbnailSrcSet={courseThumbnailSrcSet}
-          lessonDrawerScrollTarget={lessonDrawerScrollTarget}
-          lessonDrawerFocusRequest={lessonDrawerFocusRequest}
-          lessonDrawerTopRequest={lessonDrawerTopRequest}
           coursePersistenceKey={coursePersistenceKey}
           curriculumLessonResources={curriculumLessonResources}
           courseSlug={courseSlug}
@@ -1102,7 +1160,7 @@ export function LearningWorkspace({
           setLessonDrawerSnapPoint={setLessonDrawerSnapPoint}
           lessonDrawerHeroControlProps={lessonDrawerHeroControlProps}
         />
-      </Drawer>
+      </Sheet>
       <FloatingScrollbar
         scrollportRef={lessonDrawerScrollportRef}
         rightEdgeRef={lessonDrawerSurfaceRef}

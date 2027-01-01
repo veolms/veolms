@@ -39,6 +39,7 @@ import {
   type LiveDeviceIssue,
   type LiveDeviceKind,
 } from "./liveDevices";
+import { holdPageReload } from "../lib/chunk-reload";
 
 export type LiveConnection =
   "idle" | "connecting" | "connected" | "reconnecting" | "disconnected";
@@ -170,6 +171,8 @@ export class LiveRoomController {
   private version = 0;
   private readonly listeners = new Set<() => void>();
   private readonly audioElements = new Map<string, HTMLMediaElement>();
+  /** Held while in the call (see holdPageReload). */
+  private releaseReload: (() => void) | undefined;
   /** When each person started presenting: the newest one is shown. */
   private readonly presentingSince = new Map<string, number>();
   private readonly sentReactions: number[] = [];
@@ -429,6 +432,9 @@ export class LiveRoomController {
     this.leaveReason = null;
     this.connection = "connecting";
     this.bump();
+    // A call is never cut off by the page reloading itself for a new build;
+    // a viewer whose stream player is gone has nothing to be cut off from.
+    this.releaseReload ??= holdPageReload(() => this.seat === "viewer");
     // The first WebRTC handshake starts while the token request settles.
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
@@ -443,7 +449,7 @@ export class LiveRoomController {
     this.audioBlocked = !this.room.canPlaybackAudio;
     void this.refreshDevices();
     // Ask the room who has a hand up or is asking to join.
-    void this.send({ t: "sync", userId: this.self.userId });
+    this.askForRoomState();
     this.bump();
   }
 
@@ -494,6 +500,8 @@ export class LiveRoomController {
   }
 
   dispose(): void {
+    this.releaseReload?.();
+    this.releaseReload = undefined;
     void this.room.disconnect();
     for (const element of this.audioElements.values()) element.remove();
     this.audioElements.clear();
@@ -842,13 +850,27 @@ export class LiveRoomController {
     this.bump();
   }
 
+  /** Asks for hands, requests to join and the chat; see the "sync" case. */
+  private askForRoomState(): void {
+    void this.send({
+      t: "sync",
+      userId: this.self.userId,
+      identity: this.room.localParticipant.identity,
+    });
+  }
+
   /** A host who is first by identity answers, so history comes once. */
   private sendChatHistory(to: string): void {
     const local = this.room.localParticipant;
     const hosts = [
       ...(this.isHost ? [local.identity] : []),
       ...this.remotes
-        .filter((person) => participantInfo(person).role !== "participant")
+        // Not the one asking (a host's own second device is a host too).
+        .filter(
+          (person) =>
+            person.identity !== to &&
+            participantInfo(person).role !== "participant",
+        )
         .map((person) => person.identity),
     ].sort();
     if (hosts[0] !== local.identity) return;
@@ -1232,9 +1254,10 @@ export class LiveRoomController {
         return;
       }
       case "sync": {
-        // Answer only for ourselves, and only to the one who asked (a
-        // hidden viewer is not in the room's list, so their id is used).
-        const asker = sender?.identity ?? message.userId;
+        // Answer only for ourselves, and only to the one who asked. A
+        // hidden viewer is not in the room's list, so the message names
+        // where to answer: their place in the room is not their user id.
+        const asker = sender?.identity ?? message.identity ?? message.userId;
         if (!asker || asker === this.room.localParticipant.identity) return;
         const to = [asker];
         const mine = this.hands.get(this.self.userId);
@@ -1399,8 +1422,18 @@ export class LiveRoomController {
       .on(RoomEvent.ParticipantConnected, this.bump)
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
         const { userId } = participantInfo(participant);
-        this.hands.delete(userId);
-        this.asks.delete(userId);
+        // Their hand and request stay while another of their devices does.
+        // This device counts too: `remotes` leaves it out.
+        const stillHere =
+          userId === this.self.userId ||
+          this.remotes.some(
+            (other) =>
+              other !== participant && participantInfo(other).userId === userId,
+          );
+        if (!stillHere) {
+          this.hands.delete(userId);
+          this.asks.delete(userId);
+        }
         this.presentingSince.delete(participant.identity);
         this.bump();
       })
@@ -1411,7 +1444,11 @@ export class LiveRoomController {
           publication: RemoteTrackPublication,
           participant: RemoteParticipant,
         ) => {
-          this.attachAudio(track, publication.trackSid);
+          // The same person on another device is not played here: they
+          // would hear themselves, and two open mics howl.
+          if (participantInfo(participant).userId !== this.self.userId) {
+            this.attachAudio(track, publication.trackSid);
+          }
           if (publication.source === Track.Source.ScreenShare) {
             this.presentingSince.set(participant.identity, Date.now());
           }
@@ -1468,10 +1505,12 @@ export class LiveRoomController {
           performance.now() - this.reconnectingSince,
         );
         // Anything sent while the line was down is asked for again.
-        void this.send({ t: "sync", userId: this.self.userId });
+        this.askForRoomState();
         this.bump();
       })
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
+        this.releaseReload?.();
+        this.releaseReload = undefined;
         this.connection = "disconnected";
         if (this.leaveReason !== "left") {
           this.leaveReason =

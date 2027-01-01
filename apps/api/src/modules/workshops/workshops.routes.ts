@@ -14,6 +14,8 @@ import {
   updateWorkshopRequestSchema,
   workshopAdminListQuerySchema,
   workshopAdminListResponseSchema,
+  workshopTimelineQuerySchema,
+  workshopTimelineResponseSchema,
   workshopAdminSchema,
   workshopDeletedResponseSchema,
   workshopIdParamsSchema,
@@ -56,6 +58,7 @@ import { createStudentCreationService } from "../students/student-creation.servi
 import { createWorkshopsController } from "./workshops.controller.ts";
 import { createWorkshopsService } from "./workshops.service.ts";
 import { createWorkshopCourseLessons } from "./workshop-course-lessons.ts";
+import { liveServiceFor } from "../live/live.factory.ts";
 import { createMeetingsService } from "./meetings.service.ts";
 import { createMeetingsController } from "./meetings.controller.ts";
 
@@ -137,6 +140,27 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
     controller.list,
   );
 
+  app.get(
+    "/workshops/admin/timeline",
+    {
+      preHandler: reads,
+      schema: {
+        operationId: "listWorkshopTimeline",
+        tags,
+        summary: "Meetings or workshops by time, what is over last",
+        querystring: workshopTimelineQuerySchema,
+        response: {
+          200: jsonResponse(
+            "Soonest first; what is over last, newest first.",
+            workshopTimelineResponseSchema,
+          ),
+          ...common,
+        },
+      },
+    },
+    controller.timeline,
+  );
+
   app.post(
     "/workshops/admin",
     {
@@ -195,7 +219,9 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Invalid request"),
           ...common,
           404: errorResponse("Workshop or course not found"),
-          409: errorResponse("Address in use, or locked once published"),
+          409: errorResponse(
+            "Address in use or locked once published, or the sessions changed meanwhile",
+          ),
         },
       },
     },
@@ -770,9 +796,11 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
 
   // --- Meetings: the team opens a live room for the people they invite ---
 
+  const live = liveServiceFor(app, options);
   const meetings = createMeetingsService({
     database: options.database,
     getAdmin: (workshopId) => service.getAdmin(workshopId),
+    closeRoom: (sessionId) => live.closeRoom(sessionId),
   });
   const meetingsController = createMeetingsController(meetings);
   const meetingTags = ["Meetings"];
@@ -842,17 +870,40 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "updateMeeting",
         tags: meetingTags,
-        summary: "Rename, move or open/close a meeting's link",
+        summary:
+          "Rename, move, take guests out (its maker) or open/close the link",
         params: meetingParams,
         body: updateMeetingRequestSchema,
         response: {
           200: jsonResponse("The meeting.", meetingSchema),
           ...common,
           404: errorResponse("Meeting not found"),
+          409: errorResponse("Over, cancelled, or already started"),
         },
       },
     },
     meetingsController.update,
+  );
+
+  app.post(
+    "/meetings/:meetingId/cancel",
+    {
+      preHandler: manages,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      schema: {
+        operationId: "cancelMeeting",
+        tags: meetingTags,
+        summary: "Cancel a meeting; the guests are told once",
+        params: meetingParams,
+        response: {
+          200: jsonResponse("The cancelled meeting.", meetingSchema),
+          ...common,
+          404: errorResponse("Meeting not found"),
+          409: errorResponse("The meeting is over"),
+        },
+      },
+    },
+    meetingsController.cancel,
   );
 
   app.post(

@@ -35,15 +35,21 @@ describe("lab state", () => {
     );
   });
 
-  it("is undefined when missing, not JSON, or has an unknown key", async () => {
+  it("is undefined when missing or not JSON", async () => {
     const folder = join(dir, "bad");
     assert.equal(await readLabState(folder), undefined);
     await mkdir(join(folder, ".procodrr"), { recursive: true });
     const file = join(folder, ".procodrr", "lab.json");
     await writeFile(file, "{not json");
     assert.equal(await readLabState(folder), undefined);
+  });
+
+  it("reads a folder a newer version wrote more into", async () => {
+    const folder = join(dir, "newer");
+    await writeLabState(folder, STATE);
+    const file = join(folder, ".procodrr", "lab.json");
     await writeFile(file, JSON.stringify({ ...STATE, extra: 1 }));
-    assert.equal(await readLabState(folder), undefined);
+    assert.deepEqual(await readLabState(folder), STATE);
   });
 
   it("is undefined when the assignment or course id is not a uuid", async () => {

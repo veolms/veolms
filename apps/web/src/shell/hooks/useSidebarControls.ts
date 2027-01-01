@@ -11,10 +11,6 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  getLearningPlayerSwipeSplitX,
-  isFullLearningPlayerSwipeTarget,
-} from "../../gestures/pointerGestureOwnership";
 import { useSecondPressHold } from "../../gestures/useSecondPressHold";
 import type { CourseRole } from "../../courses/catalogue";
 import {
@@ -74,7 +70,7 @@ export interface UseSidebarControlsResult {
   sidebarToggleGesture: ReturnType<
     typeof useSecondPressHold<HTMLButtonElement>
   >;
-  sidebarLogoGesture: ReturnType<typeof useSecondPressHold<HTMLSpanElement>>;
+  sidebarLogoGesture: ReturnType<typeof useSecondPressHold<HTMLAnchorElement>>;
   handleSidebarBrandPress: (event: ReactPointerEvent<HTMLElement>) => void;
   preventSidebarBrandTextSelection: (
     event: ReactMouseEvent<HTMLElement>,
@@ -111,35 +107,12 @@ export function useSidebarControls({
   sidebarResizeFinishRef.current = endSidebarResize;
 
   useEffect(() => {
-    const startResizeFromHostedPlayer = (event: PointerEvent) => {
-      const app = coursesAppRef.current;
-      const player = document.querySelector(".learning-workspace__player-wrap");
-      if (
-        !app ||
-        !player ||
-        !isFullLearningPlayerSwipeTarget(event.target, event, player)
-      )
-        return;
-
-      sidebarScreenSwipeStartRef.current?.({
-        pointerId: event.pointerId,
-        pointerType: event.pointerType,
-        isPrimary: event.isPrimary,
-        clientX: event.clientX,
-        clientY: event.clientY,
-        timeStamp: event.timeStamp,
-        target: event.target,
-        handle: app,
-        splitX: getLearningPlayerSwipeSplitX(player),
-      });
-    };
     const continueResize = (event: PointerEvent) =>
       sidebarResizeMoveRef.current?.(event);
     const finishResize = (event: PointerEvent) =>
       sidebarResizeFinishRef.current?.(event);
     const cancelResize = (event: PointerEvent) =>
       sidebarResizeFinishRef.current?.(event, true);
-    window.addEventListener("pointerdown", startResizeFromHostedPlayer, true);
     window.addEventListener("pointermove", continueResize, {
       capture: true,
       passive: false,
@@ -147,11 +120,6 @@ export function useSidebarControls({
     window.addEventListener("pointerup", finishResize, true);
     window.addEventListener("pointercancel", cancelResize, true);
     return () => {
-      window.removeEventListener(
-        "pointerdown",
-        startResizeFromHostedPlayer,
-        true,
-      );
       window.removeEventListener("pointermove", continueResize, true);
       window.removeEventListener("pointerup", finishResize, true);
       window.removeEventListener("pointercancel", cancelResize, true);
@@ -217,7 +185,7 @@ export function useSidebarControls({
   });
   // A click opens the home page; a click and then a press held floats the
   // sidebar (the hold's own click does not count as a press).
-  const sidebarLogoGesture = useSecondPressHold<HTMLSpanElement>({
+  const sidebarLogoGesture = useSecondPressHold<HTMLAnchorElement>({
     onPress: onLogoPress,
     onSecondPressHold: floatSidebar,
   });

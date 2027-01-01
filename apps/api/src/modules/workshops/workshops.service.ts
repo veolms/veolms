@@ -1,15 +1,19 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   WORKSHOP_DEFAULT_CURRENCY,
   WORKSHOP_REGISTRANTS_PAGE_SIZE,
   workshopSessionState,
+  workshopSessionsReadSchema,
   workshopSlugSchema,
   type CreateWorkshopRequest,
   type UpdateWorkshopRequest,
   type WorkshopAdmin,
   type WorkshopAdminListQuery,
   type WorkshopAdminListResponse,
+  type WorkshopTimelineQuery,
+  type WorkshopTimelineResponse,
   type HeroVideoPlayback,
   type WorkshopPublic,
   type WorkshopPublicListResponse,
@@ -54,6 +58,11 @@ import {
 } from "./workshops.presenter.ts";
 import * as repository from "./workshops.repository.ts";
 import { createRegistration } from "./workshop-orders.ts";
+import {
+  countTimeline,
+  listTimeline,
+  presentTimelineItem,
+} from "./workshop-timeline.ts";
 import type { WorkshopCourseLessons } from "./workshop-course-lessons.ts";
 import { audienceOf, lessonPathOf, sessionStateOf } from "./workshop-links.ts";
 
@@ -84,6 +93,8 @@ export interface WorkshopsServiceDependencies {
 
 export interface WorkshopsService {
   list(query: WorkshopAdminListQuery): Promise<WorkshopAdminListResponse>;
+  /** The staff Live page: one kind by time, a page at a time. */
+  timeline(query: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse>;
   getAdmin(workshopId: string): Promise<WorkshopAdmin>;
   create(
     actorUserId: string,
@@ -142,6 +153,12 @@ export interface WorkshopsService {
     session: repository.WorkshopSessionRow;
     isHost: boolean;
   }>;
+  /** Whether this is a meeting that was cancelled, read now. */
+  isCancelledMeeting(workshopId: string): Promise<boolean>;
+  /** Refuses a guest who may not join this meeting (any more), read now. */
+  requireMeetingGuest(workshopId: string, userId: string): Promise<void>;
+  /** Sessions of cancelled meetings whose room still runs. */
+  listCancelledMeetingRooms(): Promise<string[]>;
   /** Attach (or clear) a session's recording; registrants are told once it is ready. */
   setRecording(
     workshopId: string,
@@ -168,10 +185,14 @@ export interface WorkshopsService {
   ): Promise<VideoPlaybackToken>;
   listRegistrants(
     workshopId: string,
-    query?: { page?: number; search?: string },
+    viewerId: string,
+    query?: Omit<repository.RegistrantsFilter, "withoutEmails"> & {
+      page?: number;
+    },
   ): Promise<WorkshopRegistrantsResponse>;
   registrantsCsv(
     workshopId: string,
+    viewerId: string,
   ): Promise<{ filename: string; csv: string }>;
   /** Register the account with this email (source admin); 404 when none. */
   addRegistrant(
@@ -218,6 +239,10 @@ interface Membership {
 
 function notFound(): AppError {
   return new AppError(404, "WORKSHOP_NOT_FOUND", "Workshop not found.");
+}
+
+export function meetingCancelled(): AppError {
+  return new AppError(409, "WORKSHOP_CANCELLED", "This meeting was cancelled.");
 }
 
 export function createWorkshopsService({
@@ -304,15 +329,65 @@ export function createWorkshopsService({
     }
   }
 
+  /**
+   * Invited = the audience, less those not going: every learner, the
+   * course's learners, or the seats sold (plus anyone staff added).
+   */
+  async function invitedCounts(
+    rows: readonly Pick<
+      repository.WorkshopListRow,
+      | "id"
+      | "kind"
+      | "course_id"
+      | "price_minor"
+      | "open_registration_count"
+      | "declined_count"
+    >[],
+  ): Promise<number[]> {
+    const audiences = rows.map((row) => audienceOf(row));
+    // One moment for both counts: nobody is a learner and a guest at once.
+    const now = new Date();
+    const [learnerTotal, courseLearners, courseGuests] = await Promise.all([
+      audiences.includes("everyone")
+        ? repository.countAllLearners(database)
+        : Promise.resolve(0),
+      repository.countCourseLearners(
+        database,
+        rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
+        now,
+      ),
+      repository.countGuestsOutsideCourse(
+        database,
+        rows.flatMap((row) => (row.course_id ? [row.id] : [])),
+        now,
+      ),
+    ]);
+    return rows.map((row, index) => {
+      const audience = audiences[index];
+      const base =
+        audience === "everyone"
+          ? learnerTotal
+          : audience === "course"
+            ? (courseLearners.get(row.course_id!) ?? 0) +
+              (courseGuests.get(row.id) ?? 0)
+            : Number(row.open_registration_count);
+      return Math.max(0, base - Number(row.declined_count));
+    });
+  }
+
   async function getAdmin(workshopId: string): Promise<WorkshopAdmin> {
     const row = await load(workshopId);
     const now = new Date();
-    const sessions = await repository.listSessions(database, workshopId);
+    const [sessions, [invited = 0]] = await Promise.all([
+      repository.listSessions(database, workshopId),
+      invitedCounts([row]),
+    ]);
     return presentWorkshopAdmin(
       row,
       sessions.map((session) =>
         presentSession(session, joinUrlOf(session), now, row.course_slug),
       ),
+      invited,
     );
   }
 
@@ -328,30 +403,31 @@ export function createWorkshopsService({
       }),
       repository.countAdminTabs(database, now),
     ]);
-    // Invited = the audience, less those not going: every learner, the
-    // course's learners, or the seats sold (plus anyone staff added).
-    const audiences = rows.map((row) => audienceOf(row));
-    const [learnerTotal, courseLearners] = await Promise.all([
-      audiences.includes("everyone")
-        ? repository.countAllLearners(database)
-        : Promise.resolve(0),
-      repository.countCourseLearners(
-        database,
-        rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
-      ),
-    ]);
-    const items = rows.map((row, index) => {
-      const audience = audiences[index];
-      const base =
-        audience === "everyone"
-          ? learnerTotal
-          : audience === "course"
-            ? (courseLearners.get(row.course_id!) ?? 0)
-            : Number(row.registration_count);
-      const invited = Math.max(0, base - Number(row.declined_count));
-      return presentWorkshopListItem(row, invited);
-    });
+    const invited = await invitedCounts(rows);
+    const items = rows.map((row, index) =>
+      presentWorkshopListItem(row, invited[index]),
+    );
     return { items, counts };
+  }
+
+  async function timeline(
+    query: WorkshopTimelineQuery,
+  ): Promise<WorkshopTimelineResponse> {
+    const now = new Date();
+    const [rows, { total, counts }] = await Promise.all([
+      listTimeline(database, { ...query, now }),
+      countTimeline(database, { ...query, now }),
+    ]);
+    const invited = await invitedCounts(rows);
+    const end = query.offset + rows.length;
+    return {
+      items: rows.map((row, index) =>
+        presentTimelineItem(row, invited[index] ?? 0, now),
+      ),
+      nextOffset: rows.length > 0 && end < total ? end : null,
+      total,
+      counts,
+    };
   }
 
   async function create(
@@ -401,11 +477,27 @@ export function createWorkshopsService({
     return await getAdmin(id);
   }
 
+  /**
+   * A meeting is changed and cancelled only by the person who made it,
+   * through the meeting endpoints; these would be a way around that.
+   */
+  async function loadNotMeeting(workshopId: string) {
+    const row = await load(workshopId);
+    if (row.kind === "meeting") {
+      throw new AppError(
+        409,
+        "WORKSHOP_IS_MEETING",
+        "This is a meeting. Change it from the Live page.",
+      );
+    }
+    return row;
+  }
+
   async function update(
     workshopId: string,
     input: UpdateWorkshopRequest,
   ): Promise<WorkshopAdmin> {
-    const existing = await load(workshopId);
+    const existing = await loadNotMeeting(workshopId);
     if (input.hostUserId) await assertHost(input.hostUserId);
     if (input.courseId) await assertCourse(input.courseId);
     if (input.slug !== undefined && input.slug !== existing.slug) {
@@ -449,17 +541,36 @@ export function createWorkshopsService({
     if (input.resources !== undefined) patch.resources = input.resources;
 
     await database.transaction().execute(async (trx) => {
+      // Whom it was for and when it was are read under the lock, so another
+      // save can't slip in between them and this one.
+      await repository.lockWorkshop(trx, workshopId);
+      const current = await repository.findWorkshopById(trx, workshopId);
+      if (!current) throw notFound();
       if (Object.keys(patch).length > 0 || input.sessions) {
         await repository.updateWorkshop(trx, workshopId, patch, now);
       }
       if (input.sessions) {
         const before = await repository.listSessions(trx, workshopId);
+        if (input.sessionsBefore) {
+          const read = workshopSessionsReadSchema.parse(
+            before.map((session) =>
+              presentSession(session, joinUrlOf(session), now),
+            ),
+          );
+          if (!isDeepStrictEqual(read, input.sessionsBefore)) {
+            throw new AppError(
+              409,
+              "WORKSHOP_DAYS_CHANGED",
+              "Someone else changed the days meanwhile. Check them, then save again.",
+            );
+          }
+        }
         const known = new Set(before.map((session) => session.id));
         const writes = toSessionWrites(input.sessions, known);
         await repository.replaceSessions(trx, workshopId, writes, now);
         // Registrants planned around the old times: a published
         // workshop whose sessions moved tells them once per save.
-        if (existing.status === "published" && sessionsMoved(before, writes)) {
+        if (current.status === "published" && sessionsMoved(before, writes)) {
           const next =
             writes.find((write) => write.ends_at.getTime() > now.getTime()) ??
             writes[0];
@@ -470,14 +581,18 @@ export function createWorkshopsService({
             occurredAt: now,
             payload: {
               workshopId,
-              workshopSlug: existing.slug,
-              workshopTitle: patch.title ?? existing.title,
+              workshopSlug: current.slug,
+              workshopTitle: patch.title ?? current.title,
               change: "rescheduled",
               reason: null,
               refunding: false,
               startsAt: next ? next.starts_at.toISOString() : null,
               endsAt: next ? next.ends_at.toISOString() : null,
               timeZone: next?.time_zone ?? null,
+              audienceBefore: {
+                courseId: current.course_id,
+                priceMinor: current.price_minor,
+              },
             },
           });
         }
@@ -638,7 +753,7 @@ export function createWorkshopsService({
   }
 
   async function unpublish(workshopId: string): Promise<WorkshopAdmin> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status === "published") {
       await repository.updateWorkshop(
         database,
@@ -655,7 +770,7 @@ export function createWorkshopsService({
     reason: string,
     options: { refundPaid?: boolean; actorUserId?: string } = {},
   ): Promise<WorkshopAdmin> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status !== "cancelled") {
       const now = new Date();
       const wasPublished = row.status === "published";
@@ -698,7 +813,7 @@ export function createWorkshopsService({
   }
 
   async function remove(workshopId: string): Promise<void> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status === "published") {
       throw new AppError(
         409,
@@ -1117,6 +1232,10 @@ export function createWorkshopsService({
       sessionId,
     );
     if (!session) throw notFound();
+    // A cancelled meeting's link is shut, for its host too.
+    if (workshop.kind === "meeting" && workshop.status === "cancelled") {
+      throw meetingCancelled();
+    }
     const isHost = workshop.host_user_id === userId;
     if (isHost || options.staff) return { workshop, session, isHost };
     const attendance = await attends(workshop, userId);
@@ -1147,6 +1266,12 @@ export function createWorkshopsService({
     }
     if (!attendance.registration) {
       await database.transaction().execute(async (trx) => {
+        if (
+          workshop.kind === "meeting" &&
+          (await repository.lockWorkshop(trx, workshopId)) === "cancelled"
+        ) {
+          throw meetingCancelled();
+        }
         await createRegistration(trx, {
           workshop,
           userId,
@@ -1222,29 +1347,60 @@ export function createWorkshopsService({
     };
   }
 
+  /** The emails of a meeting's guests are for whoever may manage workshops. */
+  async function hidesEmails(
+    row: { kind: string },
+    viewerId: string,
+  ): Promise<boolean> {
+    if (row.kind !== "meeting") return false;
+    const manages = await authorization.check({
+      userId: viewerId,
+      permission: "workshop.manage",
+    });
+    return !manages.allowed;
+  }
+
   async function listRegistrants(
     workshopId: string,
-    query: { page?: number; search?: string } = {},
+    /** Null after a change, which only whoever may manage workshops makes. */
+    viewerId: string | null,
+    query: Omit<repository.RegistrantsFilter, "withoutEmails"> & {
+      page?: number;
+    } = {},
   ): Promise<WorkshopRegistrantsResponse> {
-    await load(workshopId);
+    const row = await load(workshopId);
+    const withoutEmails =
+      viewerId !== null && (await hidesEmails(row, viewerId));
     const page = Math.max(1, query.page ?? 1);
-    const { rows, total } = await repository.listRegistrantsPage(
+    const { rows, total, sources } = await repository.listRegistrantsPage(
       database,
       workshopId,
       {
         offset: (page - 1) * WORKSHOP_REGISTRANTS_PAGE_SIZE,
         limit: WORKSHOP_REGISTRANTS_PAGE_SIZE,
-        ...(query.search ? { search: query.search } : {}),
+        search: query.search,
+        sources: query.sources,
+        exceptSources: query.exceptSources,
+        withoutEmails,
       },
     );
-    return { items: rows.map(presentRegistrant), total };
+    const items = rows.map(presentRegistrant);
+    return {
+      items: withoutEmails
+        ? items.map((item) => ({ ...item, email: null }))
+        : items,
+      total,
+      sources,
+    };
   }
 
   /** The registrants as a spreadsheet: one row each, sessions as columns. */
   async function registrantsCsv(
     workshopId: string,
+    viewerId: string,
   ): Promise<{ filename: string; csv: string }> {
     const row = await load(workshopId);
+    const withoutEmails = await hidesEmails(row, viewerId);
     const [registrants, sessions] = await Promise.all([
       repository.listRegistrants(database, workshopId),
       repository.listSessions(database, workshopId),
@@ -1277,7 +1433,7 @@ export function createWorkshopsService({
       [
         registrant.display_name,
         registrant.username ?? "",
-        registrant.email ?? "",
+        withoutEmails ? "" : registrant.email,
         new Date(registrant.registered_at).toISOString(),
         sourceLabel[registrant.source],
         registrant.order_id ?? "",
@@ -1320,6 +1476,9 @@ export function createWorkshopsService({
     );
     if (!existing || existing.cancelled_at) {
       await database.transaction().execute(async (trx) => {
+        if ((await repository.lockWorkshop(trx, workshopId)) === "cancelled") {
+          throw reasonError("cancelled");
+        }
         await createRegistration(trx, {
           workshop: row,
           userId,
@@ -1330,7 +1489,7 @@ export function createWorkshopsService({
         });
       });
     }
-    return await listRegistrants(workshopId);
+    return await listRegistrants(workshopId, null);
   }
 
   /**
@@ -1389,17 +1548,18 @@ export function createWorkshopsService({
         userId = created;
         accountsCreated += 1;
       }
-
-      const existing = await repository.findRegistration(
-        database,
-        workshopId,
-        userId,
-      );
-      if (existing && !existing.cancelled_at) {
-        alreadyRegistered += 1;
-        continue;
-      }
-      await database.transaction().execute(async (trx) => {
+      const isNew = await database.transaction().execute(async (trx) => {
+        // The same list may be on its way twice (a retry after a timeout):
+        // each person is emailed once.
+        if ((await repository.lockWorkshop(trx, workshopId)) === "cancelled") {
+          throw reasonError("cancelled");
+        }
+        const existing = await repository.findRegistration(
+          trx,
+          workshopId,
+          userId!,
+        );
+        if (existing && !existing.cancelled_at) return false;
         await createRegistration(trx, {
           workshop: row,
           userId: userId!,
@@ -1408,11 +1568,16 @@ export function createWorkshopsService({
           ...(existing ? { existingId: existing.id } : {}),
           now: new Date(),
         });
+        return true;
       });
+      if (!isNew) {
+        alreadyRegistered += 1;
+        continue;
+      }
       added += 1;
     }
 
-    const { items } = await listRegistrants(workshopId);
+    const { items } = await listRegistrants(workshopId, null);
     return { added, accountsCreated, alreadyRegistered, skipped, items };
   }
 
@@ -1421,14 +1586,14 @@ export function createWorkshopsService({
     workshopId: string,
     userId: string,
   ): Promise<WorkshopRegistrantsResponse> {
-    await load(workshopId);
+    await loadNotMeeting(workshopId);
     await repository.cancelRegistration(
       database,
       workshopId,
       userId,
       new Date(),
     );
-    return await listRegistrants(workshopId);
+    return await listRegistrants(workshopId, null);
   }
 
   // --- Recordings ---
@@ -1691,6 +1856,7 @@ export function createWorkshopsService({
 
   return {
     list,
+    timeline,
     getAdmin,
     create,
     update,
@@ -1709,6 +1875,16 @@ export function createWorkshopsService({
     calendar,
     join,
     liveAccess,
+    isCancelledMeeting: (workshopId) =>
+      repository.isCancelledMeeting(database, workshopId),
+    async requireMeetingGuest(workshopId, userId) {
+      const row = await repository.findWorkshopById(database, workshopId);
+      if (!row || !(await attends(row, userId))) {
+        throw reasonError("invite_required");
+      }
+    },
+    listCancelledMeetingRooms: () =>
+      repository.listCancelledMeetingRooms(database),
     setRecording,
     markReadyRecordings,
     recordingPlayback,

@@ -650,7 +650,11 @@ export function useLessonHandlers({
     }
   };
 
-  const handleDeleteLesson = (sectionId: string, lessonId: string) => {
+  const handleDeleteLesson = (
+    sectionId: string,
+    lessonId: string,
+    onDeleted?: () => void,
+  ) => {
     const sec = sections.find((s) => s.id === sectionId);
     const les = sec?.lessons.find((l) => l.id === lessonId);
     if (!les) return;
@@ -683,6 +687,7 @@ export function useLessonHandlers({
                 };
               }),
             );
+            onDeleted?.();
             setToastMessage({
               message: `Lesson "${les.title}" deleted.`,
               type: "success",
@@ -705,6 +710,7 @@ export function useLessonHandlers({
               };
             }),
           );
+          onDeleted?.();
         }
       },
     });

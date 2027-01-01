@@ -14,8 +14,7 @@ import {
   getCachedVideoPlaybackBootstrap,
   getRefusedVideoPlaybackBootstrap,
   getVideoPlaybackBootstrap,
-  PLAYBACK_BOOTSTRAP_LIMIT_MS,
-  VideoPlaybackBootstrapError,
+  type VideoPlaybackBootstrapError,
 } from "../../videoPlaybackBootstrap";
 import {
   noVideoNoticeFor,
@@ -26,6 +25,7 @@ import {
   type LessonStagePlan,
 } from "../../lessonWithoutVideo";
 import {
+  mayPlayOnceOnline,
   toVideoPlaybackBootstrapError,
   videoPlaybackFailureNotice,
 } from "../../videoPlaybackFailure";
@@ -41,6 +41,7 @@ import {
   readVideoProcessing,
   type VideoProcessing,
 } from "../../player/VideoProcessingNotice";
+import { useProcessingVideoCheck } from "./useProcessingVideoCheck";
 import { reportPlaybackIncident } from "../../player/playbackIncidents";
 import {
   cannotStreamLesson,
@@ -52,16 +53,19 @@ import { isPlaceholderLesson } from "../../staticLessonPage";
 
 /**
  * Bootstrap failures that are not a fault: the learner must sign in or get
- * the course, or the lesson has no video. Everything else that stops a
- * video from being prepared is reported as a `page_error` incident.
+ * the course, the lesson has no video, or its download may not play offline.
+ * Everything else that stops a video from being prepared is reported as a
+ * `page_error` incident.
  */
 const EXPECTED_BOOTSTRAP_REFUSALS = new Set([
   "UNAUTHORIZED",
   "MFA_REQUIRED",
   "MEDIA_NOT_FOUND",
+  "OFFLINE_LESSON_UNAVAILABLE",
 ]);
 
 export interface UseLessonStagePlanArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   onUnlockCourse: () => void;
   onOpenLogin: () => void;
@@ -120,6 +124,7 @@ export interface UseLessonStagePlanResult {
 }
 
 export function useLessonStagePlan({
+  awaitedLessonUuid,
   courseSlug,
   onUnlockCourse,
   onOpenLogin,
@@ -187,7 +192,10 @@ export function useLessonStagePlan({
   const requestsLessonAudio = lessonStagePlan.requestsAudio;
   const audioLink = useLessonAudioLink(
     requestsLessonAudio ? courseOverview?.course?.id : undefined,
-    requestsLessonAudio ? stageLesson?.id : undefined,
+    requestsLessonAudio &&
+      (!awaitedLessonUuid || stageLesson?.id === awaitedLessonUuid)
+      ? stageLesson?.id
+      : undefined,
   );
 
   useEffect(() => {
@@ -238,22 +246,28 @@ export function useLessonStagePlan({
     setPlaybackBootstrapError(null);
     let active = true;
     let settled = false;
-    void getVideoPlaybackBootstrap({
-      courseSlug,
-      lessonNumber: selectedLesson,
-    })
-      .then((bootstrap) => {
-        if (active) {
+    const show = (request: Promise<VideoPlaybackBootstrap>) => {
+      request.then(
+        (bootstrap) => {
+          if (!active) return;
           settled = true;
+          setPlaybackBootstrapError(null);
           setPlaybackBootstrap(bootstrap);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        settled = true;
-        setPlaybackBootstrap(null);
-        setPlaybackBootstrapError(toVideoPlaybackBootstrapError(error));
-      });
+        },
+        (reason: unknown) => {
+          if (!active) return;
+          settled = true;
+          const error = toVideoPlaybackBootstrapError(reason);
+          setPlaybackBootstrap(null);
+          setPlaybackBootstrapError(error);
+          // Said to be taking too long: still shown if it comes after all.
+          if (error.late) show(error.late);
+        },
+      );
+    };
+    show(
+      getVideoPlaybackBootstrap({ courseSlug, lessonNumber: selectedLesson }),
+    );
 
     return () => {
       active = false;
@@ -276,9 +290,27 @@ export function useLessonStagePlan({
     setPlaybackBootstrap,
     setPlaybackBootstrapError,
   ]);
+  useProcessingVideoCheck({
+    active:
+      requestsLessonPlayback &&
+      playbackBootstrapError?.code === "MEDIA_NOT_READY",
+    courseSlug,
+    selectedLesson,
+    setPlaybackBootstrap,
+    setPlaybackBootstrapError,
+  });
   const cannotStream = Boolean(
     playbackBootstrap && cannotStreamLesson(playbackBootstrap.manifestUrl),
   );
+  // A video refused for want of a network is asked for again as soon as
+  // there is one. A lesson that is playing has no failure, and is left alone.
+  const failedOffline = mayPlayOnceOnline(playbackBootstrapError);
+  useEffect(() => {
+    if (!failedOffline) return;
+    window.addEventListener("online", retryPlaybackBootstrap);
+    return () => window.removeEventListener("online", retryPlaybackBootstrap);
+  }, [failedOffline, retryPlaybackBootstrap]);
+
   const playbackAccessError = useMemo<
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {
@@ -365,8 +397,23 @@ export function useLessonStagePlan({
       if (stage.kind === "locked") {
         return stage.reason === "login" ? loginPrompt : accessPrompt;
       }
-      return stage.kind === "retry"
-        ? { ...stage, onAction: retryLessonDescription }
+      if (stage.kind === "retry") {
+        return { ...stage, onAction: retryLessonDescription };
+      }
+      // A picture lesson's text may be public while its file is not.
+      return "article" in stage
+        ? {
+            ...stage,
+            refusedPrompts: {
+              401: loginPrompt,
+              403: accessPrompt,
+              viewerAccess: [
+                isAuthenticated,
+                courseAccessQuery.data?.access === "full",
+                courseAccessQuery.data?.openSectionIds,
+              ].join(),
+            },
+          }
         : stage;
     }
 
@@ -427,7 +474,9 @@ export function useLessonStagePlan({
     };
   }, [
     cannotStream,
+    courseAccessQuery.data?.access,
     courseAccessQuery.data?.openSectionIds,
+    isAuthenticated,
     courseOverview?.course?.id,
     courseUnavailable,
     lessonDescriptionState,
@@ -444,8 +493,8 @@ export function useLessonStagePlan({
     audioLink.retry,
   ]);
   // A lesson with no video whose description is still on its way shows the
-  // player's loader. Kept apart from `playbackBootstrapPending`, whose time
-  // limit is for a video request.
+  // player's loader. Kept apart from `playbackBootstrapPending`, which is
+  // for a video request.
   const lessonTextPending =
     !courseUnavailable &&
     ((!requestsLessonPlayback &&
@@ -467,38 +516,17 @@ export function useLessonStagePlan({
     !playbackBootstrap &&
     !playbackBootstrapError,
   );
-  // The loader is never the last word. Whatever leaves the player waiting
-  // (a request that does not come back, or one this page is no longer
-  // listening to), after the limit it says that it failed and offers to try
-  // again, which asks afresh.
-  useEffect(() => {
-    if (!playbackBootstrapPending) return undefined;
-    const timer = window.setTimeout(() => {
-      playbackRequestKeyRef.current = null;
-      setPlaybackBootstrapError(
-        new VideoPlaybackBootstrapError(
-          0,
-          "PLAYBACK_BOOTSTRAP_TIMEOUT",
-          "The video took too long to prepare.",
-        ),
-      );
-    }, PLAYBACK_BOOTSTRAP_LIMIT_MS + 1000);
-    return () => window.clearTimeout(timer);
-  }, [
-    playbackBootstrapPending,
-    playbackRequestKey,
-    playbackBootstrapAttempt,
-    playbackRequestKeyRef,
-    setPlaybackBootstrapError,
-  ]);
   // A video that could not be prepared is an incident too: the learner
   // sees "Something went wrong" (or "This is taking a while") where the
-  // player would be, and the playback summary never starts.
+  // player would be, and the playback summary never starts. Told by what
+  // went wrong, so asking again for a video still being prepared does not
+  // count it once more each time.
+  const failureCode = playbackBootstrapError?.code;
+  const failureStatus = playbackBootstrapError?.status ?? 0;
   useEffect(() => {
-    const error = playbackBootstrapError;
-    if (!error || !courseSlug) return;
-    if (EXPECTED_BOOTSTRAP_REFUSALS.has(error.code)) return;
-    if (error.status === 401 || error.status === 403) return;
+    if (!failureCode || !courseSlug) return;
+    if (EXPECTED_BOOTSTRAP_REFUSALS.has(failureCode)) return;
+    if (failureStatus === 401 || failureStatus === 403) return;
     reportPlaybackIncident(
       "page_error",
       {
@@ -513,11 +541,11 @@ export function useLessonStagePlan({
         bufferAheadSeconds: null,
       },
       {
-        code: error.code,
-        httpStatus: error.status > 0 ? error.status : null,
+        code: failureCode,
+        httpStatus: failureStatus > 0 ? failureStatus : null,
       },
     );
-  }, [courseSlug, playbackBootstrapError, selectedLesson]);
+  }, [courseSlug, failureCode, failureStatus, selectedLesson]);
   // A lesson this browser cannot stream is counted too, with the iOS
   // version in its code, so the learners on old iPhones can be told apart.
   const cannotStreamShown = cannotStream && requestsLessonPlayback;

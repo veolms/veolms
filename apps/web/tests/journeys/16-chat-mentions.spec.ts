@@ -218,6 +218,73 @@ test("an admin cancels the mention picker with Escape without losing a reply", a
   );
 });
 
+test("a long message shows its link folded, also after a lone ```", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { box } = await openGroupChat(page, request, academy, ["JohnSmith"]);
+  const link = page
+    .getByRole("log", { name: "Messages" })
+    .getByRole("link", { name: "https://example.com/guide" });
+  const code = page.getByRole("log", { name: "Messages" }).locator("pre");
+  const long = "and so on ".repeat(100);
+
+  await box.fill(
+    `Use \`\`\` to start a block. Visit https://example.com/guide ${long}`,
+  );
+  await box.press("Enter");
+  await expect(page.getByRole("button", { name: "Read more" })).toBeVisible();
+  await expect(link).toBeVisible();
+  await expect(code).toHaveCount(0);
+
+  // A block the fold cuts through is still drawn as one.
+  await box.fill(`\`\`\`\n${long}\n\`\`\``);
+  await box.press("Enter");
+  await expect(code).toBeVisible();
+  await expect(page.getByRole("button", { name: "Read more" })).toHaveCount(2);
+});
+
+test("the menu of a message on its way stays open when it is delivered", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { box } = await openGroupChat(page, request, academy, ["JohnSmith"]);
+  let deliver!: () => void;
+  const mayGo = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  await page.route(/\/chat\/rooms\/[^/]+\/messages$/u, async (route) => {
+    if (route.request().method() === "POST") await mayGo;
+    await route.continue();
+  });
+
+  await box.fill("on its way");
+  await box.press("Enter");
+  const messages = page.getByRole("log", { name: "Messages" });
+  await messages.getByText("on its way").click({ button: "right" });
+  await expect(
+    page.getByRole("menu", { name: "Message options" }),
+  ).toBeVisible();
+  const sent = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "POST" &&
+      /\/chat\/rooms\/[^/]+\/messages$/u.test(reply.url()),
+  );
+  deliver();
+  await sent;
+  // The answer is in before the row is replaced: wait for what it shows.
+  await expect(messages.getByRole("img", { name: "Sent" })).toBeVisible();
+  await expect(
+    page.getByRole("menu", { name: "Message options" }),
+  ).toBeVisible();
+  await page.getByRole("menuitem", { name: "Reply" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel reply" }),
+  ).toBeVisible();
+});
+
 test("an admin finds precomposed and decomposed Unicode names and combining-mark queries", async ({
   page,
   request,

@@ -34,6 +34,7 @@ import { getApiError } from "../../lib/api-error";
 import { quizKeys } from "../../services/quizzes/quizzes.keys";
 import { quizzesService } from "../../services/quizzes/quizzes.service";
 import {
+  refreshQuizQuestions,
   useAddQuizQuestion,
   useAssignQuiz,
   useCreateQuizWithQuestions,
@@ -68,6 +69,7 @@ import {
   browserDraftStorageKey,
   parseQuizBuilderBrowserDraft,
   quizQuestionProblem,
+  rememberStartedQuiz,
   toCreateQuizQuestionRequest,
   type QuizBuilderBrowserDraft,
   type QuizBuilderQuestionDraft,
@@ -101,14 +103,20 @@ import {
   quizErrorMessage,
   toDateTimeLocal,
 } from "./quizAuthoringModel";
+import { askFirst } from "../../shell/askFirst";
 
 export interface QuizAuthoringProps {
   courseId?: string;
   lessonId?: string;
   lessonTitle?: string;
   initialQuizId?: string | null;
+  /** Page mode: the builder has just made the lesson's quiz. */
+  onQuizStarted?: (quizId: string) => void;
   onBack?: () => void;
   onQuizDeleted?: () => void;
+  /** The page opens the quiz picked in "Active quiz" (its address names the
+   * quiz); without it the builder changes quiz by itself. */
+  onSelectQuiz?: (quizId: string) => void;
   /**
    * A quiz made for a lesson's notes (the notes' builder panel): it stays
    * on no lesson, so the course assignment card is left out.
@@ -189,8 +197,10 @@ export function useQuizAuthoring({
   lessonId,
   lessonTitle,
   initialQuizId = null,
+  onQuizStarted,
   onBack,
   onQuizDeleted,
+  onSelectQuiz,
   forNote = false,
   lessonPreviewElsewhere,
   lessonDetailsVersion,
@@ -791,10 +801,13 @@ export function useQuizAuthoring({
     void quizzesService
       .create({ title })
       .then((created) => {
+        if (draftAccountId)
+          rememberStartedQuiz(draftAccountId, created.id, lessonId);
         qc.setQueryData(quizKeys.detail(created.id), created);
         void qc.invalidateQueries({ queryKey: quizKeys.mine() });
         lastLoadedQuizIdRef.current = created.id;
         setQuizId(created.id);
+        onQuizStarted?.(created.id);
         setQuizTitle(created.title);
         setDetailsLoadedFor(created.id);
         lastSavedDetailsRef.current = {
@@ -854,11 +867,13 @@ export function useQuizAuthoring({
     assignments.isPending,
     courseId,
     deferNewQuiz,
+    draftAccountId,
     initialQuizId,
     isPageMode,
     lessonId,
     lessonTitle,
     onQuizDeleted,
+    onQuizStarted,
     pushAdd,
     qc,
     quizId,
@@ -2416,13 +2431,19 @@ export function useQuizAuthoring({
     if (!openId.startsWith("temp-q-")) setEditingQuestionId(null);
   }, [active, isPageMode]);
 
+  // Declared further down; `addAiQuestions` reaches it through this ref.
+  const putNewQuizOnLessonRef = useRef<(quizId: string) => Promise<boolean>>(
+    async () => false,
+  );
   /**
    * Questions AI wrote for this lecture go into the quiz like questions
    * typed by hand: into the unsaved draft before the quiz exists, or added
-   * to the quiz (its draft version) after.
+   * to the quiz (its draft version) after. A lesson's new quiz is then put
+   * on the lesson as a draft, hidden from learners, so that a reload shows
+   * them again (owner, 25 Dec 2026). Resolves true when they are kept.
    */
-  const addAiQuestions = async (result: QuizAiResult) => {
-    if (!result.questions.length) return;
+  const addAiQuestions = async (result: QuizAiResult): Promise<boolean> => {
+    if (!result.questions.length) return false;
     if (!quizId) {
       const start = draftQuestions.length;
       const stamp = Date.now();
@@ -2447,7 +2468,7 @@ export function useQuizAuthoring({
           answerLimits: null,
         })),
       ]);
-      return;
+      return false;
     }
     if (editingQuestionId) flushQuestionSave();
     for (const question of result.questions) {
@@ -2457,7 +2478,12 @@ export function useQuizAuthoring({
       });
       qc.setQueryData(quizKeys.detail(quizId), updated);
     }
+    return putNewQuizOnLessonRef.current(quizId);
   };
+  // The AI takes a while: its answer goes to the quiz as it is by then, not
+  // as it was at the press.
+  const addAiQuestionsRef = useRef(addAiQuestions);
+  addAiQuestionsRef.current = addAiQuestions;
 
   const handleAddNewQuestion = (
     newType: QuizQuestionType = "single_choice",
@@ -2580,9 +2606,7 @@ export function useQuizAuthoring({
                 remove: async () => {
                   try {
                     await quizzesService.deleteQuestion(quizId, realQ.id);
-                    await qc.invalidateQueries({
-                      queryKey: quizKeys.detail(quizId),
-                    });
+                    await refreshQuizQuestions(qc, quizId);
                     return { ok: true };
                   } catch (error) {
                     return {
@@ -2596,9 +2620,7 @@ export function useQuizAuthoring({
                 restore: async () => {
                   try {
                     await quizzesService.restoreQuestion(quizId, realQ.id);
-                    await qc.invalidateQueries({
-                      queryKey: quizKeys.detail(quizId),
-                    });
+                    await refreshQuizQuestions(qc, quizId);
                     return { ok: true };
                   } catch (error) {
                     return {
@@ -3017,6 +3039,8 @@ export function useQuizAuthoring({
     rulesPending,
   ]);
 
+  // The quiz Save at the top went through for: its work is kept.
+  const [savedQuizId, setSavedQuizId] = useState<string | null>(null);
   useChangeGroup(
     isPageMode && quizId
       ? {
@@ -3026,7 +3050,11 @@ export function useQuizAuthoring({
           order: 30,
           unsaved: unsavedQuizPaths,
           problem: null,
-          save: saveQuizGroup,
+          save: async () => {
+            const outcome = await saveQuizGroup();
+            if (outcome.ok) setSavedQuizId(quizId);
+            return outcome;
+          },
         }
       : null,
   );
@@ -3518,6 +3546,32 @@ export function useQuizAuthoring({
       latestPublishedVersion &&
       assignment?.quizVersionId !== latestPublishedVersion.id,
     );
+  // On no lesson yet and Save not pressed: only this browser finds it again.
+  const quizNotKept =
+    isPageMode &&
+    !forNote &&
+    Boolean(effectiveCourseId && effectiveLessonId) &&
+    !assignments.isPending &&
+    !assignment &&
+    !queuedQuizDelete &&
+    !queuedDetach &&
+    !latestPublishedVersion &&
+    (!quizId || savedQuizId !== quizId) &&
+    editableQuestions.length > 0;
+  useChangeGroup(
+    quizNotKept
+      ? {
+          id: `quiz-not-kept:${quizId ?? "new"}`,
+          label: quizTitle.trim() || "Quiz",
+          part: "quiz",
+          order: 30,
+          unsaved: [],
+          problem: null,
+          notKept: true,
+          save: async () => ({ ok: true }),
+        }
+      : null,
+  );
   const publishingChanges =
     savingToPublish ||
     publishStep !== null ||
@@ -3533,6 +3587,43 @@ export function useQuizAuthoring({
       ? true
       : publishesQuizzes) &&
     (!assignsToLesson || editsSettings);
+  // What the AI writes stays by itself: the quiz is on the lesson (or in the
+  // note), or `addAiQuestions` puts it there.
+  const keepsAiQuestions =
+    Boolean(assignment) ||
+    Boolean(forNote) ||
+    (isPageMode &&
+      assignsToLesson &&
+      mayPublishAndAssign &&
+      !latestPublishedVersion);
+  /** "Save as draft" without the click; true once the quiz is on the lesson. */
+  const putNewQuizOnLesson = async (newQuizId: string): Promise<boolean> => {
+    if (assignment || forNote) return true;
+    if (
+      !keepsAiQuestions ||
+      !effectiveCourseId ||
+      !effectiveLessonId ||
+      publish.isPending ||
+      assign.isPending
+    )
+      return false;
+    const frozen = await publish.mutateAsync({
+      id: newQuizId,
+      visibility: "draft",
+    });
+    const frozenVersion = frozen.versions
+      .filter((item) => item.publishedAt)
+      .at(-1);
+    if (!frozenVersion) return false;
+    await assign.mutateAsync({
+      courseId: effectiveCourseId,
+      lessonId: effectiveLessonId,
+      payload: { quizVersionId: frozenVersion.id, ...assignmentPayload() },
+    });
+    finalizeQuizHistory();
+    return true;
+  };
+  putNewQuizOnLessonRef.current = putNewQuizOnLesson;
   const mayUpdateLessonVersion = hasUnpublishedChanges
     ? publishesQuizzes && editsSettings
     : editsSettings;
@@ -3581,34 +3672,43 @@ export function useQuizAuthoring({
       return;
     }
     if (!isPageMode) {
-      if (editingQuestionId === question.id) {
-        setEditingQuestionId(null);
-      }
-      if (quizId) {
-        deleteQuestion.mutate(
-          { quizId, questionId: question.id },
-          // Its kept work is of a question that is gone now.
-          {
-            onSuccess: () => {
-              keptWorkRef.current?.forgetDeletedQuestion(question.id);
-              deletedQuestionIdsRef.current.add(question.id);
-              queuedQuestionSavesRef.current.delete(question.id);
-              // Only its own failed save goes; another question's stays.
-              failedQuestionSavesRef.current.delete(question.id);
-              if (!hasFailedSave(quizId)) {
-                setQuestionSaveStatus((curr) =>
-                  curr === "failed" ? null : curr,
-                );
-                // Clears the error shown for it (not while another save is
-                // on its way: resetting would cut it loose from its
-                // callbacks).
-                if (updateQuestion.error && !questionSaveInFlightRef.current)
-                  updateQuestion.reset();
-              }
+      if (!quizId) return;
+      askFirst(
+        {
+          title: "Delete this question?",
+          description:
+            "It is taken out of the quiz and cannot be brought back.",
+          confirmLabel: "Delete",
+        },
+        () => {
+          if (editingQuestionId === question.id) {
+            setEditingQuestionId(null);
+          }
+          deleteQuestion.mutate(
+            { quizId, questionId: question.id },
+            // Its kept work is of a question that is gone now.
+            {
+              onSuccess: () => {
+                keptWorkRef.current?.forgetDeletedQuestion(question.id);
+                deletedQuestionIdsRef.current.add(question.id);
+                queuedQuestionSavesRef.current.delete(question.id);
+                // Only its own failed save goes; another question's stays.
+                failedQuestionSavesRef.current.delete(question.id);
+                if (!hasFailedSave(quizId)) {
+                  setQuestionSaveStatus((curr) =>
+                    curr === "failed" ? null : curr,
+                  );
+                  // Clears the error shown for it (not while another save is
+                  // on its way: resetting would cut it loose from its
+                  // callbacks).
+                  if (updateQuestion.error && !questionSaveInFlightRef.current)
+                    updateQuestion.reset();
+                }
+              },
             },
-          },
-        );
-      }
+          );
+        },
+      );
       return;
     }
     if (!quizId) return;
@@ -3643,9 +3743,7 @@ export function useQuizAuthoring({
             queuedDeletedRef.current.delete(finalQId);
             setQueuedDeletedQuestionIds(new Set(queuedDeletedRef.current));
             pendingQuestions.clear(`quiz:${targetQuizId}.question:${finalQId}`);
-            await qc.invalidateQueries({
-              queryKey: quizKeys.detail(targetQuizId),
-            });
+            await refreshQuizQuestions(qc, targetQuizId);
             return { ok: true };
           } catch (error) {
             return {
@@ -4222,6 +4320,7 @@ export function useQuizAuthoring({
     initialQuizId,
     onBack,
     onQuizDeleted,
+    onSelectQuiz,
     forNote,
     lessonPreviewElsewhere,
     lessonDetailsVersion,
@@ -4394,7 +4493,8 @@ export function useQuizAuthoring({
     editQuestion,
     handleToggleExpandQuestion,
     wasActiveRef,
-    addAiQuestions,
+    addAiQuestions: (result: QuizAiResult) => addAiQuestionsRef.current(result),
+    keepsAiQuestions,
     handleAddNewQuestion,
     flushAssignmentPersistence,
     scheduleAutoSaveAssignment,

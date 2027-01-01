@@ -1,4 +1,5 @@
 import React from "react";
+import type { Comment } from "../CommentCard";
 import type { InteractionCapabilities } from "../discussionFeed";
 import type {
   DiscussionDraft,
@@ -13,7 +14,6 @@ export interface DiscussionProps {
   /** Who created the course: they moderate its discussion. */
   courseCreatorId?: string | null;
   lessonId?: string;
-  mobileLessonHeader?: React.ReactNode;
   mobileBottomNavigation?: boolean;
   lessonDescription?: string | null;
   isLessonDescriptionLoading?: boolean;
@@ -42,9 +42,14 @@ export type LessonParticipationState = "pending" | "granted" | "denied";
 
 export interface EditingEntry {
   id: string | number;
+  serverId?: string;
+  /** The text the edit started from (`writtenText`). */
+  original: string;
   draft: DiscussionDraft;
   entryKind: DiscussionEntryKind;
   visibility: DiscussionVisibility;
+  /** The whole post before the edit, for a save that is refused. */
+  before?: Pick<Comment, "text" | "content" | "visibility">;
 }
 
 export interface OpenDiscussionThread {

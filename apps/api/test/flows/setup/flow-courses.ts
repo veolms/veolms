@@ -13,6 +13,8 @@ import { FLOW_ADMIN } from "./flow-fixtures.ts";
 
 export interface FlowLesson {
   title?: string;
+  /** Lines that begin with a time ("00:06 The idea") are its chapters. */
+  description?: string;
   /** Open to everyone, signed in or not. */
   preview?: boolean;
   /** Unpublished lessons are shown to nobody but staff. */
@@ -216,7 +218,7 @@ export async function createCourse(
         course_id: id,
         section_id: sectionId,
         title: lesson.title ?? `Lesson ${index + 1}`,
-        description: `What lesson ${index + 1} teaches.`,
+        description: lesson.description ?? `What lesson ${index + 1} teaches.`,
         content_type: lesson.pdf ? "document" : "video",
         content_media_id: mediaId,
         position: index + 1,

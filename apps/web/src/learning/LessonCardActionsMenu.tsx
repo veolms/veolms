@@ -206,7 +206,8 @@ export function LessonCardActionsMenu({
   const downloading =
     downloadingAll || Object.values(statuses).includes("downloading");
   const failedCount = rows.filter(
-    (row) => statuses[row.id] === "failed",
+    (row) =>
+      statuses[row.id] === "failed" || statuses[row.id] === "needsInternet",
   ).length;
 
   const downloadingNames = downloadingAll

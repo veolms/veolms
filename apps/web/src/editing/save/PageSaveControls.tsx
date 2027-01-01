@@ -36,6 +36,8 @@ function statusAnnouncement(state: PageSaveState): string {
   switch (state.kind) {
     case "saved":
       return "Saved";
+    case "notKept":
+      return "Not saved yet";
     case "unsaved":
       return `${state.count} ${state.count === 1 ? "unsaved change" : "unsaved changes"}`;
     case "saving":
@@ -87,7 +89,8 @@ export function PageSaveControls({
             <span
               role="status"
               aria-live="polite"
-              className="mr-1 max-w-44 truncate text-[0.75rem] font-medium text-(--text-secondary) max-md:max-w-28"
+              title={said}
+              className="mr-1 line-clamp-3 max-w-44 text-[0.75rem] leading-tight font-medium wrap-break-word text-(--text-secondary) max-md:max-w-28"
             >
               {said}
             </span>
@@ -128,11 +131,21 @@ export function PageSaveControls({
               variant="resting"
               elevation="flat"
               disabled
-              aria-label="Save"
               className={SAVE_BUTTON_CLASS}
             >
               <Check size={16} weight="bold" aria-hidden="true" />
               <span className={PHONE_HIDDEN_WORDS}>Saved</span>
+            </Button>
+          ) : state.kind === "notKept" ? (
+            <Button
+              variant="resting"
+              elevation="flat"
+              disabled
+              aria-label="Not saved yet"
+              className={SAVE_BUTTON_CLASS}
+            >
+              <WarningCircle size={16} weight="bold" aria-hidden="true" />
+              <span className={PHONE_HIDDEN_WORDS}>Not saved yet</span>
             </Button>
           ) : state.kind === "unsaved" ? (
             <Button
@@ -148,7 +161,7 @@ export function PageSaveControls({
               >{`Save · ${state.count}`}</span>
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 min-w-4 rounded-full bg-(--canvas) px-1 text-[0.62rem] leading-4 font-bold text-(--accent) sm:hidden"
+                className="absolute top-1 right-1 min-w-4 rounded-full bg-(--canvas) px-1 text-[0.62rem] leading-4 font-bold text-(--accent-ink,var(--accent)) sm:hidden"
               >
                 {state.count}
               </span>
@@ -158,7 +171,6 @@ export function PageSaveControls({
               variant="primary"
               elevation="flat"
               disabled
-              aria-label="Save"
               className={SAVE_BUTTON_CLASS}
             >
               <LoadingSpinnerIcon size={16} />
@@ -173,7 +185,6 @@ export function PageSaveControls({
                 backDismiss={false}
               >
                 <PopoverTrigger
-                  aria-label="Save"
                   className={buttonClassName({
                     variant: "danger",
                     elevation: "flat",

@@ -1,5 +1,5 @@
 /* ember palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="ember"] {
+:root:where(:not([data-theme="light"]))[data-palette="ember"] {
   --canvas: #1c1815;
   --header: #1b1714;
   --surface: #322a25;

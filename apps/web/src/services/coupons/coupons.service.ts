@@ -3,12 +3,14 @@ import type {
   Coupon,
   CouponListResponse,
   CreateCouponRequest,
-  ListCouponsQuery,
+  ListCouponsQueryInput,
   UpdateCouponRequest,
 } from "@veolms/contracts";
 
 export const couponsService = {
-  listCoupons: (filters?: ListCouponsQuery): Promise<CouponListResponse> => {
+  listCoupons: (
+    filters?: ListCouponsQueryInput,
+  ): Promise<CouponListResponse> => {
     return api.get<CouponListResponse>("/coupons", {
       params: filters,
     });

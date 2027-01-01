@@ -464,6 +464,19 @@ export async function listWindowsToOpen(
   return result.rows;
 }
 
+/**
+ * The queued pushes quiet hours hold: ordinary notifications and chat
+ * messages, with the moment each was sent. Silent "chat read" pushes,
+ * digests and urgent notifications are never held.
+ */
+export const HOLDABLE_PUSHES = sql`(
+  select hp.id, hp.user_id, coalesce(hn.created_at, hp.created_at) as sent_at
+  from push_deliveries hp
+  left join notifications hn on hn.id = hp.notification_id
+  where (hp.source = 'notification' and not hn.breaks_quiet_hours)
+    or (hp.source = 'chat' and hp.payload->>'kind' = 'chat_message')
+)`;
+
 /** Defers held original deliveries so even an older worker cannot claim them. */
 async function deferHeldDeliveriesForOccurrence(
   database: DatabaseExecutor,
@@ -488,6 +501,7 @@ async function deferHeldDeliveriesForOccurrence(
       and n.recipient_user_id = ${input.userId}
       and d.channel = 'email'
       and d.digest_id is null
+      and not n.breaks_quiet_hours
       and n.created_at >= ${input.scheduledStartAt}
       and n.created_at < ${input.scheduledEndAt}
       and not exists (
@@ -514,18 +528,17 @@ async function deferHeldDeliveriesForOccurrence(
         status = case when p.status = 'processing' then 'pending' else p.status end,
         locked_until = case when p.status = 'processing' then null else p.locked_until end,
         updated_at = ${input.now}
-    from notifications n
-    where p.notification_id = n.id
-      and n.recipient_user_id = ${input.userId}
-      and p.source = 'notification'
-      and n.created_at >= ${input.scheduledStartAt}
-      and n.created_at < ${input.scheduledEndAt}
+    from ${HOLDABLE_PUSHES} h
+    where h.id = p.id
+      and h.user_id = ${input.userId}
+      and h.sent_at >= ${input.scheduledStartAt}
+      and h.sent_at < ${input.scheduledEndAt}
       and not exists (
         select 1
         from notification_quiet_hours_overrides ov
-        where ov.user_id = n.recipient_user_id
-          and ov.starts_at <= n.created_at
-          and n.created_at < coalesce(ov.ended_at, ov.expires_at)
+        where ov.user_id = h.user_id
+          and ov.starts_at <= h.sent_at
+          and h.sent_at < coalesce(ov.ended_at, ov.expires_at)
       )
       and (
         p.status = 'pending'
@@ -562,7 +575,7 @@ export async function openOccurrence(
       ${input.scheduledStartAt}, ${input.scheduledEndAt},
       'open', null, ${input.now}
     )
-    on conflict (user_id) where status = 'open' do nothing
+    on conflict do nothing
     returning id
   `.execute(database);
   if (result.rows.length > 0) {
@@ -761,6 +774,13 @@ export async function updateOccurrenceWindow(
     userId: updated.user_id,
     effectiveStart: input.scheduledStartAt,
     effectiveEnd: input.scheduledEndAt,
+    now: input.now,
+  });
+  // An earlier start can cover a delivery that was already waiting.
+  await deferHeldDeliveriesForOccurrence(database, {
+    userId: updated.user_id,
+    scheduledStartAt: input.scheduledStartAt,
+    scheduledEndAt: input.scheduledEndAt,
     now: input.now,
   });
   return updated;
@@ -1169,6 +1189,7 @@ export async function listHeldEmailNotifications(
       )`.as("can_consolidate"),
     ])
     .where("n.recipient_user_id", "=", input.userId)
+    .where("n.breaks_quiet_hours", "=", false)
     .where("n.created_at", ">=", input.effectiveStart)
     .where("n.created_at", "<", input.effectiveEnd)
     .where(
@@ -1242,6 +1263,7 @@ export async function listHeldPushNotifications(
       "p.id as delivery_id",
     ])
     .where("n.recipient_user_id", "=", input.userId)
+    .where("n.breaks_quiet_hours", "=", false)
     .where("n.created_at", ">=", input.effectiveStart)
     .where("n.created_at", "<", input.effectiveEnd)
     // Partially delivered pushes keep their remaining-device scope on their
@@ -1574,6 +1596,92 @@ export async function releaseDeferredHeldDeliveries(
               and ov.starts_at <= n.created_at
               and n.created_at < coalesce(ov.ended_at, ov.expires_at)
           )
+      )
+  `.execute(database);
+}
+
+export interface HeldChat {
+  user_id: string;
+  room_id: string;
+  pushes: { deliveryId: string; messageId: string; senderId: string }[];
+}
+
+/** Chats with held pushes for people whose quiet hours are over. */
+export async function listChatsHeldPastQuietHours(
+  database: DatabaseExecutor,
+  limit: number,
+): Promise<HeldChat[]> {
+  const result = await sql<HeldChat>`
+    select
+      p.user_id,
+      p.payload->'data'->>'roomId' as room_id,
+      jsonb_agg(jsonb_build_object(
+        'deliveryId', p.id,
+        'messageId', p.payload->'data'->>'messageId',
+        'senderId', p.payload->'data'->>'senderId'
+      )) as pushes
+    from push_deliveries p
+    where p.source = 'chat'
+      and p.status = 'pending'
+      and p.quiet_hours_prior_next_attempt_at is not null
+      and not exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = p.user_id
+          and o.status = 'open'
+          -- Any window now running: a changed schedule may no longer cover
+          -- the message, but it still must not ring tonight.
+          and (
+            o.scheduled_end_at > now()
+            or (
+              p.created_at >= o.scheduled_start_at
+              and p.created_at < o.scheduled_end_at
+            )
+          )
+      )
+    group by p.user_id, room_id
+    limit ${limit}
+  `.execute(database);
+  return result.rows;
+}
+
+/**
+ * Sends the one push chosen for a held chat (if any) and skips the rest.
+ * Run it under the user's quiet-hours lock: if new quiet hours began since
+ * the chat was listed, everything stays held.
+ */
+export async function settleHeldChat(
+  database: DatabaseExecutor,
+  input: {
+    userId: string;
+    deliveryIds: readonly string[];
+    send: { deliveryId: string; payload: Json } | null;
+    now: Date;
+    reason: string;
+  },
+): Promise<void> {
+  const sendId = input.send?.deliveryId ?? null;
+  await sql`
+    update push_deliveries
+    set payload = case
+          when id = ${sendId}::uuid
+            then ${JSON.stringify(input.send?.payload ?? null)}::jsonb
+          else payload
+        end,
+        status = case when id = ${sendId}::uuid then 'pending' else 'skipped' end,
+        last_error = case when id = ${sendId}::uuid then last_error else ${input.reason} end,
+        next_attempt_at = quiet_hours_prior_next_attempt_at,
+        quiet_hours_prior_next_attempt_at = null,
+        updated_at = ${input.now}
+    where id = any(${[...input.deliveryIds]}::uuid[])
+      and status = 'pending'
+      and quiet_hours_prior_next_attempt_at is not null
+      and not exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = ${input.userId}
+          and o.status = 'open'
+          and o.scheduled_end_at > now()
       )
   `.execute(database);
 }

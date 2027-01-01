@@ -123,10 +123,10 @@ function ContextMenuContent({
     <ContextMenuPrimitive.Portal
       container={portalContainer}
       data-slot="context-menu-portal"
-      className="[&>[data-base-ui-inert]]:z-219"
+      className="[&>[data-base-ui-inert]]:z-1599"
     >
       <ContextMenuPrimitive.Positioner
-        className="isolate z-220 outline-none"
+        className="isolate z-1600 outline-none"
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
@@ -145,7 +145,7 @@ function ContextMenuContent({
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
           className={cn(
-            "z-220 max-h-(--available-height) min-w-52 max-w-[min(19rem,calc(100vw-1rem))] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-(--border) bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] p-1.5 text-(--text) shadow-[0_18px_48px_rgb(0_0_0/0.3)] backdrop-blur-xl transition-[transform,opacity] duration-100 ease-out outline-none data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0",
+            "z-1600 max-h-(--available-height) min-w-52 max-w-[min(19rem,calc(100vw-1rem))] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-(--border) bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] p-1.5 text-(--text) shadow-[0_18px_48px_rgb(0_0_0/0.3)] backdrop-blur-xl transition-[transform,opacity] duration-100 ease-out outline-none data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0",
             className,
           )}
           {...props}
@@ -233,7 +233,7 @@ function ContextMenuSwitchItem({
 
 /** See `DropdownMenuSwitchItem` in dropdown-menu.tsx. */
 const switchClasses =
-  "ml-auto flex h-5 w-8.5 shrink-0 items-center rounded-full bg-[color-mix(in_srgb,var(--text)_22%,transparent)] p-0.5 transition-colors duration-150 [[data-checked]>&]:bg-(--accent)";
+  "ml-auto flex h-5 w-8.5 shrink-0 items-center rounded-full bg-(--switch-off-track) p-0.5 transition-colors duration-150 [[data-checked]>&]:bg-(--accent)";
 const switchKnobClasses =
   "block size-4 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.28)] transition-transform duration-150 [[data-checked]_&]:translate-x-3.5 [[data-checked]_&]:bg-(--on-accent,#fff) motion-reduce:transition-none";
 

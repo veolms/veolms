@@ -115,6 +115,12 @@ export interface DiscussionRepository {
     courseId: string,
   ): Promise<CourseAccessStateRow | undefined>;
 
+  /** The course of a coding question somebody has posted about. */
+  findPostedQuestion(
+    db: DatabaseExecutor,
+    assignmentId: string,
+  ): Promise<{ courseId: string; lessonId: string | null } | undefined>;
+
   listCreatedCourseIds(
     db: DatabaseExecutor,
     creatorId: string,
@@ -177,12 +183,15 @@ export interface DiscussionRepository {
     userId: string,
   ): Promise<{ display_name: string; username: string } | undefined>;
 
-  /** Active accounts among `usernames` that take part in the course. */
-  listCourseParticipantIdsByUsername(
+  /**
+   * Active accounts among `usernames` (lower-case), and whether each takes
+   * part in the course.
+   */
+  listMembersByUsername(
     db: DatabaseExecutor,
     usernames: readonly string[],
     courseId: string,
-  ): Promise<Array<{ id: string }>>;
+  ): Promise<Array<{ id: string; username: string; inCourse: boolean }>>;
 
   listMentionsBySource(
     db: DatabaseExecutor,
@@ -272,6 +281,14 @@ export function createDiscussionRepository(): DiscussionRepository {
           "p.pricing_type",
         ])
         .where("c.id", "=", courseId)
+        .executeTakeFirst();
+    },
+
+    async findPostedQuestion(db, assignmentId) {
+      return db
+        .selectFrom("learning_threads")
+        .select(["course_id as courseId", "lesson_id as lessonId"])
+        .where("question_assignment_id", "=", assignmentId)
         .executeTakeFirst();
     },
 
@@ -400,13 +417,16 @@ export function createDiscussionRepository(): DiscussionRepository {
         .executeTakeFirst();
     },
 
-    async listCourseParticipantIdsByUsername(db, usernames, courseId) {
+    async listMembersByUsername(db, usernames, courseId) {
       return db
         .selectFrom("users")
-        .select("id")
+        .select([
+          "id",
+          sql<string>`lower(username)`.as("username"),
+          isCourseParticipant(courseId).as("inCourse"),
+        ])
         .where("is_deleted", "=", false)
         .where(sql<string>`lower(username)`, "in", [...usernames])
-        .where(isCourseParticipant(courseId))
         .execute();
     },
 

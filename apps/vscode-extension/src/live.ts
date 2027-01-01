@@ -7,7 +7,7 @@ import {
 } from "@veolms/contracts";
 
 import { ApiError } from "./api.ts";
-import { FLAVOUR } from "./flavour.ts";
+import { readAnswer } from "./site-answer.ts";
 
 /** `unavailable`: the site has the live stream switched off (503); the tree is read again on Refresh. */
 export type LiveState =
@@ -35,8 +35,8 @@ export interface LiveDeps {
   onLearningChanged(courseId: string): void;
   /** The server finished checking an attempt on that site. */
   onCodingChecked(event: CodingCheckedEvent, site: string): void;
-  /** The stream opened: read everything again, signals may have been lost. */
-  onReady(): void;
+  /** The stream opened. `gap`: it was away, so signals may have been lost and what was read is to be read again. */
+  onReady(gap: boolean): void;
   onStatus(status: LiveStatus): void;
   timers: {
     setTimeout(fn: () => void, ms: number): unknown;
@@ -131,7 +131,8 @@ export function createLive(deps: LiveDeps) {
     site: string,
     signal: AbortSignal,
     onRetry: (ms: number) => void,
-    onReady: () => void,
+    /** Gives back whether this ready follows a gap. */
+    onReady: () => boolean,
   ): Promise<void> {
     const connection = new AbortController();
     const close = () => connection.abort();
@@ -155,8 +156,7 @@ export function createLive(deps: LiveDeps) {
         if (event.event === "ready") {
           lastSync = deps.now();
           emit("live", site);
-          onReady();
-          deps.onReady();
+          deps.onReady(onReady());
         } else if (event.event === EDITOR_LEARNING_CHANGED_EVENT) {
           let payload: unknown;
           try {
@@ -164,11 +164,11 @@ export function createLive(deps: LiveDeps) {
           } catch {
             return;
           }
-          const parsed = editorLearningChangedEventSchema.safeParse(payload);
-          if (!parsed.success) return;
+          const changed = readAnswer(editorLearningChangedEventSchema, payload);
+          if (!changed) return;
           lastSync = deps.now();
           emit("live", site);
-          deps.onLearningChanged(parsed.data.courseId);
+          deps.onLearningChanged(changed.courseId);
         } else if (event.event === CODING_CHECKED_EVENT) {
           let payload: unknown;
           try {
@@ -176,11 +176,11 @@ export function createLive(deps: LiveDeps) {
           } catch {
             return;
           }
-          const parsed = codingCheckedEventSchema.safeParse(payload);
-          if (!parsed.success) return;
+          const checked = readAnswer(codingCheckedEventSchema, payload);
+          if (!checked) return;
           lastSync = deps.now();
           emit("live", site);
-          deps.onCodingChecked(parsed.data, site);
+          deps.onCodingChecked(checked, site);
         }
       }, onRetry);
       const reader = body.getReader();
@@ -202,6 +202,8 @@ export function createLive(deps: LiveDeps) {
     let serverRetry = 0;
     // Refusals in a row (429 and other 4xx): each doubles the wait.
     let refused = 0;
+    // True once a try has ended or a stream was ready: only the very first ready follows nothing.
+    let missed = false;
     emit("reconnecting", site);
     while (!signal.aborted) {
       let reason: string | undefined;
@@ -210,7 +212,12 @@ export function createLive(deps: LiveDeps) {
           site,
           signal,
           (ms) => void (serverRetry = ms),
-          () => void (refused = 0),
+          () => {
+            const gap = missed;
+            refused = 0;
+            missed = true;
+            return gap;
+          },
         );
       } catch (error) {
         if (signal.aborted) return;
@@ -235,6 +242,7 @@ export function createLive(deps: LiveDeps) {
           refused++;
       }
       if (signal.aborted) return;
+      missed = true;
       emit("reconnecting", site, reason);
       // The server's retry is the floor (clamped, it is untrusted); a refusal
       // doubles it each time; the jitter goes on top so clients do not all
@@ -295,40 +303,3 @@ function describeError(error: unknown): string {
 }
 
 export type Live = ReturnType<typeof createLive>;
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString();
-
-/** What the status bar shows for a status; undefined means hide it. */
-export function describeStatus(
-  { state, site, lastSync, reason }: LiveStatus,
-  formatTime: (ms: number) => string = clock,
-  name = FLAVOUR.displayName,
-): { text: string; tooltip: string } | undefined {
-  if (state === "off") return undefined;
-  const synced =
-    lastSync === undefined ? "" : ` Last sync ${formatTime(lastSync)}.`;
-  switch (state) {
-    case "live":
-      return {
-        text: `● ${name} live`,
-        tooltip: `Connected to ${site}.${synced} Click to open the ${name} view.`,
-      };
-    case "reconnecting":
-      return {
-        text: `● ${name} reconnecting…`,
-        tooltip: reason
-          ? `Connecting to ${site}…${synced} Last try failed: ${reason}. Click to open the ${name} view.`
-          : `Connecting to ${site}…${synced} Click to open the ${name} view.`,
-      };
-    case "signed-out":
-      return {
-        text: `● ${name} signed out`,
-        tooltip: `Signed out of ${site}. Click, then press Sign in.`,
-      };
-    case "unavailable":
-      return {
-        text: `● ${name} live updates off`,
-        tooltip: `${site} has live updates switched off.${synced} Press Refresh in the ${name} view to see new progress.`,
-      };
-  }
-}

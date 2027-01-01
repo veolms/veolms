@@ -738,6 +738,8 @@ export const createCourseLessonRequestSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().max(10000).nullable().optional(),
   contentType: lessonContentTypeSchema,
+  /** False adds it hidden from learners; shown when left out. */
+  isPublished: z.boolean().optional(),
 });
 
 export const updateCourseLessonRequestSchema = z.object({
@@ -815,6 +817,8 @@ export const courseSchema = z.object({
   bannerMediaId: z.uuid().nullable().optional(),
   bannerUrl: z.string().nullable().optional(),
   bannerSrcSet: z.array(courseThumbnailVariantSchema).optional(),
+  coverArtMediaId: z.uuid().nullable().optional(),
+  coverArtUrl: z.string().nullable().optional(),
   instructorAlias: z.string().max(120).nullable().optional(),
   version: z.number().int(),
   createdAt: z.string(),
@@ -953,6 +957,8 @@ export const updateCourseBasicsRequestSchema = z.object({
   trailerMediaId: z.uuid().nullable().optional(),
   // The desktop overview banner; null removes it.
   bannerMediaId: z.uuid().nullable().optional(),
+  // The square picture for the phone's media controls; null removes it.
+  coverArtMediaId: z.uuid().nullable().optional(),
   instructorAlias: z.string().max(120).nullable().optional(),
   version: z.number().int(),
 });
@@ -1122,6 +1128,9 @@ export const courseOverviewCourseSchema = z.object({
   // The wide picture behind the hero on desktop; the thumbnail elsewhere.
   bannerUrl: z.string().nullable().optional(),
   bannerSrcSet: z.array(courseThumbnailVariantSchema).optional(),
+  // The square picture the phone shows while a lesson plays in the
+  // background. Left out when the course has none.
+  coverArtUrl: z.string().optional(),
   trailerMediaId: z.uuid().nullable().optional(),
   // Null when the instructor is hidden from learners.
   instructorAlias: z.string().max(120).nullable().optional(),

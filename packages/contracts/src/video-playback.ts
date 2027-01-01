@@ -79,6 +79,12 @@ export const videoPlaybackBootstrapSchema = z.strictObject({
    * `inlinedMasterManifest`; others get no token for such a video.
    */
   pathToken: z.literal(true).optional(),
+  /**
+   * Player changes turned off for now (`PLAYER_SWITCHES`); names a page does
+   * not know are ignored. Sent only to callers that ask for them
+   * (`playerSwitches=1`), for the same reason as `inlinedMasterManifest`.
+   */
+  playerSwitchesOff: z.array(z.string().min(1)).optional(),
 });
 
 /** Query of the playback bootstrap request. */
@@ -87,12 +93,14 @@ export const videoPlaybackBootstrapQuerySchema = z.object({
   inlineManifest: z.enum(["0", "1"]).optional(),
   /** `1` asks for `storyboardUrl` when the video has a storyboard. */
   storyboard: z.enum(["0", "1"]).optional(),
-  /** `1` asks for `resumePosition`, the signed-in learner's last position. */
+  /** `1` asks for `resumePosition`: the learner's last position, or 0 dated when the lesson's video arrived. */
   resume: z.enum(["0", "1"]).optional(),
   /** `1` asks for `subtitles`, the video's subtitle tracks. */
   subtitles: z.enum(["0", "1"]).optional(),
   /** `1`: the page can renew a token kept in the URL path (`pathToken`). */
   pathToken: z.enum(["0", "1"]).optional(),
+  /** `1` asks for `playerSwitchesOff`, when any player change is off. */
+  playerSwitches: z.enum(["0", "1"]).optional(),
 });
 
 /**
@@ -108,6 +116,8 @@ export const heroVideoPlaybackSchema = z.strictObject({
   title: z.string().min(1).optional(),
   /** The video's seek-preview storyboard index, when one has been made. */
   storyboardUrl: z.string().min(1).optional(),
+  /** Player changes turned off for now, as in the lesson's answer. */
+  playerSwitchesOff: z.array(z.string().min(1)).optional(),
 });
 
 /** The minimal response used to renew a protected HLS segment token. */
@@ -116,6 +126,15 @@ export const videoPlaybackTokenSchema = z.strictObject({
   expiresAt: z.number().int().positive(),
   /** The token goes in the URL path (`/t/<token>/`), not in a query. */
   pathToken: z.literal(true).optional(),
+});
+
+/** Query of the playback token request. */
+export const videoPlaybackTokenQuerySchema = z.object({
+  /**
+   * The lesson the page plays (the bootstrap's `lessonId`), which the token
+   * is then for. Its number can become another lesson's while it plays.
+   */
+  lessonId: z.uuid().optional(),
 });
 
 export type VideoPlaybackBootstrap = z.infer<

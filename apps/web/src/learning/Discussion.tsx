@@ -1,5 +1,5 @@
 import React, {
-  lazy,
+  type ComponentProps,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -14,6 +14,9 @@ import type {
   LearningNotesListResponse,
   LearningThreadsListResponse,
 } from "@veolms/contracts";
+import { useWaitingInLesson } from "../services/learning-interactions/waiting-entries";
+import { discardAction } from "../services/waitingActions";
+import { authStore } from "../store/auth.store";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
   openingLessonDiscussionsQuery,
@@ -39,8 +42,18 @@ import {
   getAllowedVisibility,
   isValidNoteDeepLinkId,
   isStoredEntries,
+  isStoredEdit,
+  isEditedEntry,
+  entryOfEdit,
+  writtenText,
 } from "./discussion/discussionEntries";
-import { keepEntryCentered } from "./discussion/keepEntryCentered";
+import { editFilesToSend, useEditFiles } from "./editFiles";
+import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
+import {
+  keepEntryCentered,
+  watchVisitor,
+  releaseHeldPlayer,
+} from "./discussion/keepEntryCentered";
 import type {
   DiscussionProps,
   EditingEntry,
@@ -59,6 +72,13 @@ import {
   isStoredNoteDocDraft,
 } from "./note-doc/noteDocDraft";
 import { scheduleWarmUp } from "../lib/scheduleWarmUp";
+import {
+  readKept,
+  useAccountKey,
+  useKeptWriting,
+  writeKept,
+} from "./keptWriting";
+import { lazyPart, PartNotLoadedDialog } from "../lib/lazy-part";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -102,10 +122,19 @@ import {
 
 export type { InteractionCapabilities };
 const loadDiscussionThreadPanel = () => import("./DiscussionThreadPanel");
-const DiscussionThreadPanel = lazy(() =>
-  loadDiscussionThreadPanel().then((module) => ({
-    default: module.DiscussionThreadPanel,
-  })),
+const DiscussionThreadPanel = lazyPart<
+  ComponentProps<typeof import("./DiscussionThreadPanel").DiscussionThreadPanel>
+>(
+  () =>
+    loadDiscussionThreadPanel().then((module) => module.DiscussionThreadPanel),
+  ({ onOpenChange, onCloseComplete }) => (
+    <PartNotLoadedDialog
+      onClose={() => {
+        onOpenChange(false);
+        onCloseComplete?.();
+      }}
+    />
+  ),
 );
 import {
   createDiscussionDraft,
@@ -207,7 +236,6 @@ function DiscussionInner({
   courseId,
   courseCreatorId,
   lessonId,
-  mobileLessonHeader,
   mobileBottomNavigation = false,
   lessonDescription,
   isLessonDescriptionLoading = false,
@@ -560,9 +588,13 @@ function DiscussionInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deletionRevision is not read here: it changes when the deletion coordinator read above does
     [deletionRevision, unifiedDiscussionItems],
   );
+  // Not when it becomes known who is signed in: a lesson's page is built for
+  // no one, and without what it was built with to compare to, all of that
+  // counted as the learner's own unsent changes and won over the server's
+  // answer (their comments not theirs, their likes not given).
   useEffect(() => {
     unifiedRemoteBaseRef.current.clear();
-  }, [courseId, currentUser?.id, lessonId]);
+  }, [courseId, lessonId]);
   // A list that failed and is being asked for again still counts as failed
   // until the new attempt is over. Asked for again with nothing loaded, the
   // query goes back to pending and forgets its error, and the page swapped
@@ -828,6 +860,51 @@ function DiscussionInner({
     visibleUnifiedDiscussionItems,
   ]);
 
+  // The list could not be loaded: what is written now, and what still waits
+  // to be sent, needs a list of its own to be shown in.
+  const listNeverLoaded = listFailed && !unifiedDiscussions.data;
+  useEffect(() => {
+    if (!queryClient || !courseId || !lessonId || !listNeverLoaded) return;
+    queryClient.setQueryData(
+      learningInteractionKeys.lessonThreads(courseId, lessonId, threadQuery),
+      (old: unknown) =>
+        old ?? {
+          pages: [
+            mergeThreadsWithCreationRecords(
+              { threads: [], nextCursor: null },
+              threadQuery,
+              interactionCreationCoordinator.getActiveThreadRecords({
+                courseId,
+                lessonId,
+              }),
+            ),
+          ],
+          pageParams: [null],
+        },
+    );
+    queryClient.setQueryData(
+      learningInteractionKeys.notes(notesQuery),
+      (old: unknown) =>
+        old ?? {
+          pages: [
+            mergeNotesWithCreationRecords(
+              { notes: [], nextCursor: null },
+              notesQuery,
+              interactionCreationCoordinator.getActiveNoteRecords(notesQuery),
+            ),
+          ],
+          pageParams: [null],
+        },
+    );
+  }, [
+    courseId,
+    lessonId,
+    listNeverLoaded,
+    notesQuery,
+    queryClient,
+    threadQuery,
+  ]);
+
   const backendNotes = useMemo<Comment[]>(() => {
     if (
       !courseId ||
@@ -920,6 +997,10 @@ function DiscussionInner({
 
   const isBackendMode = Boolean(
     courseId || courseSlug || isInteractionCapabilitiesLoading,
+  );
+  useWaitingInLesson(
+    isBackendMode ? courseId : undefined,
+    lessonId || undefined,
   );
 
   const rawThreadId = noteDeepLinkId ? null : searchParams.get("thread");
@@ -1093,18 +1174,25 @@ function DiscussionInner({
   );
 
   const storageBase = `veolms-learning-${persistenceKey}-discussion`;
-  const [draft, setDraft] = useSessionStorageState<DiscussionDraft>(
+  const newPost = useNewEntryDraft(
     `${storageBase}-markdown-draft-v1`,
-    initialDraft,
     isStoredDiscussionDraft,
+    initialDraft,
   );
+  const { draft, setDraft } = newPost;
+  // While the new note's editor brings in a Notion paste, a refused note is
+  // not put back: that would replace the editor and drop the paste.
+  const newNoteBusyRef = useRef(false);
   // A note is written in the notes editor, in a draft of its own: switching
   // between Note and the other kinds converts neither.
-  const [noteDraft, setNoteDraft] = useSessionStorageState<DiscussionDraft>(
+  const newNote = useNewEntryDraft(
     `${storageBase}-note-doc-draft-v1`,
-    initialNoteDocDraft,
     isStoredNoteDocDraft,
+    initialNoteDocDraft,
+    () => newNoteBusyRef.current,
   );
+  const { draft: noteDraft, setDraft: setNoteDraft } = newNote;
+  const draftRestoreToken = newPost.restored + newNote.restored;
   const [composerAttachments, setComposerAttachments] = useState<
     LocalComposerAttachment[]
   >([]);
@@ -1121,16 +1209,20 @@ function DiscussionInner({
     [],
   );
 
-  const draftRef = useRef(draft);
-  const noteDraftRef = useRef(noteDraft);
-  const isMountedRef = useRef(false);
+  // Files picked for a comment belong to the account that picked them: the
+  // next one to sign in over the lesson does not get them.
+  const attachmentsOwnerRef = useRef(currentUser?.id);
+  useEffect(() => {
+    if (!currentUser?.id || attachmentsOwnerRef.current === currentUser.id)
+      return;
+    if (attachmentsOwnerRef.current) {
+      composerAttachmentsRef.current.forEach(revokeLocalAttachmentPreview);
+      setComposerAttachments([]);
+    }
+    attachmentsOwnerRef.current = currentUser.id;
+  }, [currentUser?.id]);
 
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-  useEffect(() => {
-    noteDraftRef.current = noteDraft;
-  }, [noteDraft]);
+  const isMountedRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1139,56 +1231,51 @@ function DiscussionInner({
     };
   }, []);
 
-  // The editor reads its text only when it mounts, so a draft put back after
-  // a failed post is shown by giving the new-entry editor a fresh identity.
-  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
-  // While the new note's editor brings in a Notion paste, a refused note is
-  // not put back: that would replace the editor and drop the paste.
-  const newNoteBusyRef = useRef(false);
-
   // A failed post used to leave only a toast: the composer had already been
   // emptied, so the text was gone. Put the submitted snapshot back, but only
-  // into a composer that is still empty, so it never replaces newer input.
+  // while nothing newer is written, so it never replaces newer input. False
+  // when it was not: it then stays on the device (services/waitingActions).
   const restoreSubmittedDraft = (
     submittedDraft: DiscussionDraft,
     submittedAttachments: readonly LocalComposerAttachment[],
-  ) => {
+  ): boolean => {
     if (submittedDraft.noteDoc) {
-      if (
-        !isMountedRef.current ||
-        newNoteBusyRef.current ||
-        hasDiscussionDraftContent(noteDraftRef.current)
-      ) {
-        return;
-      }
-      noteDraftRef.current = submittedDraft;
-      setNoteDraft(submittedDraft);
-      setDraftRestoreToken((current) => current + 1);
-      return;
+      newNote.putBack(submittedDraft);
+      return true;
     }
     if (
-      !isMountedRef.current ||
-      hasDiscussionDraftContent(draftRef.current) ||
-      composerAttachmentsRef.current.length > 0
+      isMountedRef.current &&
+      attachmentsOwnerRef.current === currentUser?.id
     ) {
-      return;
+      if (
+        hasDiscussionDraftContent(newPost.draftRef.current) ||
+        composerAttachmentsRef.current.length > 0
+      ) {
+        return false;
+      }
+      // The failed creation already released these previews, so a restored
+      // image or video needs a new one.
+      const restoredAttachments = submittedAttachments.map((attachment) =>
+        attachment.localPreviewUrl
+          ? {
+              ...attachment,
+              localPreviewUrl: URL.createObjectURL(attachment.file),
+            }
+          : attachment,
+      );
+      composerAttachmentsRef.current = restoredAttachments;
+      setComposerAttachments(restoredAttachments);
+    } else if (
+      submittedAttachments.length > 0 &&
+      authStore.getState().user?.id === currentUser?.id
+    ) {
+      // This page was left: only the words would come back, not the files.
+      // With another learner signed in the device keeps neither: then the
+      // words are put back for the one who wrote them.
+      return false;
     }
-
-    // The failed creation already released these previews, so a restored
-    // image or video needs a new one.
-    const restoredAttachments = submittedAttachments.map((attachment) =>
-      attachment.localPreviewUrl
-        ? {
-            ...attachment,
-            localPreviewUrl: URL.createObjectURL(attachment.file),
-          }
-        : attachment,
-    );
-    draftRef.current = submittedDraft;
-    composerAttachmentsRef.current = restoredAttachments;
-    setDraft(submittedDraft);
-    setComposerAttachments(restoredAttachments);
-    setDraftRestoreToken((current) => current + 1);
+    newPost.putBack(submittedDraft);
+    return true;
   };
 
   const sanitizeStoredEntries = (items: Comment[]): Comment[] =>
@@ -1219,7 +1306,38 @@ function DiscussionInner({
     ]);
   }, [isBackendMode, postedEntries, setPostedEntries]);
 
-  const [editingEntry, setEditingEntry] = useState<EditingEntry | null>(null);
+  const [editingEntry, setEditingEntry, putEditBack] = useKeptWriting(
+    `${storageBase}-editing-v1`,
+    isStoredEdit,
+  );
+  // An edit another post's edit took the editor from. It waits for Edit to be
+  // pressed on its own post again.
+  const asideBase = useAccountKey(`${storageBase}-edit-aside`);
+  const asideKey = (edit: Pick<EditingEntry, "id" | "serverId">) =>
+    `${asideBase}-${edit.serverId ?? edit.id}`;
+  const keepRefusedEdit = (refused: EditingEntry) => {
+    const open = putEditBack(refused);
+    if (open && open.serverId !== refused.serverId)
+      writeKept(asideKey(refused), refused);
+  };
+  const latestNoteEditRef = useRef<string | null>(null);
+  const [editOpenRequest, setEditOpenRequest] = useState(0);
+  const editFilesName = (edit: Pick<EditingEntry, "id" | "serverId">) =>
+    `veolms-lesson-post-edit-${edit.serverId ?? edit.id}`;
+  const {
+    files: editFiles,
+    set: setEditFiles,
+    discard: discardEditFiles,
+    putBack: putEditFilesBack,
+  } = useEditFiles(editingEntry && editFilesName(editingEntry));
+  const editUploadContext = {
+    courseId: courseId ?? "",
+    lessonId: lessonId ?? "",
+  };
+  const editUnsaved =
+    editingEntry !== null &&
+    (editFiles.length > 0 ||
+      writtenText(editingEntry.draft) !== editingEntry.original);
   const [openThread, setOpenThread] = useState<OpenDiscussionThread | null>(
     null,
   );
@@ -1430,6 +1548,19 @@ function DiscussionInner({
   const spotlightEntryClientId = spotlightEntry
     ? getClientEntityId(spotlightEntry)
     : null;
+  // Watched from the moment of the link: a reply that loads late does not
+  // move a page the visitor has since scrolled, tapped or typed on.
+  const linkVisitorRef = useRef<ReturnType<typeof watchVisitor> | null>(null);
+  useEffect(() => {
+    if (!spotlightLink.threadId) return undefined;
+    const visitor = watchVisitor();
+    linkVisitorRef.current = visitor;
+    return visitor.stop;
+  }, [spotlightLink.threadId, spotlightLink.replyId]);
+  const hasVisitorActed = useCallback(
+    () => linkVisitorRef.current?.hasActed() ?? false,
+    [],
+  );
   // The hold keeps the reply a link points at in view, once it has loaded
   // inside the comment, rather than the comment around it.
   const spotlightReplyElementId =
@@ -1445,6 +1576,7 @@ function DiscussionInner({
   useEffect(
     () => () => {
       spotlightScrollRef.current?.stop();
+      releaseHeldPlayer();
       // Forget that the jump was made, so a re-run of the effects (which
       // React does in development, and on a remount) starts it again
       // instead of finding it "done" with its hold already stopped.
@@ -1539,6 +1671,10 @@ function DiscussionInner({
   // address change asks the app to leave the scroll position alone.
   useEffect(() => {
     if (!spotlightIdFromUrl || !isThreadDeepLinkReady) return;
+    // Back was pressed meanwhile: the bar already has the page gone back to,
+    // whose own address (a list's filters) this would empty.
+    const inBar = new URLSearchParams(window.location.search);
+    if (inBar.get("thread") !== spotlightIdFromUrl) return;
     setSearchParams(
       (prev) => {
         if (prev.get("thread") !== spotlightIdFromUrl) return prev;
@@ -1938,9 +2074,9 @@ function DiscussionInner({
       }
 
       if (editingEntry) {
-        const note = combinedEntries.find(
-          (entry) => getClientEntityId(entry) === String(editingEntry.id),
-        );
+        const note =
+          combinedEntries.find((entry) => isEditedEntry(entry, editingEntry)) ??
+          entryOfEdit(editingEntry);
         const noteServerId = note ? getServerEntityId(note) : undefined;
         if (!noteServerId) {
           setNotice("This note is still being posted.");
@@ -1957,6 +2093,13 @@ function DiscussionInner({
         // digest stands in as `content` until the server answers. Its
         // pictures go with it, so one a paste brought in shows at once.
         const doc = activeDraft.noteDoc;
+        const files = doc
+          ? null
+          : editFilesToSend(
+              editFiles,
+              (note as Partial<Comment> | undefined)?.attachments,
+              editUploadContext,
+            );
         const baseline = {
           content: note?.content?.markdown ?? note?.text ?? "",
           plainText: note?.content?.plainText ?? note?.text ?? "",
@@ -1967,6 +2110,7 @@ function DiscussionInner({
                 attachments: [...(note?.content?.noteAttachments ?? [])],
               }
             : {}),
+          ...files?.baseline,
         };
         const optimistic = {
           content: activeDraft.markdown,
@@ -1975,35 +2119,55 @@ function DiscussionInner({
           ...(doc
             ? { doc, attachments: [...(activeDraft.noteAttachments ?? [])] }
             : {}),
+          ...files?.optimistic,
         };
         const submittedEdit: EditingEntry = {
           ...editingEntry,
           draft: activeDraft,
         };
+        const otherVersionId = crypto.randomUUID();
+        latestNoteEditRef.current = otherVersionId;
         try {
           const request = updateNoteMutation.mutateAsync({
             noteId: noteServerId,
-            payload: doc
-              ? { doc, visibility: activeVisibility }
-              : { content: activeDraft.markdown, visibility: activeVisibility },
+            payload: {
+              ...(doc ? { doc } : { content: activeDraft.markdown }),
+              visibility: activeVisibility,
+              otherVersionId,
+            },
             __optimistic: {
               clientId: noteClientId,
               serverId: noteServerId,
               baseline,
               optimistic,
             },
+            ...files?.upload,
           });
           setEditingEntry(null);
+          setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
-          await request;
+          const saved = await request;
+          setStorageRefusal(null);
+          if (saved.otherVersionId) {
+            setNotice(
+              "This note was also changed on another device. The older version is kept as a private note.",
+            );
+          }
           return true;
         } catch (error) {
-          // The editor closed when the edit was sent, and a note from the
-          // notes editor can be a whole page: a refused edit goes back in
-          // the editor as it was sent, unless another edit is open by now.
-          if (doc) {
-            setEditingEntry((current) => current ?? submittedEdit);
+          // Changed again while it waited: the later change is refused too,
+          // and that one goes back in the editor.
+          if (latestNoteEditRef.current !== otherVersionId) return false;
+          // The editor closed when the edit was sent: a refused edit goes
+          // back in the editor as it was sent.
+          keepRefusedEdit(submittedEdit);
+          putEditFilesBack(editFilesName(submittedEdit), editFiles);
+          void discardAction(otherVersionId);
+          const refusal = storageRefusalOf(error);
+          if (refusal) {
+            setStorageRefusal(refusal);
+            return false;
           }
           setNotice(
             noteRefusalNotice(error) ??
@@ -2018,8 +2182,13 @@ function DiscussionInner({
       // attachments. Files attached by hand belong to Markdown notes.
       const noteDoc = activeDraft.noteDoc;
       const localAttachments = noteDoc ? [] : [...composerAttachments];
+      const sentId = {
+        id: crypto.randomUUID(),
+        __clientId: createClientEntityId("note"),
+      };
       const notePayload = noteDoc
         ? {
+            ...sentId,
             courseId,
             lessonId,
             doc: noteDoc,
@@ -2027,16 +2196,12 @@ function DiscussionInner({
             __attachments: [...(activeDraft.noteAttachments ?? [])],
           }
         : ({
+            ...sentId,
             courseId,
             lessonId,
             content: activeDraft.markdown,
             visibility: activeVisibility,
-            ...(localAttachments.length > 0
-              ? {
-                  __clientId: createClientEntityId("note"),
-                  __localAttachments: localAttachments,
-                }
-              : {}),
+            __localAttachments: localAttachments,
           } as const);
 
       const submittedDraft = activeDraft;
@@ -2055,7 +2220,9 @@ function DiscussionInner({
         setStorageRefusal(null);
         return true;
       } catch (error) {
-        restoreSubmittedDraft(submittedDraft, localAttachments);
+        if (restoreSubmittedDraft(submittedDraft, localAttachments)) {
+          void discardAction(notePayload.id);
+        }
         const refusal = storageRefusalOf(error);
         if (refusal) {
           setStorageRefusal(refusal);
@@ -2086,9 +2253,9 @@ function DiscussionInner({
         submittedVisibility === "private" ? "public" : submittedVisibility;
 
       if (editingEntry) {
-        const thread = combinedEntries.find(
-          (entry) => getClientEntityId(entry) === String(editingEntry.id),
-        );
+        const thread =
+          combinedEntries.find((entry) => isEditedEntry(entry, editingEntry)) ??
+          entryOfEdit(editingEntry);
         const threadServerId = thread ? getServerEntityId(thread) : undefined;
         if (!threadServerId) {
           setNotice("This discussion entry is still being posted.");
@@ -2101,15 +2268,26 @@ function DiscussionInner({
           setNotice("This discussion entry is already being updated.");
           return false;
         }
+        const files = editFilesToSend(
+          editFiles,
+          (thread as Partial<Comment> | undefined)?.attachments,
+          editUploadContext,
+        );
         const baseline = {
           content: thread?.content?.markdown ?? thread?.text ?? "",
           plainText: thread?.content?.plainText ?? thread?.text ?? "",
           visibility: thread?.visibility,
+          ...files?.baseline,
         };
         const optimistic = {
           content: activeDraft.markdown,
           plainText: activeDraft.plainText,
           visibility: threadVisibility,
+          ...files?.optimistic,
+        };
+        const submittedEdit: EditingEntry = {
+          ...editingEntry,
+          draft: activeDraft,
         };
         try {
           const request = updateThreadMutation.mutateAsync({
@@ -2124,13 +2302,23 @@ function DiscussionInner({
               baseline,
               optimistic,
             },
+            ...files?.upload,
           });
           setEditingEntry(null);
+          setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
           await request;
+          setStorageRefusal(null);
           return true;
         } catch (error) {
+          keepRefusedEdit(submittedEdit);
+          putEditFilesBack(editFilesName(submittedEdit), editFiles);
+          const refusal = storageRefusalOf(error);
+          if (refusal) {
+            setStorageRefusal(refusal);
+            return false;
+          }
           setNotice("Failed to update discussion entry. Please try again.");
           return false;
         }
@@ -2138,17 +2326,14 @@ function DiscussionInner({
 
       const localAttachments = [...composerAttachments];
       const createPayload = {
+        id: crypto.randomUUID(),
         courseId,
         lessonId: lessonId || undefined,
         kind: activeEntryKind === "question" ? "question" : "comment",
         content: activeDraft.markdown,
         visibility: threadVisibility,
-        ...(localAttachments.length > 0
-          ? {
-              __clientId: createClientEntityId("thread"),
-              __localAttachments: localAttachments,
-            }
-          : {}),
+        __clientId: createClientEntityId("thread"),
+        __localAttachments: localAttachments,
       } as const;
 
       // Capture and clear the submitted snapshot before dispatch. The
@@ -2166,7 +2351,9 @@ function DiscussionInner({
         setStorageRefusal(null);
         return true;
       } catch (error) {
-        restoreSubmittedDraft(submittedDraft, localAttachments);
+        if (restoreSubmittedDraft(submittedDraft, localAttachments)) {
+          void discardAction(createPayload.id);
+        }
         const refusal = storageRefusalOf(error);
         if (refusal) {
           setStorageRefusal(refusal);
@@ -2369,12 +2556,29 @@ function DiscussionInner({
     }
     const entryKind =
       entry.entryKind ?? (entry.isQuestion ? "question" : "comment");
-    setEditingEntry({
+    const draft = entry.content ?? createDiscussionDraft(entry.text);
+    const next: EditingEntry = {
       id: entry.id,
-      draft: entry.content ?? createDiscussionDraft(entry.text),
+      serverId: getServerEntityId(entry),
+      original: writtenText(draft),
+      draft,
       entryKind,
       visibility: getAllowedVisibility(entryKind, entry.visibility ?? "public"),
-    });
+      before: {
+        text: entry.text,
+        content: draft,
+        visibility: entry.visibility,
+      },
+    };
+    // Edit pressed again on the post already being edited opens what was
+    // typed, not the saved text.
+    if (!editingEntry || !isEditedEntry(entry, editingEntry)) {
+      if (editingEntry && editUnsaved)
+        writeKept(asideKey(editingEntry), editingEntry);
+      setEditingEntry(readKept(asideKey(next), isStoredEdit) ?? next);
+      writeKept(asideKey(next), null);
+    }
+    setEditOpenRequest((request) => request + 1);
     setNotice("");
   };
 
@@ -2639,7 +2843,10 @@ function DiscussionInner({
           );
         }
         try {
-          await learningInteractionsService.toggleNoteBookmark(threadIdStr);
+          await learningInteractionsService.toggleNoteBookmark(
+            threadIdStr,
+            bookmarked,
+          );
           return bookmarked;
         } catch (err: any) {
           if (queryClient) {
@@ -2762,7 +2969,11 @@ function DiscussionInner({
 
   return (
     <TimeAgoBuiltAt value={builtDiscussions?.updatedAt}>
-      <section className="learning-discussion" aria-label="Lesson discussion">
+      <section
+        className="learning-discussion"
+        aria-label="Lesson discussion"
+        data-unsaved-writing={editUnsaved || undefined}
+      >
         <ToastNotification
           message={creationToast}
           type="error"
@@ -2781,7 +2992,6 @@ function DiscussionInner({
             scrollMemoryKey={persistenceKey}
             lessonDescription={lessonDescription}
             isLessonDescriptionLoading={isLessonDescriptionLoading}
-            mobileLessonHeader={mobileLessonHeader}
             draft={activeDraft}
             draftRestoreToken={draftRestoreToken}
             onNewNoteBusyChange={(busy) => {
@@ -2790,6 +3000,8 @@ function DiscussionInner({
             entryKind={activeEntryKind}
             visibility={activeVisibility}
             editingEntryId={editingEntry?.id ?? null}
+            editOpenRequest={editOpenRequest}
+            editUnsaved={editUnsaved}
             notice={notice}
             entryFilter={entryFilter}
             selectedEntryFilter={selectedEntryFilter}
@@ -2813,6 +3025,7 @@ function DiscussionInner({
                 ? {
                     replyId: spotlightLink.replyId,
                     viaEmail: spotlightLink.viaEmail,
+                    hasVisitorActed,
                     onClear: clearSpotlightHighlight,
                   }
                 : null
@@ -2826,8 +3039,12 @@ function DiscussionInner({
             draftIsTooLong={draftIsTooLong}
             draftAttachmentCount={draftAttachmentCount}
             canSubmitDraft={canSubmitDraft}
-            attachments={composerAttachments}
-            onAttachmentsChange={setComposerAttachments}
+            attachments={editingEntry ? editFiles : composerAttachments}
+            onAttachmentsChange={(files) =>
+              editingEntry
+                ? setEditFiles(editFilesName(editingEntry), files)
+                : setComposerAttachments(files)
+            }
             isNotesLoading={
               isNotesLoading ||
               Boolean(
@@ -2902,7 +3119,16 @@ function DiscussionInner({
               }
             }}
             onSubmit={submitEntry}
-            onCancelEdit={() => setEditingEntry(null)}
+            onCancelEdit={() => {
+              if (!editingEntry) return;
+              // Runs a moment after "Discard": only the edit it was asked
+              // about goes, not one opened since.
+              setEditingEntry((current) =>
+                current?.id === editingEntry.id ? null : current,
+              );
+              writeKept(asideKey(editingEntry), null);
+              discardEditFiles(editFilesName(editingEntry));
+            }}
             onEntryFilterChange={chooseEntryFilter}
             onFeedViewChange={chooseFeedView}
             onLike={onLike}

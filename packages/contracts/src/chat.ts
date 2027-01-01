@@ -76,6 +76,16 @@ const sinceSchema = z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const isoDate = z.string();
 
 export const chatRoomParamsSchema = z.strictObject({ roomId: z.uuid() });
+/**
+ * What "typing" is saying. None: typing. "recording": a voice message is
+ * being recorded. "stopped": that recording ended. It travels in the query,
+ * so an API that does not know it still takes the call and says "typing".
+ * Any other word counts as none, so a later one is not refused here.
+ */
+export const chatTypingQuerySchema = z.object({
+  activity: z.string().max(20).optional(),
+});
+export type ChatTypingActivity = "recording" | "stopped";
 export const chatMessageParamsSchema = z.strictObject({
   roomId: z.uuid(),
   seq: seqSchema,
@@ -121,7 +131,7 @@ export const CHAT_VOICE_MAX_SECONDS = 15 * 60;
 /** Types a browser may upload, by kind. No SVG/HTML: they can run script. */
 export const CHAT_UPLOAD_MIME_TYPES = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
-  video: ["video/mp4", "video/webm", "video/quicktime"],
+  video: ["video/mp4", "video/webm", "video/quicktime", "video/x-matroska"],
   audio: [
     "audio/webm",
     "audio/ogg",
@@ -202,6 +212,11 @@ export const chatAttachmentSchema = z.object({
   height: z.number().int().nullable(),
   durationMs: z.number().int().nullable(),
   waveform: z.array(z.number().int()).nullable(),
+  /**
+   * The words of a voice message sent to the Veo Agent; null for any other
+   * file, and until they have been worked out.
+   */
+  transcript: z.string().nullable().optional(),
   /** Read with the session cookie (redirects to a signed URL). */
   url: z.string(),
   /**
@@ -295,7 +310,7 @@ export const chatSenderSchema = chatPersonSchema.extend({
 });
 
 /** Chat tasks (CHAT_TASKS_PLAN_V2.md): where a task stands. */
-export const chatTaskStatusSchema = z.enum(["todo", "doing", "done"]);
+export const chatTaskStatusSchema = z.enum(["todo", "doing", "review", "done"]);
 export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
 /** A day, as `yyyy-mm-dd`. */
 const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -486,6 +501,8 @@ export const chatRoomSummarySchema = z.object({
     readReceipts: z.boolean().nullable().optional(),
     lastReadSeq: z.number().int(),
     canPost: z.boolean(),
+    /** You may send messages later here (`/schedule`): the team only. */
+    canSchedule: z.boolean().optional(),
     /** Why posting is off, for the bar that replaces the message box. */
     cannotPostReason: z
       .enum([
@@ -648,6 +665,8 @@ export const chatSendMessageRequestSchema = z
       .array(z.uuid())
       .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
       .optional(),
+    /** To the Veo Agent only: the page the person was on before the chat. */
+    fromPage: z.string().max(500).optional(),
   })
   .refine(
     (value) => value.body.length > 0 || (value.attachmentIds?.length ?? 0) > 0,
@@ -662,6 +681,87 @@ export const chatSendMessageResponseSchema = z.object({
   duplicate: z.boolean(),
 });
 
+// ------------------------------------------------------------- send later
+/** The most an admin may let one person have waiting. */
+export const CHAT_SCHEDULED_LIMIT_MAX = 100;
+/** While new files go up for a waiting message, it is held this long. */
+export const CHAT_SCHEDULED_HOLD_SECONDS = 120;
+
+export const chatScheduledMessageSchema = z.object({
+  id: z.uuid(),
+  /** The id its sender's device gave it. */
+  clientId: z.uuid(),
+  roomId: z.uuid(),
+  room: chatRoomSummarySchema.pick({
+    title: true,
+    kind: true,
+    iconUrl: true,
+    iconDirectUrl: true,
+    peer: true,
+  }),
+  body: z.string(),
+  mentions: z.array(z.uuid()),
+  mentionAll: z.boolean(),
+  attachments: z.array(chatAttachmentSchema),
+  sendAt: isoDate,
+  /** Why it was not sent, in one plain sentence; null while it waits. */
+  problem: z.string().nullable(),
+});
+export type ChatScheduledMessage = z.infer<typeof chatScheduledMessageSchema>;
+
+export const chatScheduledListResponseSchema = z.object({
+  /** The soonest first. */
+  messages: z.array(chatScheduledMessageSchema),
+  /** How many may wait per person. */
+  limit: z.number().int(),
+});
+export type ChatScheduledListResponse = z.infer<
+  typeof chatScheduledListResponseSchema
+>;
+
+export const chatScheduleMessageRequestSchema = z
+  .strictObject({
+    ...chatSendMessageRequestSchema.shape,
+    roomId: z.uuid(),
+    sendAt: z.iso.datetime({ offset: true }),
+  })
+  .refine(
+    (value) => value.body.length > 0 || (value.attachmentIds?.length ?? 0) > 0,
+    { message: "A message needs text or a file", path: ["body"] },
+  );
+export type ChatScheduleMessageRequest = z.infer<
+  typeof chatScheduleMessageRequestSchema
+>;
+
+export const chatUpdateScheduledRequestSchema = z
+  .strictObject({
+    body: z.string().trim().max(CHAT_BODY_MAX_CHARS).optional(),
+    /** With another `body`; not named: those whose "@name" is still in it. */
+    mentions: chatSendMessageRequestSchema.shape.mentions,
+    mentionAll: chatSendMessageRequestSchema.shape.mentionAll,
+    sendAt: z.iso.datetime({ offset: true }).optional(),
+    /** All of its files, in order: those it keeps and new ones. */
+    attachmentIds: z
+      .array(z.uuid())
+      .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional(),
+    /**
+     * New files are still going up: it is not sent for the next 2 minutes;
+     * `false`: they are there, or taken back.
+     */
+    uploading: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, "Nothing to change");
+export type ChatUpdateScheduledRequest = z.infer<
+  typeof chatUpdateScheduledRequestSchema
+>;
+
+export const chatScheduledParamsSchema = z.strictObject({ id: z.uuid() });
+export const chatScheduledResponseSchema = z.object({
+  scheduled: chatScheduledMessageSchema,
+});
+export type ChatScheduledResponse = z.infer<typeof chatScheduledResponseSchema>;
+
 export const chatEditMessageRequestSchema = z.strictObject({
   body: z.string().trim().min(1).max(CHAT_BODY_MAX_CHARS),
 });
@@ -675,11 +775,22 @@ export const chatReactionRequestSchema = z.strictObject({
 /** WhatsApp's limits: up to 5 chats at once; we take 10 messages at a time. */
 export const CHAT_FORWARD_MAX_CHATS = 5;
 export const CHAT_FORWARD_MAX_MESSAGES = 10;
-export const chatForwardRequestSchema = z.strictObject({
-  fromRoomId: z.uuid(),
-  seqs: z.array(seqSchema).min(1).max(CHAT_FORWARD_MAX_MESSAGES),
-  toRoomIds: z.array(z.uuid()).min(1).max(CHAT_FORWARD_MAX_CHATS),
-});
+export const chatForwardRequestSchema = z
+  .strictObject({
+    fromRoomId: z.uuid(),
+    seqs: z.array(seqSchema).min(1).max(CHAT_FORWARD_MAX_MESSAGES),
+    toRoomIds: z.array(z.uuid()).min(1).max(CHAT_FORWARD_MAX_CHATS),
+    /** Only these files of the one message, as picked in the media viewer. */
+    attachmentIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional(),
+  })
+  .refine((input) => !input.attachmentIds || input.seqs.length === 1, {
+    path: ["attachmentIds"],
+    message: "Files are picked from one message at a time.",
+  });
 export type ChatForwardRequest = z.infer<typeof chatForwardRequestSchema>;
 export const chatForwardResponseSchema = z.object({
   /** Per chat: how many were sent, and why it stopped if it did. */
@@ -1030,6 +1141,8 @@ export const chatSettingsSchema = z.object({
   speechMinutesPerDay: z.number().int(),
   /** Names and words the speech service should spell right (ProCodrr, Claude…). */
   speechKeyterms: z.array(z.string()),
+  /** Send later: how many messages may wait per person, all chats together. */
+  maxScheduledPerPerson: z.number().int(),
 });
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 export const chatUpdateSettingsRequestSchema = z
@@ -1048,6 +1161,12 @@ export const chatUpdateSettingsRequestSchema = z
     speechKeyterms: z
       .array(speechKeytermSchema)
       .max(CHAT_SPEECH_KEYTERMS_MAX)
+      .optional(),
+    maxScheduledPerPerson: z
+      .number()
+      .int()
+      .min(1)
+      .max(CHAT_SCHEDULED_LIMIT_MAX)
       .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
@@ -1069,11 +1188,14 @@ export const chatStreamEventNames = [
   "chat.message_updated",
   "chat.read",
   "chat.typing",
+  "chat.typing_stopped",
   "chat.group_read",
   "chat.presence",
   "chat.room_updated",
   "chat.room_added",
   "chat.removed",
+  /** Your messages that are sent later changed (on any of your devices). */
+  "chat.scheduled",
   "resync",
   "notifications.changed",
 ] as const;
@@ -1114,6 +1236,14 @@ export interface ChatStreamTypingEvent {
   roomId: string;
   userId: string;
   name: string;
+  /** A website that does not know it shows typing. */
+  activity?: "recording";
+}
+/** A recording was cancelled, sent or left: take its sign away at once. Its
+ * own event, so a website that does not know it never shows typing for it. */
+export interface ChatStreamTypingStoppedEvent {
+  roomId: string;
+  userId: string;
 }
 
 export type ChatChangesResponse = z.infer<typeof chatChangesResponseSchema>;

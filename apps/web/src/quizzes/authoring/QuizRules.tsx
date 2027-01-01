@@ -35,7 +35,9 @@ export function QuizDeliveryRules({
     >
       <div
         className={
-          compact ? "grid gap-2.5" : "grid gap-2.5 sm:gap-3 sm:grid-cols-3"
+          compact
+            ? "grid gap-2.5"
+            : "grid gap-2.5 sm:gap-3 sm:grid-cols-3 @max-2xl/quiz-panel:grid-cols-1"
         }
       >
         <label className="block">
@@ -349,7 +351,9 @@ export function QuizMoreRules({
 
       <div
         className={
-          compact ? "grid gap-2.5" : "grid gap-2.5 sm:gap-3 sm:grid-cols-2"
+          compact
+            ? "grid gap-2.5"
+            : "grid gap-2.5 sm:gap-3 sm:grid-cols-2 @max-2xl/quiz-panel:grid-cols-1"
         }
       >
         <div>

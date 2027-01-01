@@ -91,6 +91,14 @@ export interface OauthServiceOptions {
   sessionService: SessionService;
 }
 
+/**
+ * The account read again, with the email and number it had when the provider
+ * identity was matched to it: the session is refused if they changed since.
+ */
+function withContactOf(proven: SessionUser, now: SessionUser): SessionUser {
+  return { ...now, email: proven.email, phone_no: proven.phone_no };
+}
+
 export function createOauthService({
   database,
   authService,
@@ -293,7 +301,7 @@ export function createOauthService({
 
       if (existingUser) {
         await authService.linkOauthAccount({
-          userId: existingUser.id,
+          user: existingUser,
           provider,
           providerUserId: profile.providerUserId,
         });
@@ -325,7 +333,7 @@ export function createOauthService({
         provider,
         profile.pictureUrl,
       );
-      user = await authService.requireUser(user.id);
+      user = withContactOf(user, await authService.requireUser(user.id));
     }
 
     const session = await sessionService.establishSession(user, request);
@@ -370,7 +378,7 @@ export function createOauthService({
 
     if (user) {
       await authService.linkOauthAccount({
-        userId: user.id,
+        user,
         provider,
         providerUserId: profile.providerUserId,
       });
@@ -400,7 +408,7 @@ export function createOauthService({
         provider,
         profile.pictureUrl,
       );
-      user = await authService.requireUser(user.id);
+      user = withContactOf(user, await authService.requireUser(user.id));
     }
 
     const session = await sessionService.establishSession(user, requestMeta);

@@ -3,7 +3,12 @@ import {
   claimLastOpenedLessons,
   forgetAccountBrowserState,
 } from "./accountBrowserState";
-import { readSessionPresence, writeSessionPresence } from "./sessionPresence";
+import {
+  AUTH_IDENTITY_HINT_KEY,
+  readSessionPresence,
+  writeSessionPresence,
+} from "./sessionPresence";
+import { claimChatDrafts } from "./chatDrafts.store";
 import type { LoginResponse, UserProfileResponse } from "@veolms/contracts";
 
 export type AuthUser = UserProfileResponse | LoginResponse["user"];
@@ -73,8 +78,6 @@ function createIdentityHintFromUser(
     avatarUrl: fields.avatarDataUrl,
   });
 }
-
-const AUTH_IDENTITY_HINT_KEY = "veolms-auth-identity";
 
 function readIdentityHint(): AuthIdentityHint | null {
   if (typeof window === "undefined") return null;
@@ -190,6 +193,8 @@ export const authStore = {
     const sameAccount = (state.user?.id ?? null) === (user?.id ?? null);
     if (!(options?.refresh && sameAccount)) writeGeneration += 1;
     if (user) {
+      // Typed and not sent: it goes with its writer, as at sign-out.
+      claimChatDrafts(user.id);
       lastSignedInUserId = user.id;
       // The lessons this browser remembers stay with the account that
       // opened them; another account signing in does not inherit them.

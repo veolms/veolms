@@ -13,21 +13,10 @@ export type CaptionFontFamilyId =
   | "small-caps";
 
 export type CaptionColorId =
-  | "white"
-  | "yellow"
-  | "green"
-  | "cyan"
-  | "blue"
-  | "magenta"
-  | "red"
-  | "black";
+  "white" | "yellow" | "green" | "cyan" | "blue" | "magenta" | "red" | "black";
 
 export type CaptionEdgeStyleId =
-  | "none"
-  | "drop-shadow"
-  | "raised"
-  | "depressed"
-  | "outline";
+  "none" | "drop-shadow" | "raised" | "depressed" | "outline";
 
 export type CaptionFontSizePercent = 50 | 75 | 100 | 150 | 200 | 300 | 400;
 export type CaptionOpacityPercent = 0 | 25 | 50 | 75 | 100;
@@ -155,14 +144,12 @@ export const CAPTION_EDGE_STYLES: readonly {
   {
     id: "raised",
     label: "Raised",
-    textShadow:
-      "rgb(34, 34, 34) 1px 1px, rgb(34, 34, 34) 2px 2px",
+    textShadow: "rgb(34, 34, 34) 1px 1px, rgb(34, 34, 34) 2px 2px",
   },
   {
     id: "depressed",
     label: "Depressed",
-    textShadow:
-      "rgb(204, 204, 204) 1px 1px, rgb(34, 34, 34) -1px -1px",
+    textShadow: "rgb(204, 204, 204) 1px 1px, rgb(34, 34, 34) -1px -1px",
   },
   {
     id: "outline",
@@ -233,8 +220,8 @@ export function formatCaptionOptionValue(
       return `${style.fontOpacity}%`;
     case "edgeStyle":
       return (
-        CAPTION_EDGE_STYLES.find((item) => item.id === style.edgeStyle)?.label ??
-        "None"
+        CAPTION_EDGE_STYLES.find((item) => item.id === style.edgeStyle)
+          ?.label ?? "None"
       );
   }
 }
@@ -295,9 +282,7 @@ function normalizeStyle(input: Partial<CaptionStyle> | null): CaptionStyle {
     CAPTION_FONT_OPACITIES.includes(v as CaptionFontOpacityPercent);
   const isEdge = CAPTION_EDGE_STYLES.some((e) => e.id === input.edgeStyle);
   return {
-    fontFamily: isFamily
-      ? input.fontFamily!
-      : DEFAULT_CAPTION_STYLE.fontFamily,
+    fontFamily: isFamily ? input.fontFamily! : DEFAULT_CAPTION_STYLE.fontFamily,
     fontColor: isColor(input.fontColor)
       ? input.fontColor
       : DEFAULT_CAPTION_STYLE.fontColor,

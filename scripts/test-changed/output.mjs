@@ -65,9 +65,10 @@ export function formatScreen(selection, results, runDir, changedCount) {
     const failedFiles = new Set(
       r.failures.map((f) => f.test ?? f.file ?? f.name),
     ).size;
-    lines.push(
-      `FAIL ${r.group} ${failedFiles} of ${count(r.files.length, "file")} ${seconds}`,
-    );
+    const summary = r.stopped
+      ? `hung, all ${count(r.files.length, "file")} run again next time`
+      : `${failedFiles} of ${count(r.files.length, "file")}`;
+    lines.push(`FAIL ${r.group} ${summary} ${seconds}`);
     for (const failure of r.failures.slice(0, MAX_FAILURES_SHOWN))
       lines.push(...failureBlock(failure, r.log));
     if (r.failures.length > MAX_FAILURES_SHOWN) {

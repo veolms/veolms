@@ -1,8 +1,11 @@
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
+import { PanelSlotContext } from "../components/PanelSlot";
+import { PageUnsavedGuard } from "../editing/PageUnsaved";
 import { AcademyBrandSection } from "../home-page-settings/AcademyBrandSection";
 import { HomePageSettingsEditor } from "../home-page-settings/HomePageSettingsEditor";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
@@ -24,6 +27,7 @@ import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLearningTab } from "./PlatformLearningTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
+import { PlatformWebhooksTab } from "./webhooks/PlatformWebhooksTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
 import {
   PLATFORM_TAB_DEFINITIONS,
@@ -97,6 +101,8 @@ const PlatformTabContent = memo(function PlatformTabContent({
       return <PlatformLegalPagesTab setNotice={setNotice} />;
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
+    case "webhooks":
+      return <PlatformWebhooksTab setNotice={setNotice} />;
   }
 });
 
@@ -104,7 +110,7 @@ function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
     <div className="settings-page">
       <section className="settings-section mx-auto mt-6 grid max-w-xl place-items-center p-10! text-center">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>
@@ -133,13 +139,19 @@ export function PlatformPage({
 }: PlatformPageProps) {
   if (!canManage) return <AccessDenied onNavigatePage={onNavigatePage} />;
   return (
-    <PlatformSettings
-      tab={tab}
-      onNavigatePage={onNavigatePage}
-      setNotice={setNotice}
-    />
+    <>
+      <StatusBarBand />
+      <PlatformSettings
+        tab={tab}
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    </>
   );
 }
+
+const isPlatformPath = (pathname: string) =>
+  pathname === "/platform" || pathname.startsWith("/platform/");
 
 function PlatformSettings({
   tab,
@@ -191,6 +203,7 @@ function PlatformSettings({
     : (visibleTabs[0] ?? requestedTab);
   const activeTabIndex = visibleTabs.indexOf(activeTab);
   const tabListRef = useRef<HTMLElement>(null);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   // Read as the page opens, so the Appearance and Security tabs are ready
   // when they are opened.
   usePlatformSettings();
@@ -256,57 +269,69 @@ function PlatformSettings({
   });
 
   return (
-    <div className="settings-page" aria-labelledby="platform-page-title">
-      {/* As in Settings, only the tabs stay pinned; the heading scrolls
+    <PageUnsavedGuard
+      id="platform-unsaved"
+      within={isPlatformPath}
+      description="What you changed on Platform is not saved yet. If you leave, it is lost."
+    >
+      <div className="settings-page" aria-labelledby="platform-page-title">
+        {/* As in Settings, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
-      <header className="settings-page__topbar contents!">
-        <div className="settings-page__heading mb-2">
-          <PageHeading
-            id="platform-page-title"
-            title="Platform"
-            description="Settings for the whole academy: the home page, the default look, the rules every student follows and its invoices."
-            copyClassName="settings-page__heading-copy"
-          />
-          <div className="settings-page__icon" aria-hidden="true">
-            <SlidersHorizontal size={25} weight="regular" />
-          </div>
-        </div>
-
-        <SettingsTabBar
-          tabs={tabDefinitions}
-          activeTab={activeTab}
-          idPrefix="platform-tab"
-          panelId="platform-tab-panel"
-          label="Platform sections"
-          navRef={tabListRef}
-          onPrepare={prepareTab}
-          onSelect={navigateTab}
-        />
-      </header>
-
-      <SwipeableTabPanel
-        tabs={visibleTabs}
-        activeTab={activeTab}
-        onTabChange={(nextTab) => navigateTab(nextTab)}
-        tabListRef={tabListRef}
-        id="platform-tab-panel"
-        className="settings-tab-content pb-8"
-        stateAttribute="data-platform-tab"
-        labelledBy={`platform-tab-${activeTab}`}
-        onSwipeStart={prepareSwipeNeighbors}
-        nativeOnFinePointer
-        focusable={false}
-      >
-        {(panelTab) =>
-          panelTab === activeTab || preparedTabs.has(panelTab) ? (
-            <PlatformTabContent
-              tab={panelTab}
-              pluginTab={pluginTabs.find((t) => t.id === panelTab)}
-              setNotice={setNotice}
+        <header className="settings-page__topbar contents!">
+          <div className="settings-page__heading mb-2">
+            <PageHeading
+              id="platform-page-title"
+              title="Platform"
+              description="Settings for the whole academy: the home page, the default look, the rules every student follows and its invoices."
+              copyClassName="settings-page__heading-copy"
             />
-          ) : null
-        }
-      </SwipeableTabPanel>
-    </div>
+            <div className="settings-page__icon" aria-hidden="true">
+              <SlidersHorizontal size={25} weight="regular" />
+            </div>
+          </div>
+
+          <SettingsTabBar
+            tabs={tabDefinitions}
+            activeTab={activeTab}
+            idPrefix="platform-tab"
+            panelId="platform-tab-panel"
+            label="Platform sections"
+            navRef={tabListRef}
+            onPrepare={prepareTab}
+            onSelect={navigateTab}
+          />
+        </header>
+
+        <SwipeableTabPanel
+          tabs={visibleTabs}
+          activeTab={activeTab}
+          onTabChange={(nextTab) => navigateTab(nextTab)}
+          tabListRef={tabListRef}
+          id="platform-tab-panel"
+          className="settings-tab-content pb-8"
+          stateAttribute="data-platform-tab"
+          labelledBy={`platform-tab-${activeTab}`}
+          onSwipeStart={prepareSwipeNeighbors}
+          nativeOnFinePointer
+          focusable={false}
+        >
+          {(panelTab) =>
+            panelTab === activeTab || preparedTabs.has(panelTab) ? (
+              // A tab kept ready out of sight shows no panel.
+              <PanelSlotContext
+                value={panelTab === activeTab ? panelSlot : null}
+              >
+                <PlatformTabContent
+                  tab={panelTab}
+                  pluginTab={pluginTabs.find((t) => t.id === panelTab)}
+                  setNotice={setNotice}
+                />
+              </PanelSlotContext>
+            ) : null
+          }
+        </SwipeableTabPanel>
+        <div ref={setPanelSlot} className="contents" />
+      </div>
+    </PageUnsavedGuard>
   );
 }

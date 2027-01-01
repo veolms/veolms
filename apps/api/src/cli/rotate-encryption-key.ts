@@ -7,7 +7,11 @@
  *   - creator_payment_configs.encrypted_key_id, encrypted_key_secret and
  *     encrypted_webhook_secret (creator gateway credentials,
  *     lib/secret-crypto.ts, "iv:tag:data");
- *   - ai_settings.api_key_encrypted (the AI provider key, same helper).
+ *   - ai_settings.api_key_encrypted (the AI provider key, same helper);
+ *   - self_host_storage_settings.secret_access_key_encrypted (the storage
+ *     secret saved by web setup, same helper; its id is a boolean);
+ *   - outgoing_webhook_endpoints.address_encrypted, secret_encrypted and
+ *     previous_secret_encrypted (outgoing webhooks, same helper).
  *     That helper falls back to SESSION_SECRET only when
  *     MFA_ENCRYPTION_KEY is empty, which the config schema never allows, so
  *     SESSION_SECRET plays no part.
@@ -98,7 +102,12 @@ const gatewayCipher: Cipher = {
 };
 
 type Column = {
-  table: "user_totp_credentials" | "creator_payment_configs" | "ai_settings";
+  table:
+    | "user_totp_credentials"
+    | "creator_payment_configs"
+    | "ai_settings"
+    | "self_host_storage_settings"
+    | "outgoing_webhook_endpoints";
   column: string;
   cipher: Cipher;
 };
@@ -125,6 +134,26 @@ const COLUMNS: Column[] = [
     cipher: gatewayCipher,
   },
   { table: "ai_settings", column: "api_key_encrypted", cipher: gatewayCipher },
+  {
+    table: "self_host_storage_settings",
+    column: "secret_access_key_encrypted",
+    cipher: gatewayCipher,
+  },
+  {
+    table: "outgoing_webhook_endpoints",
+    column: "address_encrypted",
+    cipher: gatewayCipher,
+  },
+  {
+    table: "outgoing_webhook_endpoints",
+    column: "secret_encrypted",
+    cipher: gatewayCipher,
+  },
+  {
+    table: "outgoing_webhook_endpoints",
+    column: "previous_secret_encrypted",
+    cipher: gatewayCipher,
+  },
 ];
 
 type Value = {
@@ -216,7 +245,7 @@ async function main() {
       // Holds off other writers (a still-running API) until the commit, while
       // leaving reads alone. Gives up rather than queue behind a writer.
       await sql`set local lock_timeout = '10s'`.execute(trx);
-      await sql`lock table user_totp_credentials, creator_payment_configs, ai_settings in share row exclusive mode`.execute(
+      await sql`lock table user_totp_credentials, creator_payment_configs, ai_settings, self_host_storage_settings, outgoing_webhook_endpoints in share row exclusive mode`.execute(
         trx,
       );
 

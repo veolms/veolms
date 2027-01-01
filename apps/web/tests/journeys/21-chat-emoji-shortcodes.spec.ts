@@ -5,11 +5,20 @@ import { Academy, expect, test, type TestLearner } from "./support/test";
 
 const API = `http://127.0.0.1:${PORTS.api}/v1`;
 
+/**
+ * Puts the caret at `position` and waits for the browser to tell the page,
+ * which it does a moment later. A person's next key never comes before that.
+ */
 async function setCaret(box: Locator, position: number) {
-  await box.evaluate((element, at) => {
+  await box.evaluate(async (element, at) => {
     const area = element as HTMLTextAreaElement;
     area.focus();
+    if (area.selectionStart === at && area.selectionEnd === at) return;
+    const told = new Promise((resolve) =>
+      area.addEventListener("select", resolve, { once: true }),
+    );
     area.setSelectionRange(at, at);
+    await told;
   }, position);
 }
 
@@ -61,6 +70,14 @@ function sentMessage(page: Page, body: string) {
   return page
     .getByRole("log", { name: "Messages" })
     .getByText(new RegExp(`^${body}\\s*\\d{1,2}:\\d{2}`, "u"));
+}
+
+/** The full emoji panel above the message box, and the button that opens it. */
+function emojiPanel(page: Page) {
+  return {
+    panel: page.getByRole("dialog", { name: "Emoji" }),
+    toggle: page.getByRole("button", { name: "Emoji", exact: true }),
+  };
 }
 
 async function optionEmoji(option: Locator) {
@@ -163,7 +180,11 @@ test("arrow keys make selection explicit and Enter then inserts", async ({
   await expect(box).toHaveAttribute("aria-controls", listboxId!);
   await expect(box).not.toHaveAttribute("aria-activedescendant");
   await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
-  await box.press("ArrowDown");
+  await box.press("ArrowRight");
+  await expect(box).toHaveAttribute("aria-activedescendant", secondOptionId!);
+  await box.press("ArrowLeft");
+  await expect(box).toHaveAttribute("aria-activedescendant", firstOptionId!);
+  await box.press("ArrowRight");
   await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
   await expect(box).toHaveAttribute("aria-activedescendant", secondOptionId!);
   const highlighted = await optionEmoji(options.nth(1));
@@ -234,10 +255,7 @@ test("explicit selection resets when the query or caret changes", async ({
   await expect(box).toHaveValue(":funnyy");
 
   await box.fill("Hi :fir there");
-  await box.press("Home");
-  for (let position = 0; position < 7; position += 1) {
-    await box.press("ArrowRight");
-  }
+  await setCaret(box, "Hi :fir".length);
   await box.press("e");
   await expect(options.first()).toBeVisible();
   await box.press("ArrowDown");
@@ -246,9 +264,8 @@ test("explicit selection resets when the query or caret changes", async ({
     (await options.nth(1).getAttribute("id"))!,
   );
 
-  await box.press("ArrowLeft");
-  await expect(options).toHaveCount(0);
-  await expect(box).not.toHaveAttribute("aria-controls");
+  await setCaret(box, "Hi :fir".length);
+  await expect(options.first()).toBeVisible();
   await expect(box).not.toHaveAttribute("aria-activedescendant");
 });
 
@@ -418,4 +435,177 @@ test.describe("on a phone", () => {
     await options.first().tap();
     await expect(box).toHaveValue(emoji);
   });
+
+  test("an open skin tone choice is gone when the panel opens again", async ({
+    page,
+    academy,
+  }) => {
+    const { box } = await openChat(page, academy);
+    const { panel, toggle } = emojiPanel(page);
+    const hand = panel.getByText("👋", { exact: true }).first();
+    // Used once, it stands at the very top of the panel, under "Recently Used".
+    await toggle.tap();
+    await panel.getByPlaceholder("Search emoji").fill("waving hand");
+    await hand.tap();
+    await expect(box).toHaveValue("👋");
+    await toggle.tap();
+    await expect(panel).toBeHidden();
+
+    await toggle.tap();
+    await expect(hand).toBeVisible();
+    const at = (await hand.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", down = 0) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchEnd"
+            ? []
+            : [
+                {
+                  x: at.x + at.width / 2,
+                  y: at.y + at.height / 2 + down,
+                  id: 1,
+                },
+              ],
+      });
+    const darkHand = panel.getByText("👋🏿", { exact: true });
+    await finger("touchStart");
+    await expect(darkHand).toBeVisible();
+    // Lifted where it was, the finger can still count as a tap, which picks 👋.
+    await finger("touchMove", 40);
+    await finger("touchEnd");
+    await expect(darkHand).toBeVisible();
+
+    await toggle.tap();
+    await expect(panel).toBeHidden();
+    await toggle.tap();
+    await expect(hand).toBeVisible();
+    await expect(darkHand).toBeHidden();
+  });
+});
+
+test("a closing colon stays part of the shortcode replacement", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  await box.pressSequentially("Hi :smile:");
+  const option = emojiOptions(page).first();
+  await expect(option).toBeVisible();
+  const emoji = await optionEmoji(option);
+  await box.press("Tab");
+  await expect(box).toHaveValue(`Hi ${emoji}`);
+});
+
+test("returning to a shortcode after a space lets you replace the whole token", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  await box.pressSequentially(":party: ");
+  const options = emojiOptions(page);
+  await expect(options).toHaveCount(0);
+  await box.press("ArrowLeft");
+  await box.press("ArrowLeft");
+  await expect(options.first()).toBeVisible();
+  await box.press("Escape");
+  await expect(options).toHaveCount(0);
+  await box.press("End");
+  await setCaret(box, 2);
+  await expect(options.first()).toBeVisible();
+  const emoji = await optionEmoji(options.first());
+  await box.press("Tab");
+  await expect(box).toHaveValue(`${emoji} `);
+  await box.pressSequentially("!");
+  await expect(box).toHaveValue(`${emoji}! `);
+});
+
+test("moving through a written smiley with the arrow keys never holds the caret", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  const caret = () =>
+    box.evaluate((element) => (element as HTMLTextAreaElement).selectionStart);
+  await box.pressSequentially("Hi :) there");
+  for (let at = "Hi :) there".length - 1; at >= "Hi :)".length; at -= 1) {
+    await box.press("ArrowLeft");
+    await expect.poll(caret).toBe(at);
+  }
+  await expect(emojiOptions(page).first()).toBeVisible();
+  await box.press("ArrowLeft");
+  await expect.poll(caret).toBe("Hi :".length);
+
+  // Up and Down still choose from the list, and then Left and Right do too.
+  await setCaret(box, "Hi :)".length);
+  await expect(emojiOptions(page).first()).toBeVisible();
+  await box.press("ArrowDown");
+  await box.press("ArrowRight");
+  await expect.poll(caret).toBe("Hi :)".length);
+
+  // Just typed, a smiley leaves both keys to the caret too.
+  await box.fill("");
+  await box.pressSequentially("Hi :)");
+  await expect(emojiOptions(page).first()).toBeVisible();
+  await box.press("ArrowLeft");
+  await expect.poll(caret).toBe("Hi :".length);
+
+  // So does a shortcode once the caret was put somewhere else in it.
+  await box.fill("");
+  await box.pressSequentially(":smile");
+  await expect(emojiOptions(page).first()).toBeVisible();
+  await setCaret(box, 3);
+  await box.press("ArrowRight");
+  await expect.poll(caret).toBe(4);
+});
+
+test("the panel opened again shows an emoji just used as a reaction", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  await box.fill("launch day");
+  await box.press("Enter");
+  const { panel, toggle } = emojiPanel(page);
+  await toggle.click();
+  await expect(panel.getByText("Smileys & People")).toBeVisible();
+  await toggle.click();
+  await expect(panel).toBeHidden();
+
+  await sentMessage(page, "launch day").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "More reactions" }).click();
+  const reactions = page.getByRole("dialog", { name: "React" });
+  await reactions.getByPlaceholder("Search emoji").fill("rocket");
+  await reactions.getByText("🚀", { exact: true }).click();
+  await expect(reactions).toBeHidden();
+
+  await toggle.click();
+  // The newest one stands first.
+  await expect(panel.getByText("Recently Used")).toBeVisible();
+  await expect(panel.getByRole("gridcell").first()).toHaveText("🚀");
+});
+
+test("the panel opened a second time puts its emoji into the message", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  const { panel, toggle } = emojiPanel(page);
+  const search = panel.getByPlaceholder("Search emoji");
+  await box.pressSequentially("Lift off ");
+  await toggle.click();
+  await expect(search).toBeVisible();
+  await toggle.click();
+  await expect(panel).toBeHidden();
+
+  await toggle.click();
+  await search.fill("rocket");
+  await panel.getByText("🚀", { exact: true }).click();
+  await expect(box).toHaveValue("Lift off 🚀");
+  await toggle.click();
+  await expect(panel).toBeHidden();
+
+  await toggle.click();
+  await expect(search).toHaveValue("");
 });

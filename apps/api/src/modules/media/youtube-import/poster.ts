@@ -23,25 +23,19 @@ export function pickPosterSegment(ladder: LocalLadder): string | null {
   return best.segments[index]!.file;
 }
 
-/**
- * Writes one frame of the downloaded video as a WebP poster (at most
- * 1280 px wide), for what shows before the video plays. An import does not
- * go through the transcoder, which makes an upload's.
- */
-export async function capturePosterFrame(
+/** Writes a video's first frame, or a picture, as WebP (at most 1280 px wide). */
+export async function writeWebpPoster(
   ffmpegPath: string,
-  ladder: LocalLadder,
+  sourcePath: string,
   posterPath: string,
   signal?: AbortSignal,
-): Promise<boolean> {
-  const segment = pickPosterSegment(ladder);
-  if (!segment) return false;
+): Promise<void> {
   const result = await runProcess(
     ffmpegPath,
     [
       "-y",
       "-i",
-      segment,
+      sourcePath,
       "-frames:v",
       "1",
       "-vf",
@@ -60,5 +54,21 @@ export async function capturePosterFrame(
       `ffmpeg poster capture failed: ${result.stderr.trim().slice(-400)}`,
     );
   }
+}
+
+/**
+ * Writes one frame of the downloaded video as a WebP poster (at most
+ * 1280 px wide), for what shows before the video plays. An import does not
+ * go through the transcoder, which makes an upload's.
+ */
+export async function capturePosterFrame(
+  ffmpegPath: string,
+  ladder: LocalLadder,
+  posterPath: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const segment = pickPosterSegment(ladder);
+  if (!segment) return false;
+  await writeWebpPoster(ffmpegPath, segment, posterPath, signal);
   return true;
 }

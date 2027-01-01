@@ -153,6 +153,21 @@ export const permissions = [
   // Anyone on the team always sees the tasks they own, made or were given.
   "tasks.read",
   "tasks.manage",
+
+  // Email marketing: broadcasts, automations and their reports.
+  "marketing.manage",
+
+  // WhatsApp in Chat: read and answer everyone who writes to the academy's
+  // number. Their mobile numbers show there.
+  "whatsapp.answer",
+
+  // Webhooks (Platform > Webhooks): sends learners' details to addresses
+  // outside the academy, so only administrators have it by default.
+  "webhook.manage",
+
+  // Closing a learner's account: for a while (and restoring it), or for good.
+  "student.deactivate",
+  "student.delete",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

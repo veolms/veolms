@@ -5,13 +5,15 @@ import type {
   preValidationHookHandler,
 } from "fastify";
 import { config } from "../config.ts";
-import { httpError } from "../lib/errors.ts";
+import { CHAT_ACCOUNT_HEADER, CHAT_OTHER_ACCOUNT } from "@veolms/contracts";
+import { AppError, httpError } from "../lib/errors.ts";
 import {
   isStaffAccount,
   sessionNeedsMfaChallenge,
   skipsStaffMfa,
 } from "../modules/auth/shared/mfa-policy.ts";
 import type { SessionService } from "../modules/auth/index.ts";
+import { inProcessCaller } from "./in-process-caller.ts";
 
 /** The VS Code extension's token in `Authorization: Bearer veo_ed_…`, if any. */
 export function editorBearerToken(request: FastifyRequest): string | undefined {
@@ -165,6 +167,14 @@ export function createAuthMiddleware(
     request.session = null;
     request.editorBearer = null;
 
+    // Our own code calling a route for a person (VeoAI's actions).
+    const ours = inProcessCaller();
+    if (ours) {
+      request.user = ours.user;
+      request.session = ours.session;
+      return;
+    }
+
     const sessionCookie = request.cookies["veolms-session"];
     if (!sessionCookie) {
       // The VS Code extension has no cookie. Its token is kept aside: it
@@ -182,6 +192,16 @@ export function createAuthMiddleware(
 
     request.user = authenticated.user;
     request.session = authenticated.session;
+
+    // Done by someone who was signed in here before (see the header).
+    const account = request.headers[CHAT_ACCOUNT_HEADER];
+    if (account && account !== authenticated.user.id) {
+      throw new AppError(
+        409,
+        CHAT_OTHER_ACCOUNT,
+        "Another account is signed in now. Reload the page.",
+      );
+    }
   }
 
   async function requireAuthenticated(

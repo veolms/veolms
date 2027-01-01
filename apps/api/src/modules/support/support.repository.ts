@@ -7,6 +7,7 @@ import type {
 import { sql } from "kysely";
 
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
+import { repeatKey, repeatPart } from "./support-repeats.ts";
 
 export interface NewSupportTicket {
   id: string;
@@ -23,6 +24,7 @@ export interface NewSupportTicket {
   courseId: string | null;
   technical: string | null;
   contactAllowed: boolean;
+  veoProposalId: string | null;
 }
 
 export async function insertTicket(
@@ -46,6 +48,7 @@ export async function insertTicket(
       course_id: ticket.courseId,
       technical: ticket.technical,
       contact_allowed: ticket.contactAllowed,
+      veo_proposal_id: ticket.veoProposalId,
     })
     .returning(["id", "number"])
     .executeTakeFirstOrThrow();
@@ -287,6 +290,13 @@ export async function findAttachment(
     .executeTakeFirst();
 }
 
+/** This account's uploads are recorded one at a time until the end of `trx`. */
+export async function lockUploads(trx: DatabaseExecutor, ownerId: string) {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`support-uploads:${ownerId}`}, 0))`.execute(
+    trx,
+  );
+}
+
 /** Bytes this account uploaded since a moment, for the daily allowance. */
 export async function uploadedBytesSince(
   database: DatabaseExecutor,
@@ -322,12 +332,17 @@ export async function listAbandonedAttachments(
 export async function deleteUnclaimedAttachments(
   database: DatabaseExecutor,
   attachmentIds: readonly string[],
+  /** Only this account's. */
+  ownerId?: string,
 ) {
   if (attachmentIds.length === 0) return [];
   return await database
     .deleteFrom("support_attachments")
     .where("id", "in", attachmentIds)
     .where("ticket_id", "is", null)
+    .$if(ownerId !== undefined, (query) =>
+      query.where("owner_id", "=", ownerId!),
+    )
     .returning(["id", "storage_key"])
     .execute();
 }
@@ -420,16 +435,36 @@ export async function countUserUnread(
   return Number(row?.count ?? 0);
 }
 
+/** Only tickets with one of these values or, excluding, all the others. */
+export interface TicketChoice<Value> {
+  values: readonly Value[];
+  exclude: boolean;
+}
+
 export interface AdminTicketFilters {
   kind: SupportTicketKind;
-  status?: SupportTicketStatus;
-  category?: SupportTicketCategory;
-  rating?: number;
-  /** A person's id, or null for nobody. */
-  assigneeId?: string | null;
+  status?: TicketChoice<SupportTicketStatus>;
+  category?: TicketChoice<SupportTicketCategory>;
+  rating?: TicketChoice<number>;
+  /** People's ids, null for nobody. */
+  assignee?: TicketChoice<string | null>;
   /** Leave out resolved reports. */
   active?: boolean;
   search?: string;
+}
+
+/** A ticket without a value (nobody, no rating) counts as the value null. */
+function chosen(
+  column: "t.status" | "t.category" | "t.rating" | "t.assignee_id",
+  { values, exclude }: TicketChoice<string | number | null>,
+) {
+  const matches = sql.join(
+    values.map(
+      (value) => sql`${sql.ref(column)} is not distinct from ${value}`,
+    ),
+    sql` or `,
+  );
+  return exclude ? sql<boolean>`not (${matches})` : sql<boolean>`(${matches})`;
 }
 
 function adminTicketsQuery(
@@ -441,17 +476,15 @@ function adminTicketsQuery(
     .innerJoin("users as requester", "requester.id", "t.user_id")
     .leftJoin("users as assignee", "assignee.id", "t.assignee_id")
     .where("t.kind", "=", filters.kind);
-  if (filters.status) query = query.where("t.status", "=", filters.status);
+  if (filters.status) query = query.where(chosen("t.status", filters.status));
   if (filters.active) query = query.where("t.status", "<>", "resolved");
-  if (filters.assigneeId === null) {
-    query = query.where("t.assignee_id", "is", null);
-  } else if (filters.assigneeId) {
-    query = query.where("t.assignee_id", "=", filters.assigneeId);
+  if (filters.assignee) {
+    query = query.where(chosen("t.assignee_id", filters.assignee));
   }
   if (filters.category) {
-    query = query.where("t.category", "=", filters.category);
+    query = query.where(chosen("t.category", filters.category));
   }
-  if (filters.rating) query = query.where("t.rating", "=", filters.rating);
+  if (filters.rating) query = query.where(chosen("t.rating", filters.rating));
   const search = filters.search?.trim();
   if (search) {
     const number = /^#?(\d{1,12})$/u.exec(search)?.[1];
@@ -470,6 +503,41 @@ function adminTicketsQuery(
   return query;
 }
 
+/**
+ * The matching tickets as rows: repeats together, led by the newest.
+ */
+function adminTicketRows(
+  database: DatabaseExecutor,
+  filters: AdminTicketFilters,
+) {
+  return database
+    .selectFrom(
+      adminTicketsQuery(database, filters)
+        .select([
+          "t.id",
+          "t.number",
+          "t.created_at",
+          "t.staff_unread",
+          repeatKey.as("key"),
+          repeatPart.as("part"),
+        ])
+        .as("matched"),
+    )
+    .select([
+      sql<string>`(array_agg(id order by created_at desc, id desc))[1]`.as(
+        "lead_id",
+      ),
+      sql<
+        { id: string; number: number }[]
+      >`json_agg(json_build_object('id', id, 'number', number) order by created_at desc, id desc)`.as(
+        "members",
+      ),
+      sql<boolean>`bool_or(staff_unread)`.as("unread"),
+    ])
+    .groupBy(["key", "part"])
+    .as("listed");
+}
+
 export async function listAdminTickets(
   database: DatabaseExecutor,
   filters: AdminTicketFilters,
@@ -479,7 +547,12 @@ export async function listAdminTickets(
     cursor: { id: string; createdAt: Date } | null;
   },
 ) {
-  let query = adminTicketsQuery(database, filters).select([
+  const listed = adminTicketsQuery(database, filters).innerJoin(
+    adminTicketRows(database, filters),
+    "listed.lead_id",
+    "t.id",
+  );
+  let query = listed.select([
     "t.id",
     "t.number",
     "t.kind",
@@ -487,12 +560,16 @@ export async function listAdminTickets(
     "t.rating",
     "t.status",
     "t.title",
+    "t.content",
     "t.plain_text",
     "t.page_label",
     "t.contact_allowed",
     "t.created_at",
     "t.last_message_at",
-    "t.staff_unread as unread",
+    "listed.unread",
+    "listed.members",
+    // This page's rows and all after them.
+    sql<string>`count(*) over ()`.as("rows_left"),
     "t.priority",
     "t.assignee_id",
     "assignee.display_name as assignee_name",
@@ -596,4 +673,44 @@ export async function findSimilarOpenTicket(
     limit 1
   `.execute(database);
   return result.rows[0] ?? null;
+}
+
+/** Solved reports most like this one, each with the team's last public reply. */
+export async function findSolvedLike(
+  database: DatabaseExecutor,
+  ticketId: string,
+  title: string,
+  limit = 3,
+) {
+  const result = await sql<{
+    title: string;
+    reply: string;
+    requester_name: string | null;
+    author_name: string | null;
+  }>`
+    select t.title, last.content as reply,
+      requester.display_name as requester_name, last.author_name
+    from support_tickets t
+    left join users requester on requester.id = t.user_id
+    join lateral (
+      select m.content, author.display_name as author_name
+      from support_messages m
+      left join users author on author.id = m.author_id
+      where m.ticket_id = t.id
+        and m.author_role = 'staff'
+        and not m.internal
+        and m.deleted_at is null
+      order by m.created_at desc
+      limit 1
+    ) last on true
+    where t.kind = 'problem'
+      and t.status = 'resolved'
+      and t.id <> ${ticketId}::uuid
+      and t.created_at > now() - interval '1 year'
+      -- As alike as 0.3, by the index.
+      and lower(t.title) % lower(${title})
+    order by similarity(lower(t.title), lower(${title})) desc, t.created_at desc
+    limit ${limit}
+  `.execute(database);
+  return result.rows;
 }

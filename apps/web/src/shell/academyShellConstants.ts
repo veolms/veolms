@@ -7,10 +7,11 @@ import logoDarkSvg from "../assets/procodrr-logo-dark.svg?raw";
 export const SETTINGS_ENTRY_SELECTOR =
   '[data-settings-quick-trigger], a[href="/settings"], a[href^="/settings/"], a[href="/discussions"], a[href^="/discussions/"], a[href^="/discussions?"], button[aria-label="Discussions"]';
 
-export const procodrrLogoSvg = logoDarkSvg.replace(
-  /fill="black"/g,
-  'fill="currentColor"',
-);
+// The class lets the sidebar's rules name the logo: a rule that ends in a
+// plain `svg` makes every icon of the page restyle when the sidebar collapses.
+export const procodrrLogoSvg = logoDarkSvg
+  .replace(/fill="black"/g, 'fill="currentColor"')
+  .replace("<svg ", '<svg class="courses-logo" ');
 
 export const SIDEBAR_COLLAPSED_WIDTH = 76;
 export const SIDEBAR_CONTENT_REVEAL_DISTANCE = 24;

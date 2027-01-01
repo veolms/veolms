@@ -6,6 +6,7 @@ import {
   type Chapter,
 } from "@veolms/video-player";
 import { useContext, useState } from "react";
+import { showOriginalThumbnail } from "../../../courses/courseMedia";
 import { cn } from "../../../lib/utils";
 import { ChapterPictureContext } from "./chapterPicture";
 
@@ -34,7 +35,7 @@ const TONE_CLASSES: Record<
       "bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]",
     title: "text-(--text)",
     muted: "text-(--text-secondary)",
-    accent: "text-(--accent)",
+    accent: "text-(--accent-ink,var(--accent))",
     accentFill: "bg-(--accent)",
     placeholder:
       "bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] text-(--text-secondary)",
@@ -96,7 +97,10 @@ function ChapterThumbnail({
         decoding="async"
         draggable={false}
         className="size-full bg-black object-cover"
-        onError={() => setFailedUrls((failed) => [...failed, url])}
+        onError={(event) => {
+          if (!showOriginalThumbnail(event.currentTarget))
+            setFailedUrls((failed) => [...failed, url]);
+        }}
       />
       {/* A soft shade keeps the number readable on any picture. */}
       <span

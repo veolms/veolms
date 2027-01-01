@@ -1,0 +1,68 @@
+/* New Year decorations: keyframes only.
+
+   Tailwind's `animate-[…]` utilities name an animation but cannot declare
+   its keyframes. Everything else about the decorations is styled with
+   Tailwind in the components. Every motion here moves only transform and
+   opacity, so it runs on the compositor. */
+
+/* A burst opens and fades in the first third, then its place rests. */
+@keyframes new-year-burst {
+  0% {
+    transform: scale(0.15);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  34%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* A layer of stars sinks by exactly one of its tiles, dimming and lighting
+   up again on the way. */
+@keyframes new-year-stars {
+  0%,
+  25%,
+  50%,
+  75% {
+    opacity: 1;
+  }
+  12.5%,
+  37.5%,
+  62.5%,
+  87.5% {
+    opacity: 0.2;
+  }
+  100% {
+    transform: translateY(var(--star-tile));
+    opacity: 1;
+  }
+}
+
+/* A star falls down and to the left in under a second, then rests. */
+@keyframes new-year-falling-star {
+  0% {
+    transform: rotate(-26deg) translateX(0);
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
+  }
+  9%,
+  100% {
+    transform: rotate(-26deg) translateX(-300%);
+    opacity: 0;
+  }
+}
+
+@keyframes new-year-second-hand {
+  to {
+    transform: rotate(1turn);
+  }
+}

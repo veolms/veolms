@@ -30,8 +30,7 @@ export function PlaybackFeedback({
     let timer: ReturnType<typeof setTimeout> | undefined;
     // A video that starts playing as it opens gets the spinner, not a play
     // bezel: a play icon over a black frame reads as "press play". Tracked
-    // here, not with useAwaitingFirstFrame, so it is current when the
-    // snapshot listener below runs.
+    // here, so it is current when the snapshot listener below runs.
     let awaitingFirstFrame = !controller.getSnapshot().media.playing;
     const offEvent = controller.onEvent((event) => {
       if (event.type === "loadstart") awaitingFirstFrame = true;

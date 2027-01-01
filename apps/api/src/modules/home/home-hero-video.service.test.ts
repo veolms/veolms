@@ -98,7 +98,7 @@ const uploaded: HomePageHeroVideo = {
 void test("a ready upload plays on the laptop, behind its captured frame", async () => {
   const { service, played } = heroVideoService({ status: "ready" });
   assert.deepEqual(await service.resolvePoster(uploaded), {
-    url: `https://cdn/public/thumbnails/${UPLOAD}/original.webp`,
+    url: `https://cdn/public/thumbnails/${UPLOAD}/1280.webp`,
   });
   await service.getPlayback(uploaded);
   assert.deepEqual(played, [

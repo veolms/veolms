@@ -43,7 +43,9 @@ const orderRoutes: RoutePlugin = async (app, options) => {
   });
   const invoiceService = createInvoiceService({
     database: options.database,
-    storage: invoiceStorage(options.services.storage),
+    get storage() {
+      return invoiceStorage(options.services.storage);
+    },
   });
   const refundService = createRefundService({
     database: options.database,

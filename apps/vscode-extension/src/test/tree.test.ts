@@ -3,9 +3,9 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
-import { ApiError } from "../api.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
 import { FLAVOUR } from "../flavour.ts";
-import { createTreeModel, lockMessage, type TreeNode } from "../tree-model.ts";
+import { createTreeModel, lockMessage } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
 const id = () => crypto.randomUUID();
@@ -28,16 +28,17 @@ function setup(
     courses?: unknown;
     lessons?: ReturnType<typeof lesson>[];
     signedIn?: boolean;
-    outlineError?: ApiError;
+    who?: () => string;
   } = {},
 ) {
   const calls: string[] = [];
-  const outline = {
+  const sectionId = id();
+  const outline = () => ({
     course,
     sections: [
-      { id: id(), title: "Basics", lessons: opts.lessons ?? [lesson()] },
+      { id: sectionId, title: "Basics", lessons: opts.lessons ?? [lesson()] },
     ],
-  };
+  });
   const model = createTreeModel({
     sites: { active: () => SITE },
     tokens: {
@@ -49,43 +50,16 @@ function setup(
     api: {
       get: async (_site: string, path: string, schema: z.ZodType) => {
         calls.push(path);
-        if (path.endsWith("/outline")) {
-          if (opts.outlineError) throw opts.outlineError;
-          return schema.parse(outline);
-        }
+        if (path.endsWith("/outline")) return schema.parse(outline());
         return schema.parse(opts.courses ?? { courses: [course] });
       },
     },
+    who: opts.who && (async () => opts.who!()),
   } as never);
   return { model, calls };
 }
 
-async function dig(model: ReturnType<typeof setup>["model"]) {
-  const [courseNode] = await model.children(undefined);
-  const [sectionNode] = await model.children(courseNode!);
-  const lessonNodes = await model.children(sectionNode!);
-  return {
-    courseNode: courseNode!,
-    sectionNode: sectionNode!,
-    lessonNodes,
-  };
-}
-
-const commandsOf = (
-  nodes: TreeNode[],
-  model: ReturnType<typeof setup>["model"],
-) => nodes.map((n) => model.describe(n));
-
-describe("tree model", () => {
-  it("roots are the course rows, then sections and lessons; the user name is the view's description", async () => {
-    const { model } = setup();
-    const { courseNode, sectionNode, lessonNodes } = await dig(model);
-    assert.equal(courseNode.kind, "course");
-    assert.equal(model.describe(courseNode).label, "Node");
-    assert.equal(model.describe(sectionNode).label, "Basics");
-    assert.equal(model.describe(lessonNodes[0]!).label, "Intro");
-  });
-
+describe("the courses and outlines as read", () => {
   it("the view description names the user and, for a build that opens any site, the site", async () => {
     const { model } = setup();
     // Tests run with the VeoLMS flavour, which has no fixed site.
@@ -93,68 +67,10 @@ describe("tree model", () => {
     assert.equal(await model.viewDescription(), "Asha on learn.example.com");
   });
 
-  it("course and section rows show lessons done out of all lessons", async () => {
-    const { model } = setup({
-      lessons: [
-        lesson({ done: true }),
-        lesson({ locked: true, lockReason: "not_in_access" }),
-        lesson(),
-      ],
-    });
-    const [courseNode] = await model.children(undefined);
-    assert.equal(model.describe(courseNode!).description, undefined);
-    const changed: unknown[] = [];
-    model.onDidChange((node) => void changed.push(node));
-    const [sectionNode] = await model.children(courseNode!);
-    assert.deepEqual(changed, [courseNode]);
-    assert.equal(model.describe(courseNode!).description, "1/3");
-    assert.equal(model.describe(sectionNode!).description, "1/3");
-    assert.equal(model.describe(courseNode!).icon, undefined);
-  });
-
-  it("marks lessons with a shape: done, locked or not started, with no emoji", async () => {
-    const { model } = setup({
-      lessons: [
-        lesson({ title: "A", done: true }),
-        lesson({ title: "B", locked: true, lockReason: "not_in_access" }),
-        lesson({ title: "C" }),
-      ],
-    });
-    const { lessonNodes } = await dig(model);
-    const [a, b, c] = commandsOf(lessonNodes, model);
-    assert.deepEqual(a!.icon, {
-      id: "pass-filled",
-      color: "testing.iconPassed",
-    });
-    assert.deepEqual(b!.icon, { id: "lock", color: "disabledForeground" });
-    assert.equal(b!.description, "Locked");
-    assert.deepEqual(c!.icon, {
-      id: "circle-large-outline",
-      color: "descriptionForeground",
-    });
-    assert.deepEqual([a!.label, b!.label, c!.label], ["A", "B", "C"]);
-  });
-
-  it("a locked lesson shows its reason on click and never opens", async () => {
-    const { model } = setup({
-      lessons: [
-        lesson({ locked: true, lockReason: "not_in_access", hasNotes: true }),
-      ],
-    });
-    const { lessonNodes } = await dig(model);
-    const view = model.describe(lessonNodes[0]!);
-    assert.equal(view.command?.command, "veolms.lockedInfo");
-    assert.deepEqual(view.command?.arguments, [lockMessage("not_in_access")]);
-    assert.equal(
-      lockMessage("not_in_access"),
-      "This lesson is locked. Open the course on the website to get access.",
-    );
-
-    const kids = await model.children(lessonNodes[0]!);
-    assert.equal(kids.length, 1);
-    const kid = model.describe(kids[0]!);
-    assert.equal(kid.command?.command, "veolms.lockedInfo");
-    assert.notEqual(kid.command?.command, "veolms.open");
+  it("has no description when nobody is signed in, and asks the server nothing", async () => {
+    const { model, calls } = setup({ signedIn: false });
+    assert.equal(await model.viewDescription(), undefined);
+    assert.equal(calls.length, 0);
   });
 
   it("an unknown lock reason gets a generic message", () => {
@@ -162,126 +78,133 @@ describe("tree model", () => {
     assert.match(lockMessage(null), /locked/i);
   });
 
-  it("Notes and Quiz children appear only when the lesson has them", async () => {
-    const quiz = id();
-    const { model } = setup({
-      lessons: [
-        lesson(),
-        lesson({ hasNotes: true }),
-        lesson({ quizAssignmentId: quiz }),
-        lesson({ hasNotes: true, quizAssignmentId: quiz }),
-      ],
-    });
-    const { lessonNodes } = await dig(model);
-    const labels = await Promise.all(
-      lessonNodes.map(async (n) =>
-        (await model.children(n)).map((k) => model.describe(k).label),
-      ),
-    );
-    assert.deepEqual(labels, [[], ["Notes"], ["Quiz"], ["Notes", "Quiz"]]);
-    const [notes, qz] = (await model.children(lessonNodes[3]!)).map((k) =>
-      model.describe(k),
-    );
-    assert.equal(notes!.icon, undefined);
-    assert.equal(qz!.icon, undefined);
-    assert.equal(model.describe(lessonNodes[0]!).collapsible, "none");
-    assert.equal(model.describe(lessonNodes[3]!).collapsible, "collapsed");
-  });
-
-  it("unlocked Notes and Quiz carry veolms.open with what Task 7 needs", async () => {
-    const quiz = id();
-    const les = lesson({ hasNotes: true, quizAssignmentId: quiz });
-    const { model } = setup({ lessons: [les] });
-    const { courseNode, lessonNodes } = await dig(model);
-    const [notes, qz] = (await model.children(lessonNodes[0]!)).map((n) =>
-      model.describe(n),
-    );
-    assert.equal(notes!.command?.command, "veolms.open");
-    assert.deepEqual(notes!.command?.arguments, [
-      { site: SITE, courseId: course.id, lessonId: les.id, kind: "notes" },
-    ]);
-    assert.deepEqual(qz!.command?.arguments, [
-      {
-        site: SITE,
-        courseId: course.id,
-        lessonId: les.id,
-        kind: "quiz",
-        quizAssignmentId: quiz,
-      },
-    ]);
-    assert.ok(courseNode);
-  });
-
-  it("says so plainly when there are no courses", async () => {
-    const { model } = setup({ courses: { courses: [] } });
-    const kids = await model.children(undefined);
-    assert.equal(kids.length, 1);
-    assert.equal(model.describe(kids[0]!).label, "No courses yet");
-  });
-
-  it("offers sign-in when the site has no token, and adding a site when there is none", async () => {
-    const signedOut = setup({ signedIn: false });
-    const kids = await signedOut.model.children(undefined);
-    assert.equal(kids.length, 1);
-    assert.equal(signedOut.model.describe(kids[0]!).label, "Sign in");
-    assert.equal(
-      signedOut.model.describe(kids[0]!).command?.command,
-      "veolms.signIn",
-    );
-    assert.equal(await signedOut.model.viewDescription(), undefined);
-    assert.equal(signedOut.calls.length, 0);
-
-    const none = createTreeModel({
-      sites: { active: () => undefined },
-      tokens: { get: async () => undefined },
-      api: { get: async () => ({}) },
-    } as never);
-    const [add] = await none.children(undefined);
-    assert.equal(none.describe(add!).label, "Add a site");
-    assert.equal(none.describe(add!).command?.command, "veolms.addSite");
-  });
-
-  it("keeps the failure messages at the root", async () => {
-    for (const [status, text] of [
-      [401, /Signed out\. Press Sign in\./],
-      [403, /do not have access/],
-      [500, /Could not load/],
-    ] as const) {
-      const model = createTreeModel({
-        sites: { active: () => SITE },
-        tokens: {
-          get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
-        },
-        api: {
-          get: async () => {
-            throw new ApiError(status, "x");
-          },
-        },
-      } as never);
-      const kids = await model.children(undefined);
-      assert.match(model.describe(kids[0]!).label, text);
-    }
-  });
-
-  it("shows a plain line when the learner is not in the course", async () => {
-    const { model } = setup({ outlineError: new ApiError(403, "no") });
-    const [courseNode] = await model.children(undefined);
-    const kids = await model.children(courseNode!);
-    assert.match(model.describe(kids[0]!).label, /not (in|enrolled)/i);
-  });
-
-  it("refresh(courseId) reads that outline again and tells the view; others stay cached", async () => {
+  it("refresh(courseId) reads that outline again and tells the listener; the list too", async () => {
     const { model, calls } = setup();
     let changes = 0;
     model.onDidChange(() => changes++);
-    await dig(model);
-    await dig(model);
-    assert.equal(calls.filter((c) => c.endsWith("/outline")).length, 1);
-    changes = 0;
+    const draw = async () => {
+      await model.courses(SITE);
+      await model.outline(SITE, course.id);
+    };
+    await draw();
+    await draw();
+    assert.equal(calls.length, 2);
+    assert.equal(changes, 0);
     model.refresh(course.id);
     assert.equal(changes, 1);
-    await dig(model);
+    await draw();
     assert.equal(calls.filter((c) => c.endsWith("/outline")).length, 2);
-    assert.equal(calls.filter((c) => c === "/editor/courses").length, 1);
+    // A course may be new, or gone.
+    assert.equal(calls.filter((c) => c === "/editor/courses").length, 2);
+  });
+
+  it("tells the listener when a fresh read brings a newer outline", async () => {
+    const one = lesson();
+    const lessons = [one];
+    const { model } = setup({ lessons });
+    let changes = 0;
+    model.onDidChange(() => changes++);
+    await model.outline(SITE, course.id);
+    await model.outline(SITE, course.id, true);
+    assert.equal(changes, 0);
+    lessons[0] = { ...one, done: true };
+    await model.outline(SITE, course.id, true);
+    assert.equal(changes, 1);
+  });
+});
+
+describe("the course list", () => {
+  it("is read once and remembered", async () => {
+    const { model, calls } = setup();
+    assert.deepEqual(await model.courses(SITE), [course]);
+    await model.courses(SITE);
+    assert.deepEqual(calls, ["/editor/courses"]);
+  });
+
+  const offline = (who: () => string, get: () => unknown) => {
+    const asked: string[] = [];
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      api: { get: async () => get() },
+      who: async () => who(),
+      saved: {
+        readCourses: async (account: string) => {
+          asked.push(account);
+          return account === "alice" ? [course] : undefined;
+        },
+        writeCourses: async () => {},
+      },
+    } as never);
+    return { model, asked };
+  };
+  const unreachable = () => {
+    throw new ApiError(0, "Could not reach");
+  };
+
+  it("offline, reads only the signed-in account's own saved list", async () => {
+    const alice = offline(() => "alice", unreachable);
+    assert.deepEqual(await alice.model.courses(SITE), [course]);
+    const bob = offline(() => "bob", unreachable);
+    await assert.rejects(bob.model.courses(SITE), ApiError);
+    assert.deepEqual(bob.asked, ["bob"]);
+  });
+
+  it("drops a list that arrives after the account changed", async () => {
+    let account = "alice";
+    const { model, asked } = offline(
+      () => account,
+      () => {
+        account = "bob";
+        return { courses: [course] };
+      },
+    );
+    await assert.rejects(model.courses(SITE), WrongAccountError);
+    assert.deepEqual(asked, []);
+  });
+});
+
+describe("cachedOutline", () => {
+  it("asks no one before the outline is known, and returns it after", async () => {
+    const { model, calls } = setup();
+    assert.equal(await model.cachedOutline(SITE, course.id), undefined);
+    assert.equal(calls.length, 0);
+    await model.outline(SITE, course.id);
+    assert.ok(await model.cachedOutline(SITE, course.id));
+  });
+});
+
+describe("the outline when it must come from the site", () => {
+  it("refuses a saved copy, and reads the site otherwise", async () => {
+    const outline = { course, sections: [] };
+    let offline = true;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      api: {
+        get: async (_s: string, _p: string, schema: z.ZodType) => {
+          if (offline) throw new ApiError(0, "Could not reach");
+          return schema.parse(outline);
+        },
+      },
+      saved: {
+        readCourses: async () => undefined,
+        readOutline: async () => outline,
+        writeOutline: async () => {},
+        writeProgress: async () => {},
+      },
+      who: async () => "alice",
+    } as never);
+    assert.deepEqual(await model.outline(SITE, course.id, true), outline);
+    await assert.rejects(
+      model.outline(SITE, course.id, true, true),
+      (e: unknown) => e instanceof ApiError && e.status === 0,
+    );
+    offline = false;
+    assert.deepEqual(await model.outline(SITE, course.id, true, true), outline);
   });
 });

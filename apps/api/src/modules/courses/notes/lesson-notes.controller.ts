@@ -52,7 +52,7 @@ export function createLessonNotesController({
   async function saveDraft(
     request: FastifyRequest<{
       Params: LessonParams;
-      Body: { doc?: unknown; expectedUpdatedAt?: string };
+      Body: { doc?: unknown; expectedUpdatedAt?: string | null };
     }>,
     reply: FastifyReply,
   ) {

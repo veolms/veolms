@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 
+import { holdPageReload } from "../lib/chunk-reload";
+
 /**
  * Asks the browser to confirm reloading or closing the tab while `active`.
  * Browsers show their own generic message; custom text is not supported.
+ * The app does not reload itself for a new build then either.
  */
 export function useBeforeUnloadWarning(active: boolean): void {
   useEffect(() => {
@@ -14,6 +17,10 @@ export function useBeforeUnloadWarning(active: boolean): void {
     };
 
     window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+    const release = holdPageReload();
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      release();
+    };
   }, [active]);
 }

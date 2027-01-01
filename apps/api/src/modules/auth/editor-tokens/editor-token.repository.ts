@@ -30,21 +30,31 @@ export interface LiveEditorToken {
   userId: string;
   mfaVerified: boolean;
   expiresAt: Date;
+  /** Written at most every 15 minutes; null until first used. */
+  lastUsedAt: Date | null;
 }
 
-const liveColumns = ["id", "user_id", "mfa_verified", "expires_at"] as const;
+const liveColumns = [
+  "id",
+  "user_id",
+  "mfa_verified",
+  "expires_at",
+  "last_used_at",
+] as const;
 
 function present(row: {
   id: string;
   user_id: string;
   mfa_verified: boolean;
   expires_at: Date;
+  last_used_at: Date | null;
 }): LiveEditorToken {
   return {
     id: row.id,
     userId: row.user_id,
     mfaVerified: row.mfa_verified,
     expiresAt: row.expires_at,
+    lastUsedAt: row.last_used_at,
   };
 }
 
@@ -133,7 +143,10 @@ export async function revokeEmbedSessionsOfToken(
     .execute();
 }
 
-/** Signs out every token of the user (the user was signed out everywhere). */
+/**
+ * Signs out every token of the user (the user was signed out everywhere),
+ * and drops the codes a new one could still be made with.
+ */
 export async function revokeAllEditorTokensForUser(
   database: Executor,
   userId: string,
@@ -145,6 +158,23 @@ export async function revokeAllEditorTokensForUser(
     .where("user_id", "=", userId)
     .where("revoked_at", "is", null)
     .execute();
+  await database
+    .deleteFrom("editor_embed_codes")
+    .where("user_id", "=", userId)
+    .execute();
+}
+
+/** Whether a code is still on record, used or not: signing out drops it. */
+export async function embedCodeExists(
+  database: Executor,
+  codeHash: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("editor_embed_codes")
+    .select("user_id")
+    .where("code_hash", "=", codeHash)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 export async function insertEmbedCode(

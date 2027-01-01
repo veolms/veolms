@@ -13,6 +13,7 @@ import { CaretUpIcon as CaretUp } from "@phosphor-icons/react/CaretUp";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilterDropdown } from "../components/FilterDropdown";
 import { useMobileBottomNavHidden } from "../shell/mobileBottomNavHidden";
+import { setPageScrollButtonClearance } from "../shell/pageScrollButtonClearance";
 import {
   DISCUSSION_MAX_PER_PAGE,
   discussionPageNumbers,
@@ -164,7 +165,7 @@ function DiscussionPerPageMenu({ value, onChange }: PerPageMenuProps) {
                 aria-describedby={hintId}
                 className={`h-[2.375rem] min-w-0 flex-1 rounded-[9px] border bg-(--card-ground,var(--main-surface)) px-[11px] text-sm text-(--text) tabular-nums outline-none focus:border-(--accent) max-[780px]:h-11 ${
                   error
-                    ? "border-rose-400"
+                    ? "border-(--danger)"
                     : "border-[color-mix(in_srgb,var(--accent)_20%,transparent)]"
                 }`}
               />
@@ -179,7 +180,7 @@ function DiscussionPerPageMenu({ value, onChange }: PerPageMenuProps) {
               id={hintId}
               role="status"
               className={`m-0 mt-[7px] text-[0.71875rem] ${
-                error ? "text-rose-400" : "text-(--muted)"
+                error ? "text-(--danger)" : "text-(--muted)"
               }`}
             >
               {error ?? `Any number from 1 to ${DISCUSSION_MAX_PER_PAGE}.`}
@@ -203,12 +204,10 @@ function useRaisePageScrollButton(
   useEffect(() => {
     const bar = barRef.current;
     if (!showing || !bar) return undefined;
-    const root = document.documentElement;
     const phone = window.matchMedia("(max-width: 640px)");
     const place = () => {
       const below = bar.offsetHeight + (phone.matches ? 58 : 0) + 52;
-      root.style.setProperty(
-        PAGE_SCROLL_BUTTON_CLEARANCE,
+      setPageScrollButtonClearance(
         `max(clamp(96px, 28dvh, 200px), ${below}px)`,
       );
     };
@@ -219,7 +218,7 @@ function useRaisePageScrollButton(
     return () => {
       sizes.disconnect();
       phone.removeEventListener("change", place);
-      root.style.removeProperty(PAGE_SCROLL_BUTTON_CLEARANCE);
+      setPageScrollButtonClearance(null);
     };
   }, [barRef, showing]);
 }
@@ -305,9 +304,6 @@ function useTuckAwayWhileReading(showing: boolean) {
   return [tuckedAway, showAgain] as const;
 }
 
-/** Read by the shell's page scroll button (`ShellMainFrame`). */
-const PAGE_SCROLL_BUTTON_CLEARANCE = "--page-elastic-scroller-clearance";
-
 export interface DiscussionPageBarProps {
   page: number;
   perPage: number;
@@ -357,7 +353,9 @@ export function DiscussionPageBar({
       // and the hub's own side padding (phones), down over the page's bottom
       // padding, and kept in view while the list scrolls. On a phone it
       // stands on the bottom menu and drops with it when the menu hides.
-      className={`group/pagebar sticky bottom-[calc(-1*var(--application-page-block-end,0px))] z-20 -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex items-center justify-between gap-x-4 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-2 max-[640px]:transition-[bottom,translate] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
+      // Framed, the panel scrolls and its bottom padding holds a sticky bar
+      // up, so the bar goes down by that much; the window has none.
+      className={`group/pagebar sticky bottom-0 z-20 min-[641px]:in-data-[content-layout=framed]:bottom-[calc(-1*var(--application-page-block-end,0px))] -mx-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] -mb-(--application-page-block-end) flex items-center justify-between gap-x-4 border-t border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--text)_2%,var(--card-ground,var(--main-surface)))] px-[calc(var(--application-page-inline-gutter,0px)+var(--discussion-hub-inline-padding,0px))] py-2 max-[640px]:transition-[bottom,translate] max-[640px]:duration-220 max-[640px]:ease-[cubic-bezier(0.16,1,0.3,1)] ${
         bottomNavHidden
           ? "max-[640px]:bottom-(--app-inset-bottom)"
           : "max-[640px]:bottom-[calc(58px+var(--app-inset-bottom))]"
@@ -460,8 +458,8 @@ const TAB_NOUNS: Record<string, [string, string]> = {
 
 export interface DiscussionListCountProps {
   tab: string;
-  /** Unknown until the first page of this list is in. */
-  total: number | undefined;
+  /** Unknown until the first page of this list is in; null if it failed. */
+  total: number | null | undefined;
   page: number;
   perPage: number;
   search: string;
@@ -477,6 +475,8 @@ export function DiscussionListCount({
   search,
   onClearSearch,
 }: DiscussionListCountProps) {
+  // Empty, so the filters beside it stay where they are.
+  if (total === null) return <span className="flex-1" />;
   if (total === undefined) {
     // Takes the line's room, as the count does once it is in, so what sits
     // after it (the phone's filter button) is already where it stays.

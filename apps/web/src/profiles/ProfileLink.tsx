@@ -28,8 +28,9 @@ export function getPublicProfilePath(
 }
 
 const PROFILE_LINK_CLASSES = {
-  // The name is the link that is read out and reached with Tab.
-  name: "rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)",
+  // The name is the link that is read out and reached with Tab. A finger gets
+  // 3px more above and below it, taken back by the margin.
+  name: "-my-[3px] rounded-sm py-[3px] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)",
   // The picture beside it leads to the same place, for the pointer only.
   picture: "h-fit shrink-0 rounded-full",
 } as const;

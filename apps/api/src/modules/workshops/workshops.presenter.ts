@@ -25,7 +25,7 @@ function isoOrNull(value: Date | string | null): string | null {
   return value === null ? null : iso(value);
 }
 
-function host(row: WorkshopDetailRow): WorkshopAdmin["host"] {
+export function presentHost(row: WorkshopDetailRow): WorkshopAdmin["host"] {
   return {
     userId: row.host_user_id,
     name: row.host_name,
@@ -65,6 +65,7 @@ export function presentSession(
 export function presentWorkshopAdmin(
   row: WorkshopDetailRow,
   sessions: WorkshopSessionAdmin[],
+  invitedCount: number,
 ): WorkshopAdmin {
   return {
     id: row.id,
@@ -74,7 +75,7 @@ export function presentWorkshopAdmin(
     description: row.description,
     coverUrl: row.cover_url,
     coverMediaId: row.cover_media_id,
-    host: host(row),
+    host: presentHost(row),
     status: row.status,
     courseId: row.course_id,
     courseTitle: row.course_title,
@@ -87,6 +88,7 @@ export function presentWorkshopAdmin(
     linkAccess: row.link_access,
     sessions,
     registrationCount: Number(row.registration_count),
+    invitedCount,
     publishedAt: isoOrNull(row.published_at),
     cancelledAt: isoOrNull(row.cancelled_at),
     createdAt: iso(row.created_at),
@@ -104,7 +106,7 @@ export function presentWorkshopListItem(
     title: row.title,
     status: row.status,
     coverUrl: row.cover_url,
-    host: host(row),
+    host: presentHost(row),
     courseTitle: row.course_title,
     priceMinor: row.price_minor,
     currency: row.currency,
@@ -148,7 +150,7 @@ export function presentWorkshopPublicListItem(
     title: row.title,
     summary: row.summary,
     coverUrl: row.cover_url,
-    host: host(row),
+    host: presentHost(row),
     courseId: row.course_id,
     courseTitle: row.course_title,
     courseSlug: row.course_slug,
@@ -166,6 +168,7 @@ export function presentWorkshopPublicListItem(
     state: publicState(row, now),
     nextSessionId: row.next_session_id ?? null,
     nextSessionEndsAt: isoOrNull(row.next_session_ends_at ?? null),
+    nextSessionDelivery: row.next_session_delivery ?? null,
     kind: row.kind,
   };
 }

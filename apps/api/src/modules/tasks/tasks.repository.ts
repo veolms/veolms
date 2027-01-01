@@ -4,7 +4,10 @@ import type {
   TaskEventKind,
   TaskPriority,
   TaskStatus,
+  TaskGiving,
+  TaskStanding,
 } from "@veolms/database";
+import type { TaskStatusFilter } from "@veolms/contracts";
 import {
   sql,
   type Expression,
@@ -19,17 +22,24 @@ export type TaskScope = "mine" | "given" | "team";
 export interface TaskFilters {
   viewerId: string;
   scope: TaskScope;
-  status?: TaskStatus | "open";
+  /** Matches any of them; "open" is To do and Doing. */
+  statuses?: readonly (TaskStatusFilter | "open")[];
+  exceptStatuses?: boolean;
   /** A person's id, or "none" for unassigned. */
   assignee?: string;
   creatorId?: string;
-  priority?: TaskPriority;
+  priorities?: readonly TaskPriority[];
+  exceptPriorities?: boolean;
   category?: TaskCategory;
   roomId?: string;
+  /** India's today, for the Status filter's "overdue". */
+  today?: string;
   /** India's today: open tasks due before it are overdue. */
   overdueBefore?: string;
   /** Tasks that entered Doing before this are stuck. */
   stuckBefore?: Date;
+  /** The same moment, for the Status filter's "stuck". */
+  stuckSince?: Date;
   search?: string;
 }
 
@@ -63,12 +73,29 @@ function filterExpression(
       sql<SqlBool>`tasks.assignee_id is distinct from ${v}::uuid`,
     );
   }
-  if (f.status === "open") all.push(eb("tasks.status", "<>", "done"));
-  else if (f.status) all.push(eb("tasks.status", "=", f.status));
+  if (f.statuses?.length) {
+    const any = sql<SqlBool>`(${sql.join(
+      f.statuses.map((choice) =>
+        choice === "open"
+          ? sql`tasks.status <> 'done'`
+          : choice === "overdue"
+            ? sql`(tasks.status <> 'done' and coalesce(tasks.due_on < ${f.today}::date, false))`
+            : choice === "stuck"
+              ? sql`(tasks.status = 'doing' and tasks.status_changed_at < ${f.stuckSince})`
+              : sql`tasks.status = ${choice}`,
+      ),
+      sql` or `,
+    )})`;
+    all.push(f.exceptStatuses ? eb.not(any) : any);
+  }
   if (f.assignee === "none") all.push(eb("tasks.assignee_id", "is", null));
   else if (f.assignee) all.push(eb("tasks.assignee_id", "=", f.assignee));
   if (f.creatorId) all.push(eb("tasks.created_by", "=", f.creatorId));
-  if (f.priority) all.push(eb("tasks.priority", "=", f.priority));
+  if (f.priorities?.length) {
+    all.push(
+      eb("tasks.priority", f.exceptPriorities ? "not in" : "in", f.priorities),
+    );
+  }
   if (f.category) all.push(eb("tasks.category", "=", f.category));
   if (f.roomId) {
     all.push(
@@ -169,6 +196,19 @@ export async function listTasks(
     .execute();
 }
 
+/** How many tasks match, on every page. */
+export async function countMatching(
+  database: DatabaseExecutor,
+  filters: TaskFilters,
+): Promise<number> {
+  const row = await database
+    .selectFrom("tasks")
+    .where((eb) => filterExpression(eb, filters))
+    .select(sql<number>`count(*)::int`.as("total"))
+    .executeTakeFirstOrThrow();
+  return row.total;
+}
+
 /** Counts over a scope; `status` is left out of the filters so every chip has its number. */
 export async function countTasks(
   database: DatabaseExecutor,
@@ -185,6 +225,9 @@ export async function countTasks(
       ),
       sql<number>`count(*) filter (where tasks.status = 'doing')::int`.as(
         "doing",
+      ),
+      sql<number>`count(*) filter (where tasks.status = 'review')::int`.as(
+        "review",
       ),
       sql<number>`count(*) filter (where tasks.status = 'done')::int`.as(
         "done",
@@ -207,9 +250,9 @@ export async function countOpenTasksByPerson(
   today: string,
   stuckBefore: Date,
 ) {
+  // The row without a person counts what nobody has.
   return await database
     .selectFrom("tasks")
-    .where("tasks.assignee_id", "is not", null)
     .where("tasks.status", "<>", "done")
     .select([
       "tasks.assignee_id",
@@ -218,6 +261,9 @@ export async function countOpenTasksByPerson(
       ),
       sql<number>`count(*) filter (where tasks.status = 'doing')::int`.as(
         "doing",
+      ),
+      sql<number>`count(*) filter (where tasks.status = 'review')::int`.as(
+        "review",
       ),
       sql<number>`count(*) filter (where tasks.due_on < ${today}::date)::int`.as(
         "overdue",
@@ -304,7 +350,10 @@ export interface TaskPatch {
   dueOn?: string | null;
   assignee?: { id: string | null; by: string };
   forward?: { to: string; by: string };
+  /** An Undo: who had given and forwarded it, as before what is taken back. */
+  restore?: Omit<TaskGiving, "assigneeId">;
   statusChangedBy?: string;
+  standing?: TaskStanding;
 }
 
 /** Applies a change and moves the task up the list (`last_activity_at`). */
@@ -329,6 +378,17 @@ export async function updateTask(
             done_at: patch.status === "done" ? now : null,
             done_by:
               patch.status === "done" ? (patch.statusChangedBy ?? null) : null,
+            // An Undo: as it stood before, not from now.
+            ...(patch.standing
+              ? {
+                  status_changed_at: new Date(patch.standing.statusChangedAt),
+                  status_changed_by: patch.standing.statusChangedBy,
+                  done_at: patch.standing.doneAt
+                    ? new Date(patch.standing.doneAt)
+                    : null,
+                  done_by: patch.standing.doneBy,
+                }
+              : {}),
           }
         : {}),
       ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
@@ -346,6 +406,16 @@ export async function updateTask(
             assigned_by: patch.forward.by,
             forwarded_by: patch.forward.by,
             forwarded_at: now,
+          }
+        : {}),
+      // Last: it stands over what the change itself would write.
+      ...(patch.restore
+        ? {
+            assigned_by: patch.restore.assignedBy,
+            forwarded_by: patch.restore.forwardedBy,
+            forwarded_at: patch.restore.forwardedAt
+              ? new Date(patch.restore.forwardedAt)
+              : null,
           }
         : {}),
       last_activity_at: now,
@@ -377,9 +447,10 @@ export async function addEvent(
     kind: TaskEventKind;
     from?: string | null;
     to?: string | null;
+    was?: TaskGiving | TaskStanding;
   },
 ) {
-  await database
+  const { id } = await database
     .insertInto("task_events")
     .values({
       task_id: event.taskId,
@@ -387,8 +458,67 @@ export async function addEvent(
       kind: event.kind,
       from_value: event.from ?? null,
       to_value: event.to ?? null,
+      was: event.was ? JSON.stringify(event.was) : null,
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return String(id);
+}
+
+/** What stood before this person's own assigned or forwarded event. */
+export async function findGivingBefore(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  actorId: string,
+) {
+  const event = await database
+    .selectFrom("task_events")
+    .select("was")
+    .where("task_id", "=", taskId)
+    .where("id", "=", eventId)
+    .where("kind", "in", ["assigned", "forwarded"])
+    .where("actor_id", "=", actorId)
+    .executeTakeFirst();
+  return (event?.was ?? undefined) as TaskGiving | undefined;
+}
+
+/** How it stood before this person's own status event, and which word that was. */
+export async function findStandingBefore(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  actorId: string,
+) {
+  const event = await database
+    .selectFrom("task_events")
+    .select(["was", "from_value"])
+    .where("task_id", "=", taskId)
+    .where("id", "=", eventId)
+    .where("kind", "=", "status")
+    .where("actor_id", "=", actorId)
+    .executeTakeFirst();
+  return event?.was
+    ? { was: event.was as TaskStanding, from: event.from_value }
+    : undefined;
+}
+
+/** Whether the task has an event of one of these kinds after that one. */
+export async function hasEventAfter(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  kinds: TaskEventKind[],
+) {
+  const newer = await database
+    .selectFrom("task_events")
+    .select("id")
+    .where("task_id", "=", taskId)
+    .where("id", ">", eventId)
+    .where("kind", "in", kinds)
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(newer);
 }
 
 export async function listEvents(database: DatabaseExecutor, taskId: string) {
@@ -630,6 +760,9 @@ export async function findAttachment(
   return await database
     .selectFrom("task_attachments as a")
     .leftJoin("tasks as t", "t.id", "a.task_id")
+    .leftJoin("task_comments as c", "c.id", "a.comment_id")
+    // A deleted comment's files are gone with it.
+    .where("c.deleted_at", "is", null)
     .select([
       "a.id",
       "a.owner_id",
@@ -804,14 +937,33 @@ export async function copyChatFilesToTask(
   `.execute(database);
 }
 
+/** Of these people the one with the fewest open tasks, then longest without. */
+export async function findLeastBusy(
+  database: DatabaseExecutor,
+  userIds: readonly string[],
+): Promise<string | null> {
+  const result = await sql<{ id: string }>`
+    select person.id
+    from unnest(${[...userIds]}::uuid[]) as person (id)
+    left join tasks t on t.assignee_id = person.id
+    group by person.id
+    order by count(t.id) filter (where t.status <> 'done'),
+      max(t.created_at) nulls first, person.id
+    limit 1
+  `.execute(database);
+  return result.rows[0]?.id ?? null;
+}
+
 /**
  * An open task of this person made in the last two weeks whose title is
- * nearly the same (trigram similarity), newest first.
+ * nearly the same (trigram similarity), the closest first. `seenBy`: only
+ * one this person is on; null for who may read every task.
  */
 export async function findSimilarOpen(
   database: DatabaseExecutor,
   assigneeId: string | null,
   title: string,
+  seenBy: string | null,
 ) {
   const result = await sql<{ id: string; title: string }>`
     select id::text as id, title
@@ -819,6 +971,10 @@ export async function findSimilarOpen(
     where status <> 'done'
       and created_at > now() - interval '14 days'
       and assignee_id is not distinct from ${assigneeId}::uuid
+      and (
+        ${seenBy}::uuid is null
+        or ${seenBy}::uuid in (assignee_id, created_by, assigned_by, forwarded_by)
+      )
       and similarity(lower(title), lower(${title})) >= 0.6
     order by similarity(lower(title), lower(${title})) desc, id desc
     limit 1

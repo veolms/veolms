@@ -100,7 +100,7 @@ const linksRoutes: RoutePlugin = async (app, options) => {
         body: createShortLinkRequestSchema,
         response: {
           200: jsonResponse("The new link.", shortLinkSchema),
-          400: errorResponse("The destination is not allowed"),
+          400: errorResponse("The destination or coupon is not allowed"),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden"),
           409: errorResponse(
@@ -124,7 +124,7 @@ const linksRoutes: RoutePlugin = async (app, options) => {
         body: updateShortLinkRequestSchema,
         response: {
           200: jsonResponse("The link as saved.", shortLinkSchema),
-          400: errorResponse("The destination is not allowed"),
+          400: errorResponse("The destination or coupon is not allowed"),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden"),
           404: errorResponse("Link not found"),
@@ -176,6 +176,22 @@ const linksRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.resolve,
+  );
+
+  app.get(
+    "/links/open/*",
+    {
+      schema: {
+        operationId: "openShortLink",
+        tags: ["Links"],
+        summary: "Open the link at a path",
+        description:
+          "Public: the web server of a site without the website Worker asks it for an address that is no file. Redirects and counts the visit; 404 when there is no active link.",
+        params: z.object({ "*": z.string() }),
+        response: { 404: errorResponse("No active link at the path.") },
+      },
+    },
+    controller.open,
   );
 
   app.post(
