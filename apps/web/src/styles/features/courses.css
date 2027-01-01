@@ -734,19 +734,9 @@
   height: 48px;
 }
 
-.courses-app--collapsed .courses-logo-clip img {
-  width: 177px;
-  height: auto;
-  max-width: none;
-}
-
 .courses-app--collapsed .courses-sidebar__label,
-.courses-app--collapsed .courses-nav :is(button, a) > span,
-.courses-app--collapsed .courses-nav :is(button, a) > b,
-.courses-app--collapsed
-  .courses-profile__button
-  > span:not(.courses-profile__avatar-wrap),
-.courses-app--collapsed .courses-profile__button > svg {
+.courses-app--collapsed .courses-profile__button > span.courses-profile__copy,
+.courses-app--collapsed .courses-profile__button > svg.courses-profile__caret {
   display: none;
 }
 
@@ -755,7 +745,7 @@
   align-items: center;
 }
 
-.courses-app--collapsed .courses-nav :is(button, a) {
+.courses-app--collapsed .courses-nav :is(button, a):where(.sidebar-squircle) {
   width: 50px;
   justify-content: center;
   padding: 0;
