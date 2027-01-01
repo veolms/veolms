@@ -171,7 +171,7 @@ export function StudentView({
                               onOtherQuiz(quiz.quizId!, quiz.assignmentId),
                           }
                         : {})}
-                      className={`flex min-h-18 w-full items-center gap-3 rounded-none border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) ${quiz.quizId ? "cursor-pointer hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)" : ""} ${index ? panelLineClasses : ""}`}
+                      className={`flex min-h-18 w-full items-center gap-3 rounded-none! border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) ${quiz.quizId ? "cursor-pointer hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)" : ""} ${index ? panelLineClasses : ""}`}
                     >
                       <CourseCover
                         url={
@@ -328,7 +328,7 @@ function Attempt({
           aria-expanded={exact}
           title={times}
           onClick={() => setExact(!exact)}
-          className={`block w-full cursor-pointer rounded-none border-0 bg-transparent px-4 py-3 text-left text-[0.84375rem]!/5 text-(--muted) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${panelLineClasses}`}
+          className={`block w-full cursor-pointer rounded-none! border-0 bg-transparent px-4 py-3 text-left text-[0.84375rem]/5! text-(--muted) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${panelLineClasses}`}
         >
           {attempt.submittedAt
             ? `Handed in ${ago(attempt.submittedAt)}, after ${plural(minutes, "minute")}. ${attempt.status === "expired" ? "Closed when time ran out. " : ""}`

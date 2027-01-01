@@ -67,7 +67,8 @@
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
         "apps/web/tests/journeys/108-player-errors.spec.ts",
-        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
+        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
       ]
     },
     {
