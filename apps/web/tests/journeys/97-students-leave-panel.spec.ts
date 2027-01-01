@@ -35,7 +35,7 @@ for (const [device, width, height] of [
     await test.step("Message in the open student", async () => {
       await page.goto(list);
       await page
-        .getByRole("row", { name: /^View profile of/u })
+        .getByRole("row", { name: /^Open /u })
         .first()
         .click({ position: { x: 8, y: 8 }, timeout: 90_000 });
       await expect(page).toHaveURL(/\/students\/[^?]+/u);
