@@ -184,12 +184,17 @@ test("the next lesson, got ready near the end of this one, stays ready while the
   await expect(
     page.getByRole("region", { name: "Lesson video player for Lesson 2" }),
   ).toBeVisible();
-  // Not expectVideoToPlay: it may look at the hidden one of the two videos.
+  // Not expectVideoToPlay: it may look at the hidden one of the two videos,
+  // which does not count.
   await expect
     .poll(
       () =>
         page.evaluate(() =>
-          [...document.querySelectorAll("video")].some(
+          [
+            ...document.querySelectorAll<HTMLVideoElement>(
+              "video:not([data-player-standby])",
+            ),
+          ].some(
             (video) => !video.paused && !video.error && video.currentTime > 2,
           ),
         ),
