@@ -192,6 +192,7 @@ export function SupportReplyBox({
     sending,
     canSend,
     closingStatus,
+    leftOutFiles,
     send,
   } = useSupportReply(ticket);
   const staff = ticket.viewerIsStaff;
@@ -257,7 +258,8 @@ export function SupportReplyBox({
               : "Write a reply…"
         }
         minHeightClassName="min-h-24"
-        acceptAudio
+        anyChatFile
+        sendsWithoutFailed={!staff}
         className={note ? "ring-amber-400/40" : ""}
         onSend={() => void send()}
         actions={
@@ -289,6 +291,14 @@ export function SupportReplyBox({
           </>
         }
       />
+      {leftOutFiles.length > 0 ? (
+        <p
+          role="status"
+          className="m-0 text-xs font-medium break-words text-(--text)"
+        >
+          Sent without {leftOutFiles.join(", ")}, which couldn&apos;t be added.
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="m-0 text-xs font-medium text-rose-500">
           {error.message}

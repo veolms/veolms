@@ -32,7 +32,7 @@ import {
 import { askFirst } from "../shell/askFirst";
 import { useAuthStore } from "../store/auth.store";
 import { StudentAvatar } from "../students/StudentAvatar";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { ThemedSelect } from "../ThemedSelect";
 import { useKeptForm } from "./keptForm";
 import { useStaysOpen } from "./useStaysOpen";
@@ -547,7 +547,7 @@ export function WorkshopForm({
                   maxLength={300}
                 />
               </label>
-              <div className="grid gap-1.5">
+              <div className="grid gap-1.5 [--rich-field:color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]">
                 <span className={fieldLabelClasses}>Description</span>
                 <QuizRichTextField
                   label="Description"

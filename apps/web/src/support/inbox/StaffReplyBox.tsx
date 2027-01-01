@@ -1,10 +1,13 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
+import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
+import { getApiError } from "../../lib/api-error";
+import { useDraftVeoReply, useVeoAgentInfo } from "../../services/veo-agent";
 import { SupportComposer } from "../SupportComposer";
 import { useSupportReply, type ReplyMode } from "../useSupportReply";
 import { SaySupport } from "./ListNotice";
@@ -39,6 +42,7 @@ export function StaffReplyBox({
     note,
     sending,
     canSend,
+    reply,
     closingStatus,
     send,
   } = useSupportReply(ticket, (sent) =>
@@ -51,6 +55,18 @@ export function StaffReplyBox({
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
   const [stays, setStays] = useState(false);
+  const veo = useVeoAgentInfo(canReply);
+  const drafting = useDraftVeoReply();
+  /** What is in the reply began as Veo's draft. */
+  const [drafted, setDrafted] = useState(false);
+  if (drafted && !reply.hasText) setDrafted(false);
+  const askVeo = () =>
+    // Its own callbacks: they are not called once another ticket is open.
+    drafting.mutate(ticket.id, {
+      onSuccess: (answer) => {
+        if (reply.fillIfEmpty(answer.reply)) setDrafted(true);
+      },
+    });
   const box = useRef<HTMLElement>(null);
   const empty = !draft.hasText && draft.attachments.length === 0;
   // A press on the report above gives it back its room, if nothing is typed.
@@ -99,7 +115,7 @@ export function StaffReplyBox({
         <button
           type="button"
           onClick={() => write("reply")}
-          className="h-11.5 min-w-0 flex-1 truncate rounded-2xl bg-(--canvas) px-3.5 text-left text-[0.9375rem]! text-(--muted) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] ring-inset focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="h-11.5 min-w-0 flex-1 truncate rounded-2xl bg-(--surface-strong) px-3.5 text-left text-[0.9375rem]! text-(--muted) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] ring-inset focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Reply to {firstName}…
         </button>
@@ -180,13 +196,11 @@ export function StaffReplyBox({
         }
         autoFocus={writing && !stays}
         foldTools
-        acceptAudio
+        anyChatFile
         onSend={() => void submit()}
         minHeightClassName="min-h-14"
         className={`${editorCursorClasses} ${
-          note
-            ? `bg-amber-400/8! ring-amber-400/45 ${clearMutedClasses}`
-            : "bg-(--canvas)!"
+          note ? `bg-amber-400/8! ring-amber-400/45 ${clearMutedClasses}` : ""
         }`}
         actions={
           <>
@@ -214,6 +228,29 @@ export function StaffReplyBox({
           </>
         }
       />
+      {note ? null : drafted ? (
+        <p role="status" className="m-0 mt-2 text-xs text-(--muted)">
+          Veo wrote this draft. Check it and change what is wrong before you
+          send it.
+        </p>
+      ) : veo.data?.canDraftReplies &&
+        !draft.hasText &&
+        draft.attachments.length === 0 ? (
+        <button
+          type="button"
+          disabled={drafting.isPending || sending}
+          onClick={askVeo}
+          className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-(--accent-ink,var(--accent)) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-65 max-[780px]:h-11"
+        >
+          <Sparkle size={16} aria-hidden="true" />
+          {drafting.isPending ? "Veo is writing…" : "Draft a reply with Veo"}
+        </button>
+      ) : null}
+      {drafting.error && !note && !draft.hasText ? (
+        <p role="alert" className="m-0 mt-2 text-xs font-medium text-rose-500">
+          {getApiError(drafting.error).message}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="m-0 mt-2 text-xs font-medium text-rose-500">
           {error.message}

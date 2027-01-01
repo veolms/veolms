@@ -10,7 +10,7 @@ import { ToggleSwitch } from "../components/ToggleSwitch";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { useMeetingPeople } from "../services/workshops";
 import { StudentAvatar } from "../students/StudentAvatar";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { WindowButtons } from "./LivePanelParts";
 
 export type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl"> &

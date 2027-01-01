@@ -1,3 +1,4 @@
+import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
@@ -8,7 +9,7 @@ import {
   type SupportTicketKind,
 } from "@veolms/contracts/support";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
@@ -21,6 +22,7 @@ import {
   useStaffSupportTickets,
   useSupportTeam,
 } from "../../services/support";
+import { useVeoAgentInfo } from "../../services/veo-agent";
 import { isItemClosing } from "../../navigation/useBackDismiss";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { getNavigationIconColor } from "../../shell/navigation";
@@ -34,8 +36,8 @@ import {
   useNarrowSupportList,
   supportInboxPageClasses,
 } from "../supportLayout";
-import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
+import { VeoConversationsPage } from "../veo/VeoConversationsPage";
 import { ListNotice, SaySupport, type ListNoticeMessage } from "./ListNotice";
 import { StaffTicketPanel } from "./StaffTicketPanel";
 import { SupportFiltersBar } from "./SupportFiltersBar";
@@ -69,6 +71,14 @@ export function SupportInboxPage() {
   const kind: SupportTicketKind =
     inboxTab === "feedback" ? "feedback" : "problem";
   if (capabilities.isLoading) return <InboxSkeleton kind={kind} />;
+  if (inboxTab === "veo") {
+    return capabilities.can("support.manage") ||
+      capabilities.can("platform.settings.update") ? (
+      <VeoConversationsPage />
+    ) : (
+      <AccessDenied />
+    );
+  }
   if (!capabilities.can("support.read")) return <AccessDenied />;
   return (
     // Two pages: each starts with its own filters.
@@ -124,7 +134,8 @@ function SupportInbox({
   const team = useSupportTeam(canManage);
   const members = team.data?.members;
   const options = useTicketFieldOptions(kind, members);
-  const [autoAssignOpen, setAutoAssignOpen] = useState(false);
+  const { can } = useCapabilities();
+  const veo = useVeoAgentInfo(canManage);
   const {
     filters,
     setFilters,
@@ -358,20 +369,32 @@ function SupportInbox({
           {narrow ? filterBar : null}
         </div>
         {canManage ? (
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setAutoAssignOpen(true)}
-            className={`${filterTriggerClasses} max-[359px]:justify-self-start`}
-          >
-            <UsersThree size={17} weight="duotone" aria-hidden="true" />
-            Auto-assign
-          </button>
+          <div className="flex gap-2.5 max-[359px]:justify-self-start">
+            {veo.data ? (
+              <Link
+                to="/support-inbox/veo"
+                className={`${filterTriggerClasses} no-underline`}
+              >
+                <ChatsCircle size={17} weight="duotone" aria-hidden="true" />
+                <span className="group-data-narrow/support:sr-only">
+                  Veo chats
+                </span>
+              </Link>
+            ) : null}
+            {can("platform.settings.update") ? (
+              <Link
+                to="/platform/ai#veo-areas"
+                className={`${filterTriggerClasses} no-underline`}
+              >
+                <UsersThree size={17} weight="duotone" aria-hidden="true" />
+                <span className="group-data-narrow/support:sr-only">
+                  Auto-assign
+                </span>
+              </Link>
+            ) : null}
+          </div>
         ) : null}
       </div>
-      {autoAssignOpen ? (
-        <AutoAssignPanel kind={kind} onClose={() => setAutoAssignOpen(false)} />
-      ) : null}
 
       {kind === "feedback" ? (
         <FeedbackSummary stats={stats.data?.feedback} />

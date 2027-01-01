@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  CHAT_BODY_MAX_CHARS,
   CHAT_SCHEDULED_HOLD_SECONDS,
   isStorageErrorCode,
   type ChatAttachment,
@@ -8,6 +9,7 @@ import {
   type ChatScheduledMessage,
   type ChatUploadKind,
   type StorageErrorCode,
+  type VeoAgentInfoResponse,
 } from "@veolms/contracts";
 
 import { CHAT_OTHER_ACCOUNT } from "@veolms/contracts/chat-account";
@@ -17,6 +19,7 @@ import {
   isFinalRefusal,
   type ApiError,
 } from "../../lib/api-error";
+import { pageBeforeChat } from "../../lib/pageBeforeChat";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
@@ -38,6 +41,8 @@ import {
 } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService } from "./chat.service";
+import { veoAgentKeys } from "../veo-agent/veo-agent.keys";
+import { veoAgentService } from "../veo-agent/veo-agent.service";
 import { getChatPrefs } from "../../store/chatPrefs.store";
 import type { SendQuality } from "../../chat/mediaQuality";
 import type { ImageEdits, Size, VideoEdits } from "@veolms/image-editor";
@@ -136,6 +141,8 @@ export interface OutgoingMessage {
    */
   errorCode?: StorageErrorCode | null;
   createdAt: string;
+  /** To the Veo Agent: the page they came from (lost with the tab). */
+  fromPage?: string | undefined;
   /**
    * Sent later (`/schedule`): its files go up now, then it waits on the
    * server for its time. Shown in the list of what waits, not in the chat.
@@ -728,6 +735,20 @@ export async function whileOurs<T>(
   );
 }
 
+/**
+ * Your chat with the Veo Agent. A report there goes to the team even when a
+ * file cannot; in other chats the message waits for all of its files.
+ */
+async function isVeoAgentRoom(client: QueryClient, roomId: string) {
+  const info = await client
+    .ensureQueryData({
+      queryKey: veoAgentKeys.info(),
+      queryFn: () => veoAgentService.getInfo(),
+    })
+    .catch(() => null);
+  return info?.roomId === roomId;
+}
+
 /** Sends one message: files first, then the message with their ids. */
 async function sendOne(
   client: QueryClient,
@@ -740,6 +761,7 @@ async function sendOne(
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
+    const leftOut: string[] = [];
     // Files on their way up: the page is not reloaded under them.
     const release = next.files.length > 0 ? holdPageReload() : undefined;
     try {
@@ -747,7 +769,18 @@ async function sendOne(
         for (const file of next.files) {
           // Deleted or changed meanwhile: its other files need not go up.
           if (next.schedule && !find(roomId, next.clientId)) return;
-          attachments.push(await uploadFile(roomId, next, file));
+          try {
+            attachments.push(await uploadFile(roomId, next, file));
+          } catch (error) {
+            const goesWithout =
+              !next.schedule &&
+              !isConnectionError(error) &&
+              !isOtherAccount(error) &&
+              Boolean(next.body.trim()) &&
+              (await isVeoAgentRoom(client, roomId));
+            if (!goesWithout) throw error;
+            leftOut.push(file.name);
+          }
         }
       });
     } catch (error) {
@@ -762,6 +795,8 @@ async function sendOne(
     } finally {
       release?.();
     }
+    const note =
+      leftOut.length > 0 ? `\n\n[Not attached: ${leftOut.join(", ")}]` : "";
     const keepPhotos = handOverPhotos(next, handover);
     // Deleted (discarded) while its files went up: not sent after all. One
     // for later may also have another text or time by now, or go at once.
@@ -783,13 +818,18 @@ async function sendOne(
         roomId,
         {
           clientId: next.clientId,
-          body: next.body,
+          // Said in the message itself, so the learner and the team both see it.
+          body:
+            next.body.length + note.length <= CHAT_BODY_MAX_CHARS
+              ? next.body + note
+              : next.body,
           ...(quoted ? { replyToSeq: quoted } : {}),
           ...(quoted && next.replyTo?.roomId
             ? { replyToRoomId: next.replyTo.roomId }
             : {}),
           ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
           ...(next.mentionAll ? { mentionAll: true } : {}),
+          ...(next.fromPage ? { fromPage: next.fromPage } : {}),
           ...(attachments.length > 0
             ? { attachmentIds: attachments.map((a) => a.id) }
             : {}),
@@ -1245,6 +1285,11 @@ export async function enqueueMessage(
     status: "sending",
     error: null,
     createdAt: new Date().toISOString(),
+    fromPage:
+      client.getQueryData<VeoAgentInfoResponse | null>(veoAgentKeys.info())
+        ?.roomId === draft.roomId
+        ? pageBeforeChat()
+        : undefined,
     // Its sounds can be played in the list while they go up.
     ...(draft.schedule
       ? {

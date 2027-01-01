@@ -58,6 +58,10 @@ export interface SupportTicketTable {
   assignee_id: string | null;
   assigned_at: Date | null;
   assigned_by: string | null;
+  /** The card of the Veo Agent that made it. */
+  veo_proposal_id: string | null;
+  /** The task the team made from it. */
+  developer_task_id: string | null;
   priority: SupportTicketPriority | null;
   user_unread: Generated<boolean>;
   staff_unread: Generated<boolean>;
@@ -96,7 +100,8 @@ export type SupportEventType =
   | "category_changed"
   | "note_pinned"
   | "note_unpinned"
-  | "note_deleted";
+  | "note_deleted"
+  | "developer_task_made";
 
 /** What the team did to a ticket, for its Activity log. */
 export interface SupportEventTable {

@@ -38,7 +38,7 @@ import {
 } from "../services/workshops";
 import { askFirst } from "../shell/askFirst";
 import { SmallWindow } from "../tasks/SmallWindow";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { ThemedSelect } from "../ThemedSelect";
 import {
   fieldLabelClasses,

@@ -67,7 +67,7 @@ import {
 import { useAuthStore } from "../store/auth.store";
 import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { absoluteClassUrl } from "./calendarLinks";
 import { useKeptForm } from "./keptForm";
 import {

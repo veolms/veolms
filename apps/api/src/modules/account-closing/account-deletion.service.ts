@@ -165,6 +165,7 @@ export function createAccountDeletionService({
         ...posts.postIds,
         ...support.ticketIds,
         ...whatsAppChats,
+        ...(await repository.veoChats(trx, userId)),
         ...messages.map((message) => message.id),
       ],
       links: [...messages.map((message) => message.link), ...taskLinks],

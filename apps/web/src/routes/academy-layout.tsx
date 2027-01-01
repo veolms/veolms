@@ -34,6 +34,7 @@ import {
   useSignOut,
 } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
+import { notePage } from "../lib/pageBeforeChat";
 import { queryClient } from "../lib/query-client";
 import { takeWaitingBuild } from "../lib/chunk-reload";
 import type { LearningCourse } from "../StudentPages";
@@ -645,6 +646,8 @@ export default function AcademyLayout() {
     if (destination)
       void navigate(`${destination}${location.search}`, { replace: true });
   }, [location.pathname, location.search, navigate, signOut]);
+
+  useEffect(() => notePage(location.pathname), [location.pathname]);
 
   useLayoutEffect(() => {
     const previousPath = renderedLocationPathRef.current;
