@@ -13,6 +13,7 @@ export const orderKeys = {
     [...orderKeys.all, "stats", params] as const,
   courseOptions: () => [...orderKeys.all, "course-options"] as const,
   countryOptions: () => [...orderKeys.all, "country-options"] as const,
+  exchangeRates: () => [...orderKeys.all, "exchange-rates"] as const,
   needsRefund: () => [...orderKeys.all, "needs-refund"] as const,
   detail: (id: string, view?: OrderView) =>
     [...orderKeys.all, "detail", id, view] as const,
