@@ -7,7 +7,9 @@
  *   - creator_payment_configs.encrypted_key_id, encrypted_key_secret and
  *     encrypted_webhook_secret (creator gateway credentials,
  *     lib/secret-crypto.ts, "iv:tag:data");
- *   - ai_settings.api_key_encrypted (the AI provider key, same helper);
+ *   - ai_provider_keys.api_key_encrypted (one AI key per provider, same
+ *     helper; its primary key is `provider`) and ai_settings.api_key_encrypted
+ *     (the copy of Anthropic's an older API reads);
  *   - self_host_storage_settings.secret_access_key_encrypted (the storage
  *     secret saved by web setup, same helper; its id is a boolean);
  *   - outgoing_webhook_endpoints.address_encrypted, secret_encrypted and
@@ -106,8 +108,11 @@ type Column = {
     | "user_totp_credentials"
     | "creator_payment_configs"
     | "ai_settings"
+    | "ai_provider_keys"
     | "self_host_storage_settings"
     | "outgoing_webhook_endpoints";
+  /** The primary key the row is found by. */
+  key: string;
   column: string;
   cipher: Cipher;
 };
@@ -137,24 +142,39 @@ const COLUMNS: Column[] = [
     column: "encrypted_webhook_secret",
     cipher: gatewayCipher,
   },
-  { table: "ai_settings", column: "api_key_encrypted", cipher: gatewayCipher },
+  {
+    table: "ai_settings",
+    key: "id",
+    column: "api_key_encrypted",
+    cipher: gatewayCipher,
+  },
+  {
+    table: "ai_provider_keys",
+    key: "provider",
+    column: "api_key_encrypted",
+    cipher: gatewayCipher,
+  },
   {
     table: "self_host_storage_settings",
+    key: "id",
     column: "secret_access_key_encrypted",
     cipher: gatewayCipher,
   },
   {
     table: "outgoing_webhook_endpoints",
+    key: "id",
     column: "address_encrypted",
     cipher: gatewayCipher,
   },
   {
     table: "outgoing_webhook_endpoints",
+    key: "id",
     column: "secret_encrypted",
     cipher: gatewayCipher,
   },
   {
     table: "outgoing_webhook_endpoints",
+    key: "id",
     column: "previous_secret_encrypted",
     cipher: gatewayCipher,
   },
@@ -165,14 +185,14 @@ const TABLES = [...new Set(COLUMNS.map((target) => target.table))];
 
 type Value = {
   target: Column;
-  rowId: string;
+  rowId: string | boolean;
   plainText: string;
   rotated: string;
 };
 
 type Failure = {
   target: Column;
-  rowId: string;
+  rowId: string | boolean;
   alreadyNewKey: boolean;
 };
 
@@ -252,7 +272,7 @@ async function main() {
       // Holds off other writers (a still-running API) until the commit, while
       // leaving reads alone. Gives up rather than queue behind a writer.
       await sql`set local lock_timeout = '10s'`.execute(trx);
-      await sql`lock table user_totp_credentials, creator_payment_configs, ai_settings, self_host_storage_settings, outgoing_webhook_endpoints in share row exclusive mode`.execute(
+      await sql`lock table ${sql.join(TABLES.map((table) => sql.table(table)))} in share row exclusive mode`.execute(
         trx,
       );
 
@@ -260,7 +280,7 @@ async function main() {
       const failures: Failure[] = [];
 
       for (const target of COLUMNS) {
-        const rows = await sql<{ id: string; payload: string }>`
+        const rows = await sql<{ id: string | boolean; payload: string }>`
           select ${sql.ref(target.key)} as id, ${sql.ref(target.column)} as payload
           from ${sql.table(target.table)}
           where ${sql.ref(target.column)} is not null

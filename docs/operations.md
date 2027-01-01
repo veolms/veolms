@@ -194,11 +194,14 @@ step alone. Run it on the API host so it reads that environment's `.env`.
 `MFA_ENCRYPTION_KEY` encrypts authenticator-app secrets
 (`user_totp_credentials.secret_encrypted`), creator gateway credentials
 (`creator_payment_configs.encrypted_key_id`, `encrypted_key_secret`,
-`encrypted_webhook_secret`) and AI provider keys
+`encrypted_webhook_secret`), AI provider keys
 (`ai_provider_keys.api_key_encrypted`, and Anthropic's copy in
-`ai_settings.api_key_encrypted`). Changing it in `.env` alone makes all of them
-unreadable: authenticator sign-in returns 500 and AI features lose their saved
-keys. Re-encrypt first, with the API stopped:
+`ai_settings.api_key_encrypted`), the storage secret saved by web setup
+(`self_host_storage_settings.secret_access_key_encrypted`) and outgoing webhooks
+(`outgoing_webhook_endpoints.address_encrypted`, `secret_encrypted`,
+`previous_secret_encrypted`). Changing it in `.env` alone makes all of them
+unreadable: authenticator sign-in returns 500, and AI features, storage and
+webhooks lose what was saved. Re-encrypt first, with the API stopped:
 
 ```bash
 OLD_MFA_ENCRYPTION_KEY=… NEW_MFA_ENCRYPTION_KEY=… \
