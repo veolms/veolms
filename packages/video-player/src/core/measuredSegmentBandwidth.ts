@@ -6,8 +6,11 @@ const MEASURED_SEGMENT_MIN_BYTES = 100_000;
  * included), from the browser's own timing of them; null with too few.
  * Shaka's estimate runs far below the link: a lesson whose 1.3 MB 1080p
  * segments arrived in 0.9s was estimated at under 1 Mbps.
+ *
+ * `networkOnly` leaves out pieces the browser had kept: those come in no time,
+ * whatever the line.
  */
-export function measuredSegmentBandwidth(): number | null {
+export function measuredSegmentBandwidth(networkOnly = false): number | null {
   if (typeof performance === "undefined") return null;
   const speeds: number[] = [];
   const entries = performance.getEntriesByType(
@@ -17,6 +20,7 @@ export function measuredSegmentBandwidth(): number | null {
     const entry = entries[index]!;
     if (!/\.(?:m4s|ts|mp4)(?:[?#]|$)/u.test(entry.name)) continue;
     if (entry.encodedBodySize < MEASURED_SEGMENT_MIN_BYTES) continue;
+    if (networkOnly && entry.transferSize === 0) continue;
     const seconds =
       (entry.responseEnd - (entry.requestStart || entry.startTime)) / 1000;
     if (seconds > 0) speeds.push((entry.encodedBodySize * 8) / seconds);

@@ -25,7 +25,7 @@ export function watchStartStill(
     "getSnapshot" | "setStartStill" | "subscribe"
   >,
   loader: Pick<SpriteStoryboardLoader, "still">,
-  lineSpeed: () => number | null = measuredSegmentBandwidth,
+  lineSpeed: () => number | null = () => measuredSegmentBandwidth(true),
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
