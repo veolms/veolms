@@ -152,7 +152,8 @@
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
         "apps/web/tests/journeys/84-late-answers.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
-        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
+        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
+        "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts"
       ]
     },
     {
@@ -270,7 +271,8 @@
         "apps/web/tests/journeys/84-late-answers.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
         "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
-        "apps/web/tests/journeys/106-quiz-student-leaves-the-search.spec.ts"
+        "apps/web/tests/journeys/106-quiz-student-leaves-the-search.spec.ts",
+        "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts"
       ]
     },
     {
