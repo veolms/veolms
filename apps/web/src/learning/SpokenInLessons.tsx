@@ -6,6 +6,7 @@ import {
   HighlightedText,
   SearchHighlightProvider,
 } from "../lib/searchHighlight";
+import { askLessonStart, getLessonMediaKey } from "./askedLessonStart";
 import { formatMediaTime, type CourseSection } from "./courseContent";
 import {
   LESSON_CARD_HOVER_SURFACE,
@@ -37,6 +38,8 @@ function snippetOf(text: string, query: string): string {
 
 interface SpokenInLessonsProps {
   query: string;
+  /** The course in its lessons' media keys. */
+  persistenceKey: string;
   sections: readonly CourseSection[];
   /** Undefined until the first answer. */
   moments: readonly LessonSearchMoment[] | undefined;
@@ -52,6 +55,7 @@ interface SpokenInLessonsProps {
 /** Under the lessons a search finds by name: where its words are said. */
 export const SpokenInLessons = memo(function SpokenInLessons({
   query,
+  persistenceKey,
   sections,
   moments,
   hasMore,
@@ -122,6 +126,10 @@ export const SpokenInLessons = memo(function SpokenInLessons({
                         onPointerDownCapture={notePress}
                         onClick={(event) => {
                           if (endsTextSelection(event)) return;
+                          askLessonStart(
+                            getLessonMediaKey(persistenceKey, lesson[0]),
+                            moment.startSeconds,
+                          );
                           onSelectLesson(lesson[0]);
                           onClose?.();
                         }}

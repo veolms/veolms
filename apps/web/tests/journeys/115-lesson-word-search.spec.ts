@@ -1,8 +1,14 @@
 /**
  * A learner types what they remember the teacher saying, sees the lessons
- * where it was said, and opens one. The subtitles are made up here.
+ * where it was said, and opens one at that moment. The subtitles are made up here.
  */
-import { expect, openLesson, test } from "./support/test";
+import {
+  expect,
+  expectVideoToPlay,
+  openLesson,
+  test,
+  videoPosition,
+} from "./support/test";
 import type { Academy } from "./support/test";
 
 async function courseWithSubtitles(academy: Academy, title: string) {
@@ -52,6 +58,19 @@ test("a learner finds the lesson where something was said, and opens it", async 
 
   await moment.click();
   await expect(page).toHaveURL(/\/lecture-2(?:[?#]|$)/u);
+  await expect(
+    page.getByRole("region", {
+      name: "Lesson video player for Effects in React",
+    }),
+  ).toBeVisible();
+  await expectVideoToPlay(page, 4);
+
+  // In the lesson that is open, the video goes there itself.
+  await box.fill("dekhte");
+  const earlier = await videoPosition(page);
+  await spoken.getByRole("button", { name: /dekhte/u }).click();
+  await expect.poll(() => videoPosition(page)).toBeLessThan(earlier + 1);
+  await expectVideoToPlay(page, 4);
 
   // What is said nowhere is said to be found nowhere.
   await box.fill("kubernetes");

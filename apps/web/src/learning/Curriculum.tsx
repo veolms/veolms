@@ -1650,6 +1650,7 @@ export const Curriculum = memo(function Curriculum({
           {showSpoken ? (
             <SpokenInLessons
               query={activeLessonSearch}
+              persistenceKey={persistenceKey}
               sections={sections}
               moments={spokenMoments}
               hasMore={spoken.data?.hasMore ?? false}
