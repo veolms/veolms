@@ -47,6 +47,7 @@ import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/ThumbsUp";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import type { CourseRole } from "../courses/catalogue";
 import { formatRelativeDate } from "../settings/sessionDisplay";
@@ -3164,6 +3165,7 @@ export function DiscussionsWorkspace({
           }
           aria-labelledby="discussions-title"
         >
+          <StatusBarBand />
           <header className="discussion-hub__header">
             <div>
               <h1 id="discussions-title">Discussions</h1>

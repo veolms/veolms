@@ -762,6 +762,7 @@ export async function updateCourse(
     thumbnail_media_id?: string | null;
     trailer_media_id?: string | null;
     banner_media_id?: string | null;
+    cover_art_media_id?: string | null;
     instructor_alias?: string | null;
     status?: "draft" | "published" | "archived";
     published_at?: Date | null;

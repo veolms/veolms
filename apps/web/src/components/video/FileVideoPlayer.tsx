@@ -16,6 +16,7 @@ import {
 
 import { cn } from "../../lib/utils";
 import {
+  useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
 } from "../../native-bridge";
@@ -130,6 +131,7 @@ export default function FileVideoPlayer({
   const narrow = useNarrowPlayer(boxRef);
   const nativeScreenHandlers = useNativeMediaScreenHandlers();
   const nativeVolume = useNativeMediaVolume();
+  const haptic = useHaptics();
 
   return (
     // Its sound is its own, not the lesson player's saved "muted" (see
@@ -150,6 +152,7 @@ export default function FileVideoPlayer({
         keepControlsVisibleUntilFirstPlay={!autoPlay}
         {...nativeScreenHandlers}
         systemVolume={nativeVolume}
+        onHaptic={haptic}
         ariaLabel={`Video: ${title}`}
         // A menu never wider than the player (18rem in a narrow one ran
         // past its left edge), its rows narrowing with it.
