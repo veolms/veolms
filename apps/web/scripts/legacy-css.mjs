@@ -273,9 +273,8 @@ function bumpSelector(selector, count) {
 }
 
 function insertBeforePseudoElement(selector, text) {
-  const pseudoElement = /::|:(?:before|after|first-line|first-letter)\b/u.exec(
-    selector,
-  );
+  const pseudoElement =
+    /(?<!\\)(?:::|:(?:before|after|first-line|first-letter)\b)/u.exec(selector);
   if (!pseudoElement) return selector + text;
   return (
     selector.slice(0, pseudoElement.index) +
