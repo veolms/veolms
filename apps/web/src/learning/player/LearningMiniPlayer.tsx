@@ -56,6 +56,7 @@ import { createLearningLessonVideoSource } from "./lessonVideoSource";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { useAuthStore } from "../../store/auth.store";
 import { useLearningMiniPlayerGestures } from "./useLearningMiniPlayerGestures";
+import { useLastingPlaybackFailure } from "./useLastingPlaybackFailure";
 import { useMiniPlayerSwipeVolume } from "./useMiniPlayerSwipeVolume";
 import { MINI_PLAYER_THEME } from "./useLearningPlayerTheme";
 import {
@@ -86,6 +87,8 @@ import {
 } from "../courseContent";
 import { adaptCourseOverviewToCurriculum } from "../courseCurriculumAdapter";
 import { useLearningCourse } from "../useLearningCourse";
+import { getCourseCoverArtUrl } from "../../courses/courseMedia";
+import { useNowPlaying } from "../../native-bridge";
 
 const EMPTY_CURRICULUM_SECTIONS: CourseSection[] = [];
 
@@ -207,9 +210,10 @@ export function LearningMiniPlayer({
   );
 
   const selectedLesson = session.selectedLesson ?? 1;
-  const { data: courseOverview } = useLearningCourse(session.courseSlug, {
-    enabled: Boolean(session.courseSlug),
-  });
+  const { data: courseOverview, isLoading: isCourseLoading } =
+    useLearningCourse(session.courseSlug, {
+      enabled: Boolean(session.courseSlug),
+    });
   const adaptedCurriculum = useMemo(
     () =>
       courseOverview ? adaptCourseOverviewToCurriculum(courseOverview) : null,
@@ -467,9 +471,12 @@ export function LearningMiniPlayer({
     return () => window.clearInterval(interval);
   }, [progressTarget]);
 
+  const { failed: videoFailed, noteEvent: notePlaybackFailure } =
+    useLastingPlaybackFailure(session.mediaKey);
   const handleEvent = useCallback(
     (event: VideoPlayerEvent) => {
       trackWatchTime(event);
+      notePlaybackFailure(event);
       if (event.type === "timeupdate") {
         currentTimeRef.current = event.detail.currentTime;
         // Saved as the lesson plays, not only on pause: a reload or a
@@ -517,6 +524,7 @@ export function LearningMiniPlayer({
     },
     [
       completePreparation,
+      notePlaybackFailure,
       persistCurrentTime,
       progressTarget,
       recordProgress,
@@ -654,6 +662,19 @@ export function LearningMiniPlayer({
   const awaitingPlaybackBootstrap =
     needsPlaybackBootstrap && settledBootstrap === null;
   const playbackBootstrap = settledBootstrap?.bootstrap ?? null;
+  // Named once the course, which has the picture, is known. A reading, or a
+  // lesson this viewer may not watch or whose video failed, plays nothing.
+  useNowPlaying(
+    reading || settledBootstrap?.refused || videoFailed
+      ? null
+      : isCourseLoading || awaitingPlaybackBootstrap
+        ? undefined
+        : {
+            title: session.lessonTitle,
+            subtitle: session.courseTitle,
+            artworkUrl: getCourseCoverArtUrl(courseOverview?.course),
+          },
+  );
   const playerSource = useMemo<VideoSource>(() => {
     if (
       !playbackBootstrap ||

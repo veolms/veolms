@@ -59,11 +59,17 @@ export type {
   VideoEngineFactory,
   VideoPlayerHandle,
 } from "./react/PlayerRoot";
+export type {
+  PlayerHapticEffect,
+  PlayerHapticHandler,
+} from "./react/playerHaptics";
 export { PlayerChromePreview } from "./react/PlayerChromePreview";
 export type { PlayerChromePreviewProps } from "./react/PlayerChromePreview";
 export { PlayerMedia } from "./react/PlayerMedia";
 export type { PlayerMediaProps } from "./react/PlayerMedia";
 export { usePlayerController } from "./react/context";
+export type { PlayerController } from "./react/PlayerController";
+export { lockLandscapeWithRetry } from "./react/orientationLock";
 export {
   useChapters,
   useCurrentTime,
@@ -115,10 +121,13 @@ export { useLoaderVisible } from "./react/loaderVisibility";
 export { usePlayerMobileInteraction } from "./react/PlayerInteractionMode";
 export type { PlayerInteractionMode } from "./react/PlayerInteractionMode";
 export {
+  canUseElementFullscreen,
+  enterPageFullscreen,
   exitPageFullscreen,
   getPageFullscreenElement,
   isPageFullscreenTurned,
   PAGE_FULLSCREEN_CHANGE_EVENT,
+  toPlayerPoint,
 } from "./react/pageFullscreen";
 export type {
   PlayerPresentationEvent,

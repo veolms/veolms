@@ -7,6 +7,7 @@ import { hasVideoEdits } from "@veolms/image-editor";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { useHaptics } from "../../native-bridge";
 import type { OutgoingFile } from "../../services/chat";
 import { useMediaEdits } from "../../store/chatMediaEdits.store";
 import { hideScrollbar } from "./controls";
@@ -84,6 +85,7 @@ export function ThumbStrip({
   const [dragging, setDragging] = useState<{ id: string; dx: number } | null>(
     null,
   );
+  const haptic = useHaptics();
   useEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;
@@ -169,7 +171,7 @@ export function ThumbStrip({
             if (event.pointerType === "touch") {
               start.timer = setTimeout(() => {
                 start.started = true;
-                navigator.vibrate?.(10);
+                haptic("drag-start", 10);
                 setDragging({ id: file.localId, dx: 0 });
               }, 260);
             }

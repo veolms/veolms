@@ -189,3 +189,17 @@ export async function softDeleteBundle(database: Executor, bundleId: string) {
     .returningAll()
     .executeTakeFirst();
 }
+
+/** Which of these pictures a bundle uses. */
+export async function findMediaIdsUsedByBundles(
+  database: Executor,
+  mediaIds: string[],
+) {
+  const rows = await database
+    .selectFrom("course_bundles")
+    .select("thumbnail_media_id")
+    .where("thumbnail_media_id", "in", mediaIds)
+    .where("deleted_at", "is", null)
+    .execute();
+  return rows.map((row) => row.thumbnail_media_id);
+}

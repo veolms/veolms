@@ -6,7 +6,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { LESSON_CONTENT_MIME_TYPES, MEDIA_MAX_SIZES } from "@veolms/contracts";
+import {
+  COURSE_COVER_ART,
+  LESSON_CONTENT_MIME_TYPES,
+  MEDIA_MAX_SIZES,
+} from "@veolms/contracts";
 import { cropPictureToFile, loadImage } from "../../../lib/crop-picture";
 
 // Needed only once a picture is picked, so it is not part of the editor.
@@ -15,17 +19,36 @@ const PictureAdjustDialog = lazy(() =>
   loadDialog().then((module) => ({ default: module.PictureAdjustDialog })),
 );
 
+interface PictureShape {
+  aspect: number;
+  maxWidth: number;
+  /** The kept part must have at least this many pixels across. */
+  minWidth?: number;
+  /** What see-through parts are filled with. */
+  background?: string;
+}
+
 /** The shapes pictures are adjusted to on upload. */
 export const PICTURE_SHAPES = {
   /** The course banner: 3:1, 1920 × 640. */
   banner: { aspect: 3, maxWidth: 1920 },
   /** A course or lesson thumbnail: 16:9, 1280 × 720. */
   thumbnail: { aspect: 16 / 9, maxWidth: 1280 },
-} as const;
+  /** A course's cover art: a square the phone draws without the page. */
+  coverArt: {
+    aspect: 1,
+    maxWidth: COURSE_COVER_ART.storedSide,
+    minWidth: COURSE_COVER_ART.minSide,
+    background: "#fff",
+  },
+} as const satisfies Record<string, PictureShape>;
+
+const MAX_ZOOM = 3;
 
 interface Pending {
   file: File;
   url: string;
+  maxZoom: number;
   /** What had focus when the picture was picked; gets it back afterwards. */
   opener: Element | null;
   /** Which pick this is; a later pick or `cancel` makes it stale. */
@@ -65,6 +88,10 @@ function restoreFocus(opener: Element | null) {
  * straight to `onReady`, so the upload's own message shows. Render `dialog`
  * once.
  *
+ * A shape with a least size cannot be sent unadjusted: with `onRefused`, a
+ * picture too small for it, or one that cannot be shown or adjusted, is
+ * refused there with the reason instead of going to `onReady`.
+ *
  * `onReady` is the editor's latest upload, read when the picture is ready,
  * not when it was picked. A pick belongs to its `scope` (the course being
  * edited): when that changes, or on `cancel()` (the picture was removed, or
@@ -76,8 +103,14 @@ export function usePictureAdjust(options: {
   description: string;
   scope?: string | null;
   onReady: (adjusted: File) => void;
+  onRefused?: (reason: string) => void;
 }) {
-  const { shape, title, description, scope } = options;
+  const { title, description, scope } = options;
+  const shape: PictureShape = PICTURE_SHAPES[options.shape];
+  const shapeRef = useRef(shape);
+  shapeRef.current = shape;
+  const onRefusedRef = useRef(options.onRefused);
+  onRefusedRef.current = options.onRefused;
   const onReadyRef = useRef(options.onReady);
   onReadyRef.current = options.onReady;
   const [pending, setPending] = useState<Pending | null>(null);
@@ -118,6 +151,7 @@ export function usePictureAdjust(options: {
   }, [scope, cancel]);
 
   const request = useCallback((file: File) => {
+    const { aspect, minWidth } = shapeRef.current;
     // Every pick counts, also one that skips the dialog: it cancels an earlier one still reading.
     const turn = ++latest.current;
     const adjustable =
@@ -134,18 +168,59 @@ export function usePictureAdjust(options: {
     const opener = document.activeElement;
     // Everything that can fail happens before the dialog opens, so it is
     // never left blank or crashing the editor.
-    Promise.all([loadImage(url), loadDialog()]).then(
-      () => {
+    const dialogLoads = loadDialog().then(
+      () => true,
+      () => false,
+    );
+    Promise.all([loadImage(url), dialogLoads]).then(
+      ([image, dialogLoaded]) => {
         if (!mounted.current || turn !== latest.current) {
           URL.revokeObjectURL(url);
           return;
         }
+        // The frame's width in the picture's own pixels, not zoomed in.
+        const frameWidth = Math.min(
+          image.naturalWidth,
+          image.naturalHeight * aspect,
+        );
+        if (minWidth && frameWidth < minWidth && onRefusedRef.current) {
+          URL.revokeObjectURL(url);
+          onRefusedRef.current(
+            `This picture is too small (${image.naturalWidth} × ${image.naturalHeight}). Choose one that is at least ${minWidth} × ${Math.round(minWidth / aspect)} pixels.`,
+          );
+          return;
+        }
+        if (!dialogLoaded) {
+          URL.revokeObjectURL(url);
+          if (onRefusedRef.current) {
+            onRefusedRef.current(
+              "The picture editor could not load. Check your connection and choose the picture again. If this keeps happening, reload the page.",
+            );
+          } else {
+            onReadyRef.current(file);
+          }
+          return;
+        }
         setError(null);
-        setPending({ file, url, opener, turn });
+        setPending({
+          file,
+          url,
+          opener,
+          turn,
+          // Zooming in further would keep too few pixels.
+          maxZoom: minWidth
+            ? Math.max(1, Math.min(MAX_ZOOM, frameWidth / minWidth))
+            : MAX_ZOOM,
+        });
       },
       () => {
         URL.revokeObjectURL(url);
-        if (mounted.current && turn === latest.current) {
+        if (!mounted.current || turn !== latest.current) return;
+        if (onRefusedRef.current) {
+          onRefusedRef.current(
+            "This picture could not be opened. Please choose another one.",
+          );
+        } else {
           onReadyRef.current(file);
         }
       },
@@ -157,7 +232,9 @@ export function usePictureAdjust(options: {
       <PictureAdjustDialog
         key={pending.url}
         imageUrl={pending.url}
-        aspect={PICTURE_SHAPES[shape].aspect}
+        aspect={shape.aspect}
+        maxZoom={pending.maxZoom}
+        background={shape.background}
         title={title}
         description={description}
         isSaving={working}
@@ -169,8 +246,9 @@ export function usePictureAdjust(options: {
           cropPictureToFile(
             pending.url,
             area,
-            PICTURE_SHAPES[shape].maxWidth,
+            shape.maxWidth,
             pending.file.name,
+            shape.background,
           )
             .then((adjusted) => {
               // Removed, replaced or left meanwhile: nothing to send.

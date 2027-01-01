@@ -21,6 +21,12 @@
     ".claude/**",
     "**/*.md"
   ],
+  "sharedWeb": [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+    "apps/web/tests/journeys/04-learning-progress.spec.ts",
+    "apps/web/tests/journeys/09-students-search.spec.ts"
+  ],
   "areas": [
     {
       "name": "sign-in",
@@ -34,7 +40,13 @@
     },
     {
       "name": "video player",
-      "paths": ["apps/web/src/learning/player/**", "packages/video-player/**"],
+      "paths": [
+        "apps/web/src/learning/player/**",
+        "apps/web/src/components/video/ScreenLock.tsx",
+        "apps/web/src/components/video/screenLockGuard.ts",
+        "apps/web/src/components/video/usePhone.ts",
+        "packages/video-player/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/02-watching-lessons.spec.ts",
@@ -51,7 +63,8 @@
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
-        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
+        "apps/web/tests/journeys/104-lock-the-screen.spec.ts"
       ]
     },
     {
@@ -77,7 +90,16 @@
         "apps/web/src/learning/*.ts",
         "apps/web/src/learning/*.tsx",
         "apps/web/src/learning/workspace/**",
-        "apps/web/src/learning/upgrade/**"
+        "apps/web/src/learning/upgrade/**",
+        "apps/web/src/learning/*.css",
+        "apps/web/src/routes/learning*",
+        "apps/web/src/shell/academyRouteChunkUrls.ts",
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/components/splitFrame*",
+        "apps/web/src/components/split-frame*",
+        "apps/web/vite.config.ts",
+        "apps/web/react-router.config.ts",
+        "apps/web/scripts/**"
       ],
       "flows": [],
       "journeys": [
@@ -139,12 +161,16 @@
         "apps/web/tests/journeys/08-support-queue.spec.ts",
         "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
         "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
-        "apps/web/tests/journeys/87-support-remembers.spec.ts"
+        "apps/web/tests/journeys/87-support-remembers.spec.ts",
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
       ]
     },
     {
       "name": "chat",
-      "paths": ["apps/web/src/chat/**"],
+      "paths": [
+        "apps/web/src/chat/**",
+        "apps/web/tests/journeys/chat-viewer/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/15-assistant.spec.ts",
@@ -157,7 +183,8 @@
         "apps/web/tests/journeys/25-chat-voice-messages.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts",
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
-        "apps/web/tests/journeys/76-chat-double-tap.spec.ts"
+        "apps/web/tests/journeys/76-chat-double-tap.spec.ts",
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
       ]
     },
     {
@@ -510,6 +537,14 @@
       "journeys": ["apps/web/tests/journeys/97-webhooks.spec.ts"]
     },
     {
+      "name": "lock screen player",
+      "paths": ["apps/web/src/native-bridge/nowPlaying.ts"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+      ]
+    },
+    {
       "name": "reload after a release",
       "paths": [
         "apps/web/src/bootstrap/bootWatchdog.ts",
@@ -597,13 +632,15 @@
     {
       "name": "phone menu",
       "paths": [
+        "apps/web/src/learning/workspace/CourseLessonsDrawerContent.tsx",
         "apps/web/src/shell/hooks/useShellKeyboardEffects.ts",
         "apps/web/src/shell/mobileBottomNavHidden.ts",
         "apps/web/src/shell/MobileBottomNavigation.tsx"
       ],
       "flows": [],
       "journeys": [
-        "apps/web/tests/journeys/100-phone-menu-first-scroll.spec.ts"
+        "apps/web/tests/journeys/100-phone-menu-first-scroll.spec.ts",
+        "apps/web/tests/journeys/103-lessons-drawer-keeps-the-menu.spec.ts"
       ]
     }
   ]

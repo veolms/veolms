@@ -23,6 +23,7 @@ import {
   getPageFullscreenElement,
   PAGE_FULLSCREEN_CHANGE_EVENT,
 } from "./pageFullscreen";
+import type { PlayerHapticEffect, PlayerHapticHandler } from "./playerHaptics";
 import {
   forwardedVideoEngineEvents,
   type VideoPlayerEvent,
@@ -187,6 +188,7 @@ export class PlayerController {
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
   #systemBrightnessHandler: ((brightness: number) => void) | null = null;
+  #hapticHandler: PlayerHapticHandler | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
@@ -195,6 +197,7 @@ export class PlayerController {
   #mediaWaitError: VideoEngineError | null = null;
   #mediaWaitTimer: ReturnType<typeof setInterval> | null = null;
   #pendingMediaProperties: PendingMediaProperties = {};
+  #fullscreenRequestHandler: (() => void) | null = null;
   #activated = false;
   #destroyed = false;
   /** A reload of a failed video under way (see `retryPassingFailure`). */
@@ -441,6 +444,14 @@ export class PlayerController {
   setPresentationContainer(container: HTMLElement | null): void {
     this.#presentationContainer = container;
     this.#presentationContainerResolver = null;
+  }
+
+  /**
+   * Hands full screen to the page (a viewer that fills the screen with more
+   * than the player): asked for it, the player calls this instead.
+   */
+  setFullscreenRequestHandler(handler: (() => void) | null): void {
+    this.#fullscreenRequestHandler = handler;
   }
 
   setPresentationContainerResolver(
@@ -1125,13 +1136,30 @@ export class PlayerController {
     this.notify();
   }
 
-  setControlsVisible(controlsVisible: boolean): void {
+  setControlsVisible(visible: boolean): void {
+    // Nothing brings the controls up over a locked screen.
+    const controlsVisible = visible && !this.#snapshot.ui.screenLocked;
     if (this.#snapshot.ui.controlsVisible === controlsVisible) return;
     this.updateUi({ controlsVisible });
     this.emit({
       type: "controlsvisibilitychange",
       detail: { visible: controlsVisible },
     });
+  }
+
+  /**
+   * The viewer locked the screen against stray touches: the controls go and
+   * stay away until it is unlocked. (`setControlsLocked` is the opposite: it
+   * keeps the controls up.) The page draws the lock and blocks the input.
+   */
+  setScreenLocked(screenLocked: boolean): void {
+    if (this.#snapshot.ui.screenLocked === screenLocked) return;
+    if (screenLocked) {
+      this.setSettingsView("closed");
+      this.setControlsVisible(false);
+    }
+    this.updateUi({ screenLocked });
+    if (!screenLocked) this.setControlsVisible(true);
   }
 
   /**
@@ -1192,6 +1220,35 @@ export class PlayerController {
     );
     if (this.#snapshot.ui.brightness === clamped) return;
     this.updateUi({ brightness: clamped });
+  }
+
+  /**
+   * Gives the player the page's haptic feedback (`onHaptic`), or takes it
+   * away (`null`).
+   */
+  setHapticHandler(handler: PlayerHapticHandler | null): void {
+    this.#hapticHandler = handler;
+  }
+
+  /**
+   * Plays the feedback for a gesture: the page's handler when it gave one,
+   * otherwise the browser's vibration for `fallbackMs`. Never throws, so a
+   * failing handler cannot stop the gesture that called it; an async
+   * handler's rejection is caught too.
+   */
+  haptic(effect: PlayerHapticEffect, fallbackMs: number): void {
+    if (this.#hapticHandler) {
+      const warn = (error: unknown) =>
+        console.warn("[VideoPlayer] onHaptic failed:", error);
+      try {
+        const result: unknown = this.#hapticHandler(effect, fallbackMs);
+        if (result instanceof Promise) result.catch(warn);
+      } catch (error) {
+        warn(error);
+      }
+      return;
+    }
+    if (typeof navigator !== "undefined") navigator.vibrate?.(fallbackMs);
   }
 
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {
@@ -1348,6 +1405,10 @@ export class PlayerController {
   async enterFullscreen(
     options: { pageFallback?: boolean } = {},
   ): Promise<void> {
+    if (this.#fullscreenRequestHandler) {
+      this.#fullscreenRequestHandler();
+      return;
+    }
     const container =
       this.getPresentationContainer() as WebkitFullscreenElement | null;
     if (!container) return;
@@ -1666,6 +1727,14 @@ export class PlayerController {
       ...this.#snapshot,
       ui: { ...this.#snapshot.ui, ...update },
     };
+    // Some updates bring the controls with them (a scrub, a menu).
+    const { ui } = this.#snapshot;
+    if (ui.screenLocked && ui.controlsVisible) {
+      this.#snapshot = {
+        ...this.#snapshot,
+        ui: { ...ui, controlsVisible: false },
+      };
+    }
     this.notify();
   }
 

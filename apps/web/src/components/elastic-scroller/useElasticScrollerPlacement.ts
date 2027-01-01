@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
+import { useHaptics } from "../../native-bridge";
 
 /**
  * How long the control is held still before it can be moved. Long on
@@ -111,6 +112,7 @@ export function useElasticScrollerPlacement({
   // do there (hold it, move it, drag it to scroll, or hardly move at all).
   // The control is never hidden for being idle while it is being touched.
   const [held, setHeld] = useState(false);
+  const haptic = useHaptics();
   const offsetRef = useRef(offset);
   const pressRef = useRef<{
     pointerId: number;
@@ -212,10 +214,10 @@ export function useElasticScrollerPlacement({
         controlRef.current.abandonPointerGesture();
         setMoveArea(press.area);
         setMoving(true);
-        navigator.vibrate?.(8);
+        haptic("drag-start", 8);
       }, HOLD_TO_MOVE_MS);
     },
-    [scrollportRef],
+    [haptic, scrollportRef],
   );
 
   const handlePointerMove = useCallback(

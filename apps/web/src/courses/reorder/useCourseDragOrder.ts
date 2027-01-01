@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react";
+import { useHaptics } from "../../native-bridge";
 import { moveCourseTo, sameOrder } from "./courseOrder";
 import {
   scrollParentOf,
@@ -49,6 +50,7 @@ export function useCourseDragOrder(
 ) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<string[] | null>(null);
+  const haptic = useHaptics();
   const dragged = useRef<string | null>(null);
   const previewRef = useRef<string[] | null>(null);
   const scroller = useRef<AutoScroller | null>(null);
@@ -217,7 +219,7 @@ export function useCourseDragOrder(
     lastPoint.current = { x: event.clientX, y: event.clientY };
     scroller.current?.update(event.clientY);
     followFinger(event.pointerId);
-    navigator.vibrate?.(12);
+    haptic("drag-start", 12);
   }
 
   /** A handle that drags at once when a finger presses it. */

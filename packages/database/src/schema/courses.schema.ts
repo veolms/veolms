@@ -29,6 +29,8 @@ export interface CourseTable {
   thumbnail_url: string | null;
   trailer_media_id: string | null;
   banner_media_id: string | null;
+  /** The square picture the phone's media controls show while a lesson plays. */
+  cover_art_media_id: string | null;
   instructor_alias: string | null;
   version: Generated<number>;
   created_at: Generated<Date>;

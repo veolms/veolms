@@ -326,7 +326,7 @@ export function usePlayerZoomGestures(
         scale >= pinch.fillScale
       ) {
         pinch.passedFill = true;
-        navigator.vibrate?.(FILL_PASS_VIBRATION_MS);
+        controller.haptic("tick", FILL_PASS_VIBRATION_MS);
       }
       controller.setZoomState({
         feedbackVisible: true,
@@ -386,7 +386,7 @@ export function usePlayerZoomGestures(
         panX = 0;
         panY = 0;
         transitioning = true;
-        navigator.vibrate?.(SNAP_VIBRATION_MS);
+        controller.haptic("tick", SNAP_VIBRATION_MS);
       }
 
       pinchRef.current = null;
