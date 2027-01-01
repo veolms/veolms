@@ -68,7 +68,8 @@
         "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
         "apps/web/tests/journeys/108-player-errors.spec.ts",
         "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
-        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
+        "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts"
       ]
     },
     {
@@ -154,6 +155,7 @@
         "apps/web/tests/journeys/84-late-answers.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
+        "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts",
         "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts"
       ]
     },
@@ -212,7 +214,8 @@
         "apps/web/tests/journeys/105-veo-draft-reply.spec.ts",
         "apps/web/tests/journeys/106-veo-chats.spec.ts",
         "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts",
-        "apps/web/tests/journeys/109-support-developer-task.spec.ts"
+        "apps/web/tests/journeys/109-support-developer-task.spec.ts",
+        "apps/web/tests/journeys/105-live-and-support-do-not-mislead.spec.ts"
       ]
     },
     {
@@ -468,7 +471,8 @@
         "apps/web/tests/journeys/81-published-workshop-waits.spec.ts",
         "apps/web/tests/journeys/83-change-and-cancel-meeting.spec.ts",
         "apps/web/tests/journeys/92-live-remember.spec.ts",
-        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts"
+        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts",
+        "apps/web/tests/journeys/105-live-and-support-do-not-mislead.spec.ts"
       ]
     },
     {

@@ -36,6 +36,9 @@ interface OrderRowLike {
 interface AdminOrderRowLike extends OrderRowLike {
   discount_amount: number;
   after_commission_amount: number | null;
+  settlement_amount: number | null;
+  settlement_currency: string | null;
+  settlement_estimated: boolean;
   paid_at: Date | null;
 }
 
@@ -198,6 +201,14 @@ export function toAdminOrder(
     refundedAmount: related.refundedAmount ?? 0,
     // Already stored in minor units.
     afterCommissionAmount: row.after_commission_amount ?? null,
+    settlement:
+      row.settlement_amount !== null && row.settlement_currency
+        ? {
+            amount: row.settlement_amount,
+            currency: row.settlement_currency,
+            estimated: row.settlement_estimated,
+          }
+        : null,
     items: items.map(toOrderItemSummary),
     paidAt: row.paid_at,
     createdAt: row.created_at,

@@ -36,7 +36,7 @@ async function learnerInLesson(page: Page, academy: Academy) {
   await academy.giveCourse(learner, course);
   await openLesson(page, course, 1);
   await expect(
-    page.getByRole("button", { name: /^1\. Lesson 1/u }),
+    page.getByRole("link", { name: /^1\. Lesson 1/u }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Open discussion composer" }),

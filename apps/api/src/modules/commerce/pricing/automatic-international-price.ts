@@ -1,3 +1,4 @@
+import { REVENUE_DISPLAY_CURRENCIES } from "@veolms/contracts";
 import { config } from "../../../config.ts";
 
 /**
@@ -29,22 +30,13 @@ const RATE_KEPT_MS = 6 * 60 * 60 * 1000;
 const RATE_REQUEST_TIMEOUT_MS = 5000;
 
 /**
- * Public sources of the day's USD/INR rate, asked in turn. Each gives
- * rupees per dollar, or nothing.
+ * Public sources of the day's rates, asked in turn. Each answers
+ * `{ rates: { INR: 88.1, ... } }`, units per dollar.
  */
-const RATE_SOURCES: ReadonlyArray<{
-  url: string;
-  read: (body: unknown) => unknown;
-}> = [
-  {
-    // European Central Bank reference rates, through Frankfurter.
-    url: "https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR",
-    read: (body) => (body as { rates?: { INR?: unknown } })?.rates?.INR,
-  },
-  {
-    url: "https://open.er-api.com/v6/latest/USD",
-    read: (body) => (body as { rates?: { INR?: unknown } })?.rates?.INR,
-  },
+const RATE_SOURCES: readonly string[] = [
+  // European Central Bank reference rates, through Frankfurter.
+  `https://api.frankfurter.dev/v1/latest?base=USD&symbols=${REVENUE_DISPLAY_CURRENCIES.filter((code) => code !== "USD").join(",")}`,
+  "https://open.er-api.com/v6/latest/USD",
 ];
 
 /** A rate outside this range is a broken answer, not a market move. */
@@ -59,6 +51,11 @@ export interface ExchangeRates {
    * answers and none was fetched before.
    */
   inrPerUsd(): Promise<number | null>;
+  /**
+   * The same for every currency revenue can be shown in, dollars included.
+   * A currency without a rate is left out.
+   */
+  perUsd(): Promise<Record<string, number>>;
 }
 
 export function createExchangeRates({
@@ -70,18 +67,26 @@ export function createExchangeRates({
   fetchImpl?: typeof fetch;
   now?: () => number;
 } = {}): ExchangeRates {
-  let kept: { rate: number; at: number } | null = null;
+  let kept: { rates: Record<string, number>; at: number } | null = null;
 
-  async function fetchRate(): Promise<number | null> {
+  async function fetchRates(): Promise<Record<string, number> | null> {
     for (const source of RATE_SOURCES) {
       try {
-        const response = await fetchImpl(source.url, {
+        const response = await fetchImpl(source, {
           headers: { Accept: "application/json" },
           signal: AbortSignal.timeout(RATE_REQUEST_TIMEOUT_MS),
         });
         if (!response.ok) continue;
-        const rate = source.read(await response.json());
-        if (isPlausibleRate(rate)) return rate;
+        const answer = (
+          (await response.json()) as { rates?: Record<string, unknown> } | null
+        )?.rates;
+        if (!answer || !isPlausibleRate(answer.INR)) continue;
+        const rates: Record<string, number> = {};
+        for (const code of REVENUE_DISPLAY_CURRENCIES) {
+          const rate = code === "USD" ? 1 : answer[code];
+          if (typeof rate === "number" && rate > 0) rates[code] = rate;
+        }
+        return rates;
       } catch {
         // The next source.
       }
@@ -89,17 +94,24 @@ export function createExchangeRates({
     return null;
   }
 
+  async function currentRates(): Promise<Record<string, number> | null> {
+    if (kept && now() - kept.at < RATE_KEPT_MS) return kept.rates;
+    const rates = await fetchRates();
+    if (rates) kept = { rates, at: now() };
+    // Older rates are better than none.
+    return kept?.rates ?? null;
+  }
+
   return {
     async inrPerUsd() {
-      if (fixedRate) return fixedRate;
-      if (kept && now() - kept.at < RATE_KEPT_MS) return kept.rate;
-      const rate = await fetchRate();
-      if (rate !== null) {
-        kept = { rate, at: now() };
-        return rate;
-      }
-      // An older rate is better than none.
-      return kept?.rate ?? null;
+      return fixedRate ?? (await currentRates())?.INR ?? null;
+    },
+    async perUsd() {
+      return {
+        USD: 1,
+        ...(await currentRates()),
+        ...(fixedRate ? { INR: fixedRate } : {}),
+      };
     },
   };
 }

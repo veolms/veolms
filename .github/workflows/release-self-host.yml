@@ -137,7 +137,8 @@ jobs:
           # Old releases rewrite get.sh while it runs and read on at the old length.
           [ "$(wc -c < deploy/get.sh)" -le 10760 ]
           sh -n deploy/helper.sh
-          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh
+          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh deploy/test-install.sh
+          bash deploy/test-install.sh
 
       - name: Pack the kit
         run: |
