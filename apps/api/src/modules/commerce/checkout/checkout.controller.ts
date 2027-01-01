@@ -2,12 +2,15 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
   CheckoutPreviewRequest,
   CreateCheckoutOrderRequest,
+  EmiPlansQuery,
+  PaymentGateways,
 } from "@veolms/contracts";
 import type { CheckoutService } from "./checkout.service.ts";
 import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
 import { readVisitorId } from "../../campaign-tracking/index.ts";
 import { pricingRegionForCountry } from "../shared/pricing-region.ts";
+import { listEmiPlans } from "./emi.ts";
 import type { PlatformSettingsService } from "../../platform/index.ts";
 
 /**
@@ -34,8 +37,10 @@ function buyerCountry(request: FastifyRequest): string | null {
 export function createCheckoutController({
   service,
   platformSettings,
+  paymentGateways,
 }: {
   service: CheckoutService;
+  paymentGateways: PaymentGateways;
   platformSettings: Pick<
     PlatformSettingsService,
     "requiresVerifiedPhoneForEnrollment"
@@ -60,6 +65,17 @@ export function createCheckoutController({
     // country to the next.
     reply.header("Cache-Control", "private, no-store");
     return { region: pricingRegionForCountry(country), country };
+  }
+
+  /** For showing only, by the gateway this visitor's checkout would open. */
+  async function getEmiPlans(
+    request: FastifyRequest<{ Querystring: EmiPlansQuery }>,
+  ) {
+    return await listEmiPlans(
+      paymentGateways.forCountry(buyerCountry(request)),
+      request.query,
+      (err) => request.log.warn({ err }, "EMI plans could not be listed"),
+    );
   }
 
   async function createOrder(
@@ -103,6 +119,7 @@ export function createCheckoutController({
   return {
     previewCheckout,
     getPricingRegion,
+    getEmiPlans,
     createOrder,
     releaseCheckoutOrder,
   };
