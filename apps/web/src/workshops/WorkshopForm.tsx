@@ -210,7 +210,7 @@ export function WorkshopForm({
   const tells = waiting ? waiting.tells : 0;
 
   const submit = async () => {
-    const request = workshopRequest(form);
+    const request = workshopRequest(form, workshop && base);
     if ("field" in request) {
       setProblem(request);
       if (UNDER_MORE.includes(request.field)) setMore(true);
@@ -306,6 +306,8 @@ export function WorkshopForm({
         description:
           "Your changes to this workshop are not saved yet. If you leave, they are lost.",
         confirmLabel: "Leave",
+        // As the question of the panel itself.
+        cancelLabel: "Stay",
       },
       onCancel,
     );

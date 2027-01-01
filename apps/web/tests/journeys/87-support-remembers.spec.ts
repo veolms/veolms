@@ -307,8 +307,10 @@ for (const [size, width] of [
         name === "Support"
           ? "Remember the double payment"
           : "Remember the dark theme";
+      const panelName =
+        name === "Support" ? "Report details" : "Feedback details";
       const report = page
-        .locator('[aria-label="Report details"]')
+        .locator(`[aria-label="${panelName}"]`)
         .getByRole("heading", { name: words });
       const open = async () => {
         await page
@@ -368,11 +370,16 @@ for (const [size, width] of [
     test.slow();
     await page.setViewportSize({ width, height: 850 });
     const { lag, theme } = await openTheQueue(page, academy);
-    const panel = page.locator('[aria-label="Report details"]');
-    for (const [path, id, words] of [
-      ["/support-inbox", lag, "Remember the lagging video"],
-      ["/support-inbox/feedback", theme, "Remember the dark theme"],
+    for (const [path, id, words, panelName] of [
+      ["/support-inbox", lag, "Remember the lagging video", "Report details"],
+      [
+        "/support-inbox/feedback",
+        theme,
+        "Remember the dark theme",
+        "Feedback details",
+      ],
     ] as const) {
+      const panel = page.locator(`[aria-label="${panelName}"]`);
       await page.goto("/students");
       await title(page, "Students");
       await page.goto(`${path}?ticket=${id}`);
@@ -1372,6 +1379,8 @@ test("an old link with the whole report id still opens that report", async ({
 
   await page.goto(`/support-inbox/feedback?ticket=${theme}`);
   await expect(
-    panel.getByRole("heading", { name: "Remember the dark theme" }),
+    page
+      .locator('[aria-label="Feedback details"]')
+      .getByRole("heading", { name: "Remember the dark theme" }),
   ).toBeVisible();
 });

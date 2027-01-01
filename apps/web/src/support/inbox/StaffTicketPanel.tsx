@@ -1,5 +1,8 @@
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
-import type { SupportTicketDetail } from "@veolms/contracts/support";
+import type {
+  SupportTicketDetail,
+  SupportTicketKind,
+} from "@veolms/contracts/support";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { shortId } from "../../components/addressIds";
@@ -21,6 +24,8 @@ import type { TicketField } from "./TicketProperties";
 import type { RowChange } from "./TicketRow";
 
 export interface StaffTicketPanelProps {
+  /** The page it is opened from. */
+  kind: SupportTicketKind;
   /** The report or feedback shown; none while nothing is open. */
   ticketId: string | null;
   /** Its reference, shown in the panel's header while it loads. */
@@ -37,6 +42,7 @@ export interface StaffTicketPanelProps {
 
 /** The report or feedback opened from Support, beside the list. */
 export function StaffTicketPanel({
+  kind,
   ticketId,
   ticketNumber,
   canManage,
@@ -46,10 +52,11 @@ export function StaffTicketPanel({
   onReopen,
   step,
 }: StaffTicketPanelProps) {
+  const noun = kind === "feedback" ? "feedback" : "report";
   return (
     <SidePanel
       itemId={ticketId}
-      noun="report"
+      noun={noun}
       storageKey="veolms-support-panel-width"
       onTablet="narrow"
       onClose={onClose}
@@ -58,6 +65,7 @@ export function StaffTicketPanel({
     >
       {ticketId && (
         <PanelContent
+          noun={noun}
           ticketId={ticketId}
           ticketNumber={ticketNumber}
           canManage={canManage}
@@ -72,6 +80,7 @@ export function StaffTicketPanel({
 
 /** The header and the ticket below it. */
 function PanelContent({
+  noun,
   ticketId,
   ticketNumber,
   canManage,
@@ -82,6 +91,7 @@ function PanelContent({
   StaffTicketPanelProps,
   "ticketNumber" | "canManage" | "busy" | "onChange"
 > & {
+  noun: string;
   ticketId: string;
   onOpenRepeat: (ticketId: string) => void;
 }) {
@@ -144,7 +154,8 @@ function PanelContent({
           </div>
         ) : !ticket.data ? (
           <LoadError
-            subject="this ticket"
+            named
+            subject={`this ${noun}`}
             error={ticket.error}
             onRetry={() => void ticket.refetch()}
           />
