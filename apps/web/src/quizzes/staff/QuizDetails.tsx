@@ -66,7 +66,7 @@ export function QuizDetails({
     <div className={panelCardClasses}>
       {canChange && quiz.status !== "archived" ? (
         <StatusMenu
-          value={quiz.status}
+          quiz={quiz}
           onPick={onStatus}
           trigger={
             <button

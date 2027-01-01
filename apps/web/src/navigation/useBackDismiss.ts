@@ -32,7 +32,7 @@ let steppingBeneath = false;
  * one it takes away. Layers opened then are held and get theirs afterwards.
  */
 let closingStepPending = false;
-let closingStepTimer = 0;
+let stopWatchingClosingStep = () => {};
 const heldEntryIds = new Set<string>();
 
 /**
@@ -41,6 +41,8 @@ const heldEntryIds = new Set<string>();
  * that stayed on the screen has lost its address.
  */
 let undoingStep = false;
+/** The entry that step forward leads to: the page on the screen. */
+let undoneIndex = -1;
 
 const getOverlayHistoryEntryId = (state: unknown) => {
   if (typeof state !== "object" || state === null) return null;
@@ -61,6 +63,24 @@ let writtenAbove: {
 export const getHistoryIndex = () => {
   const { idx } = (window.history.state ?? {}) as { idx?: unknown };
   return typeof idx === "number" ? idx : -1;
+};
+
+/**
+ * For a step that may never arrive: an entry pushed meanwhile cancels it. Runs
+ * `goOn` then. Still on the same entry it is only late, on a busy phone by
+ * seconds: asked for again, one press went back twice, past the list.
+ */
+const ifStepIsLost = (goOn: () => void) => {
+  const place = () =>
+    `${getHistoryIndex()} ${getOverlayHistoryEntryId(window.history.state)}`;
+  const from = place();
+  let seconds = 0;
+  const timer = window.setInterval(() => {
+    if (++seconds < 10 && place() === from) return;
+    window.clearInterval(timer);
+    goOn();
+  }, 1000);
+  return () => window.clearInterval(timer);
 };
 
 /** The entry is an item opened from its list, so the list is the one before. */
@@ -147,8 +167,27 @@ export const handAddressDownFromLayers = () => {
   const go = history.go.bind(history);
   history.go = (delta) => {
     // Called while a step arrives: the router's undoing, not a move of a page.
-    if (delta && window.event?.type === "popstate") waitForUndoneStep();
-    go(delta);
+    if (!delta || window.event?.type !== "popstate") {
+      go(delta);
+      return;
+    }
+    if (!undoingStep) waitForUndoneStep(getHistoryIndex() + delta);
+    // One more Back came before that step: the router counts from there, and
+    // would step on, away from the page on the screen.
+    const steps = undoneIndex - getHistoryIndex() || delta;
+    // With one more Back still on its way `go` counts from where that leads,
+    // and ends on this same entry. A step to the entry itself does not.
+    const { navigation } = window;
+    const entry =
+      navigation?.entries()[(navigation.currentEntry?.index ?? -1) + steps];
+    if (!entry) {
+      go(steps);
+      return;
+    }
+    const { committed, finished } = navigation.traverseTo(entry.key);
+    // Cut off by the next step: nothing to do.
+    committed?.catch(() => {});
+    finished?.catch(() => {});
   };
   history.pushState = (...entry) => {
     pushState(...entry);
@@ -232,28 +271,33 @@ const addHeldEntries = () => {
 
 const endClosingStep = () => {
   closingStepPending = false;
-  window.clearTimeout(closingStepTimer);
+  stopWatchingClosingStep();
   addHeldEntries();
 };
 
-const waitForUndoneStep = () => {
+const waitForUndoneStep = (index: number) => {
   undoingStep = true;
+  undoneIndex = index;
+  const onPopState = () => {
+    if (getHistoryIndex() === index) finish();
+  };
   const finish = () => {
-    window.removeEventListener("popstate", finish);
-    window.clearTimeout(fallbackTimer);
+    window.removeEventListener("popstate", onPopState);
+    stopWatching();
     undoingStep = false;
     addHeldEntries();
     scheduleActiveLayerRestoration();
   };
-  window.addEventListener("popstate", finish);
-  const fallbackTimer = window.setTimeout(finish, 1000);
+  window.addEventListener("popstate", onPopState);
+  const stopWatching = ifStepIsLost(finish);
 };
 
 const stepBackOverEntry = () => {
+  // Asked for already, and only late: a second one would leave the page below.
+  if (closingStepPending || steppingBeneath) return;
   closingStepPending = true;
-  window.clearTimeout(closingStepTimer);
   // Should no `popstate` come, the held layers still get their entries.
-  closingStepTimer = window.setTimeout(endClosingStep, 1000);
+  stopWatchingClosingStep = ifStepIsLost(endClosingStep);
   window.history.back();
 };
 
@@ -297,22 +341,26 @@ const layerHistoryState = (historyState: object, entryId: string) => {
   };
 };
 
+const restoreActiveLayer = () => {
+  if (undoingStep) return;
+  const topmostLayer = getTopmostActiveLayer();
+  if (!topmostLayer) return;
+
+  const [entryId] = topmostLayer;
+  const browserEntryId = getOverlayHistoryEntryId(window.history.state);
+  currentHistoryEntryId = browserEntryId;
+  if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
+
+  pushLayerEntry(entryId);
+};
+
 /** Gives the topmost open layer its Back entry again, if it lost it. */
 export const scheduleActiveLayerRestoration = () => {
   if (activeLayerRestorationFrame !== null) return;
 
   activeLayerRestorationFrame = window.requestAnimationFrame(() => {
     activeLayerRestorationFrame = null;
-    if (undoingStep) return;
-    const topmostLayer = getTopmostActiveLayer();
-    if (!topmostLayer) return;
-
-    const [entryId] = topmostLayer;
-    const browserEntryId = getOverlayHistoryEntryId(window.history.state);
-    currentHistoryEntryId = browserEntryId;
-    if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
-
-    pushLayerEntry(entryId);
+    restoreActiveLayer();
   });
 };
 
@@ -334,8 +382,9 @@ const handlePopState = (event: PopStateEvent) => {
       ];
       if (topmostLayer.dismiss() === false) {
         // Back may have landed on a lower layer's entry, or on a closed
-        // one's: the layer that stays takes its own again either way.
-        if (!itemLeft) scheduleActiveLayerRestoration();
+        // one's: the layer that stays takes its own again either way. At once:
+        // a second quick Back would take the entry under it, the page's own.
+        if (!itemLeft) restoreActiveLayer();
         return;
       }
       activeLayers.delete(topmostEntryId);
@@ -407,14 +456,14 @@ export function beneathBackEntry(navigate: () => void): void {
     if (!steppingBeneath) return;
     steppingBeneath = false;
     window.removeEventListener("popstate", onPopState);
-    window.clearTimeout(fallbackTimer);
+    stopWatching();
     window.setTimeout(navigate, 0);
   };
   const onPopState = () => finish();
   // After the module's own listener, which reads `steppingBeneath`.
   ensureHistoryListener();
   window.addEventListener("popstate", onPopState);
-  const fallbackTimer = window.setTimeout(finish, 1000);
+  const stopWatching = ifStepIsLost(finish);
   window.history.back();
 }
 
@@ -463,12 +512,12 @@ export function afterItemClosed(then: (waited: boolean) => void): void {
 const stepBack = (then: () => void) => {
   const finish = () => {
     window.removeEventListener("popstate", finish);
-    window.clearTimeout(fallbackTimer);
+    stopWatching();
     // The router starts its own move inside this event.
     window.setTimeout(then, 0);
   };
   window.addEventListener("popstate", finish);
-  const fallbackTimer = window.setTimeout(finish, 1000);
+  const stopWatching = ifStepIsLost(finish);
   window.history.back();
 };
 
@@ -489,7 +538,7 @@ export function closeItemStep(showList: () => void): void {
     for (const then of waiting) then(true);
   };
   // A layer over the item (its own frame, a question) goes first. One that
-  // is closing takes its entry away itself, by the next frame.
+  // is closing takes its entry away itself: one step between the two of them.
   const close = (tries: number) => {
     const { state } = window.history;
     const entryId = getOverlayHistoryEntryId(state);
@@ -497,12 +546,13 @@ export function closeItemStep(showList: () => void): void {
       if (tries === 0) finish();
       else if (activeLayers.has(entryId) && !steppingBeneath)
         beneathBackEntry(() => close(tries - 1));
-      else
-        window.setTimeout(() => {
-          if (getOverlayHistoryEntryId(window.history.state) === entryId)
-            stepBack(() => close(tries - 1));
-          else close(tries - 1);
-        }, 50);
+      else {
+        stepBackOverEntry();
+        window.setTimeout(
+          () => close(closingStepPending ? tries : tries - 1),
+          50,
+        );
+      }
       return;
     }
     if (getItemStep(state)?.index === getHistoryIndex()) {
@@ -567,12 +617,12 @@ export function createBackLayer(onDismiss: () => unknown) {
       }
 
       let completed = false;
-      let fallbackTimer = 0;
+      let stopWatching = () => {};
       const finish = () => {
         if (completed) return;
         completed = true;
         window.removeEventListener("popstate", onPopState);
-        window.clearTimeout(fallbackTimer);
+        stopWatching();
         window.setTimeout(afterDismiss, 0);
       };
       // Back can land on another layer's entry that is no longer open (a layer
@@ -588,7 +638,7 @@ export function createBackLayer(onDismiss: () => unknown) {
 
       window.addEventListener("popstate", onPopState);
       if (!held) window.history.back();
-      fallbackTimer = window.setTimeout(finish, 1000);
+      stopWatching = ifStepIsLost(finish);
     },
   };
 }
