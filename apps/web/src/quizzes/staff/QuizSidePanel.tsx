@@ -191,7 +191,7 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
       }
       left.current = null;
     }
-  }, [openId, quizId]);
+  }, [openId, quizId, lesson?.assignmentId]);
   const stepStudent = (to: number) => {
     const next = students[to];
     if (next) openStudent(next.studentId);

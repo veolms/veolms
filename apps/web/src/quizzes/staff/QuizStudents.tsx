@@ -71,7 +71,7 @@ export function QuizStudents({
   return (
     <>
       <div className="-mb-2 flex gap-2.5">
-        <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-(--border) bg-(--card-surface) px-3">
+        <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-(--border) bg-(--card-surface) px-3 focus-within:border-(--accent)">
           <MagnifyingGlass
             size={16}
             aria-hidden="true"

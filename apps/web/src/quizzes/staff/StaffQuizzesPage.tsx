@@ -115,6 +115,8 @@ export function StaffQuizzesPage({
   const { can } = useCapabilities();
   const navigateItem = useItemNavigate();
   const queryClient = useQueryClient();
+  const listLoading = () =>
+    queryClient.isFetching({ queryKey: quizKeys.staff() }) > 0;
   const sidebarPreferences = useExtensionPageSidebarPreferences();
   const filter = useStaffQuizFilters({
     path: openQuiz ? `/quizzes/${openQuiz}` : "/quizzes",
@@ -373,7 +375,7 @@ export function StaffQuizzesPage({
       if (now === quiz.id) showQuiz(null);
       if (!now || now === quiz.id) {
         // With no other row, the search.
-        focusRow(following?.id, quiz.id);
+        focusRow(following?.id, quiz.id, listLoading);
       }
       // The server puts it back on its lessons by the delete's own mark.
       // A refused restore keeps Undo beside the reason.
@@ -384,7 +386,7 @@ export function StaffQuizzesPage({
           .mutateAsync({ id: quiz.id, payload: { assignments: [] } })
           .then(
             () => {
-              focusRow(quiz.id);
+              focusRow(quiz.id, undefined, listLoading);
               void sayWhatCameBack(quiz, undone);
             },
             (error) => say(getApiError(error).message, undo, undone),
@@ -655,13 +657,7 @@ export function StaffQuizzesPage({
           onPlace={onPlace}
           onClose={() => {
             // Opened by a link, the panel has no button to hand the keyboard back to.
-            if (openQuiz)
-              focusRow(
-                openQuiz,
-                undefined,
-                () =>
-                  queryClient.isFetching({ queryKey: quizKeys.staff() }) > 0,
-              );
+            if (openQuiz) focusRow(openQuiz, undefined, listLoading);
             showQuiz(null);
           }}
           onReopen={showQuiz}

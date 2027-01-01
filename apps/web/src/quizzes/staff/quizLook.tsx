@@ -30,8 +30,11 @@ export const QUIZ_STATUS = {
 } as const;
 
 /** Who publishing reaches: a lesson's learners, a note's readers, or nobody. */
-export const publishedNote = (quiz: { lessons: unknown[]; inNote: boolean }) =>
-  quiz.lessons.length
+export const publishedNote = (quiz: {
+  lessons: readonly { live: boolean }[];
+  inNote: boolean;
+}) =>
+  quiz.lessons.some((lesson) => lesson.live)
     ? QUIZ_STATUS.published.note
     : quiz.inNote
       ? "Learners can take it in a note"
