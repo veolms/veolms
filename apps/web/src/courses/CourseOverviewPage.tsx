@@ -29,7 +29,11 @@ import {
   type InternationalCoursePrice,
   type PartialAccessOffer,
 } from "@veolms/contracts";
-import { formatMoney, toMajorUnits } from "@veolms/contracts/commerce/money";
+import {
+  formatMoney,
+  toMajorUnits,
+  toMinorUnits,
+} from "@veolms/contracts/commerce/money";
 import { usePriceRegion } from "./priceRegion";
 import { CoursePriceSwitch } from "./CoursePriceSwitch";
 import {
@@ -82,6 +86,7 @@ import {
   rememberPendingPurchase,
   takePendingPurchase,
 } from "./overview/pendingPurchase";
+import { EmiOffer } from "./overview/emi/EmiOffer";
 import { useCoursePageData } from "./overview/useCoursePageData";
 import { CurriculumIntentContext } from "./overview/curriculumIntent";
 import type { CourseCurriculumPreview } from "./staticCurriculum";
@@ -92,6 +97,7 @@ import { trackAnalyticsEvent } from "../lib/analytics-track";
 import {
   readCheckoutStartError,
   openGatewayCheckout,
+  type EmiChoice,
   PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE,
   paymentWasRefunded,
   type StopGatewayCheckout,
@@ -377,6 +383,7 @@ function CoursePurchaseSection({
   const [phoneGate, setPhoneGate] = useState<{
     amount: number | undefined;
     couponCode: string | undefined;
+    emi: EmiChoice | undefined;
   } | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
@@ -919,12 +926,15 @@ function CoursePurchaseSection({
       phoneChecked = false,
       couponCode: couponOverride,
       resumed = false,
+      emi,
     }: {
       phoneChecked?: boolean;
       /** The coupon to buy with, when it is not (yet) the applied one. */
       couponCode?: string;
       /** Carried on after signing in; the press was counted then. */
       resumed?: boolean;
+      /** The EMI plan chosen; without it the window opens as ever. */
+      emi?: EmiChoice;
     } = {},
   ) => {
     if (isReadOnlyPreview) return;
@@ -954,6 +964,7 @@ function CoursePurchaseSection({
           ...(!isFree && appliedCoupon
             ? { couponCode: appliedCoupon.code }
             : {}),
+          ...(emi ? { emi } : {}),
         });
         onNavigatePage("/login");
       } else setPaymentError("Please log in before enrolling.");
@@ -1075,6 +1086,8 @@ function CoursePurchaseSection({
       stopGatewayCheckoutRef.current = await openGatewayCheckout(
         {
           gateway: order.gateway,
+          // A price that changed since the plan was chosen drops it.
+          ...(emi && emi.amount === order.gateway.amount ? { emi } : {}),
           name: productName,
           description:
             (voluntaryContributionAmount ?? 0) > baseNumericPrice ||
@@ -1137,7 +1150,9 @@ function CoursePurchaseSection({
                 return;
               }
               setPaymentError(
-                "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
+                emi
+                  ? "The payment window was closed before the payment was completed. You can try again whenever you are ready. If your card could not be used for EMI, Pay Now offers the other ways to pay."
+                  : "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
               );
             });
           },
@@ -1174,6 +1189,7 @@ function CoursePurchaseSection({
         setPhoneGate({
           amount: voluntaryContributionAmount,
           couponCode: couponOverride,
+          emi,
         });
         trackAnalyticsEvent("checkout_step", {
           courseId: course.id,
@@ -1223,6 +1239,7 @@ function CoursePurchaseSection({
     }
     void handlePayNow(pending.amount, {
       couponCode: pending.couponCode,
+      emi: pending.emi,
       resumed: true,
     });
   });
@@ -1635,6 +1652,24 @@ function CoursePurchaseSection({
         }
       : undefined;
 
+  // What "Pay Now" would charge, in paise, for the EMI offer beside it.
+  const chargedNow =
+    appliedCoupon?.totalAmount ?? Math.max(voluntaryAmount, baseNumericPrice);
+  const chargedCurrency = appliedCoupon?.currency ?? courseCurrency;
+  const emiAmount =
+    isPaidPurchase &&
+    chargedCurrency === "INR" &&
+    !isPreview &&
+    !isEnrolled &&
+    !pricePending &&
+    !couponTotalIsStale &&
+    !isCustomUnderPrice &&
+    !includingCourse &&
+    Number.isSafeInteger(chargedNow) &&
+    chargedNow > 0
+      ? toMinorUnits(chargedNow, chargedCurrency)
+      : null;
+
   return (
     <CoursePriceBar
       panelRef={buyPanelRef}
@@ -1761,6 +1796,19 @@ function CoursePurchaseSection({
           coursePurchaseCheckoutNote
         )
       }
+      emi={
+        <EmiOffer
+          amount={emiAmount}
+          currency={chargedCurrency}
+          disabled={isPaymentBusy || holdingPay}
+          onChoose={(emi) =>
+            void handlePayNow(
+              voluntaryAmount > baseNumericPrice ? voluntaryAmount : undefined,
+              { emi },
+            )
+          }
+        />
+      }
       guarantee={isPaidPurchase ? coursePurchaseGuarantee : undefined}
     >
       {SUPPORT_AMOUNTS_OFFERED &&
@@ -1792,9 +1840,13 @@ function CoursePurchaseSection({
             }
             onClose={() => setPhoneGate(null)}
             onVerified={() => {
-              const { amount, couponCode } = phoneGate;
+              const { amount, couponCode, emi } = phoneGate;
               setPhoneGate(null);
-              void handlePayNow(amount, { phoneChecked: true, couponCode });
+              void handlePayNow(amount, {
+                phoneChecked: true,
+                couponCode,
+                emi,
+              });
             }}
           />
         </Suspense>
