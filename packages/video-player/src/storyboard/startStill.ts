@@ -55,6 +55,7 @@ export function watchStartStill(
     if (timer !== undefined && opening && lesson !== waiting) {
       clearTimeout(timer);
       timer = undefined;
+      waiting = undefined;
       controller.setStartStill(null);
     }
     if (timer !== undefined) {

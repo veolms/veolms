@@ -20,7 +20,7 @@ export function measuredSegmentBandwidth(networkOnly = false): number | null {
     const entry = entries[index]!;
     if (!/\.(?:m4s|ts|mp4)(?:[?#]|$)/u.test(entry.name)) continue;
     if (entry.encodedBodySize < MEASURED_SEGMENT_MIN_BYTES) continue;
-    if (networkOnly && entry.transferSize === 0) continue;
+    if (networkOnly && entry.transferSize < entry.encodedBodySize) continue;
     const seconds =
       (entry.responseEnd - (entry.requestStart || entry.startTime)) / 1000;
     if (seconds > 0) speeds.push((entry.encodedBodySize * 8) / seconds);

@@ -228,4 +228,16 @@ describe("a lesson being opened", () => {
     player.wait(START_STILL_AFTER_MS);
     assert.deepEqual(player.times, []);
   });
+
+  it("shows none of the lesson before in one where it is turned off", async (t) => {
+    const player = opening(t);
+    player.watch();
+    player.set({ source: { id: "first" }, awaitingPicture: true });
+    player.wait(START_STILL_AFTER_MS);
+    player.set({
+      source: { id: "next", streaming: { stillBeforePicture: false } },
+    });
+    await player.answer();
+    assert.equal(player.still(), null);
+  });
 });

@@ -14,6 +14,8 @@ const piece = (seconds: number, transferSize: number) => ({
 
 it("does not take pieces the browser had kept for a fast line, where asked", (t) => {
   const kept = [piece(0.002, 0), piece(0.002, 0), piece(0.002, 0)];
+  // Asked about at the server and not changed: only its headers came.
+  kept.push(piece(0.05, 300), piece(0.05, 300));
   const come = [piece(2, 250_300), piece(2, 250_300)];
   mock.method(performance, "getEntriesByType", () => [...come, ...kept]);
   t.after(() => mock.restoreAll());
