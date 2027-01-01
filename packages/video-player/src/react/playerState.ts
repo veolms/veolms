@@ -108,6 +108,8 @@ export interface PlayerUiState {
    */
   systemVolume: number | null;
   strainNotice: PlayerStrainNotice | null;
+  /** The picked quality the device does not keep up with (`pickedqualitystrain`). */
+  qualityNotice: { height: number } | null;
   zoom: PlayerZoomState;
   /**
    * Whether the brightness is the screen's (`systemBrightness` on the
@@ -145,6 +147,7 @@ export function createInitialPlayerUiState(): PlayerUiState {
     brightness: MAX_PLAYER_BRIGHTNESS,
     systemVolume: null,
     strainNotice: null,
+    qualityNotice: null,
     zoom: createInitialPlayerZoomState(),
     systemBrightness: false,
   };

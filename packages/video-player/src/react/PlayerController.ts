@@ -303,10 +303,14 @@ export class PlayerController {
         };
         // Slowed down below the speed the strain notice is about: said.
         const strain = this.#snapshot.ui.strainNotice;
-        const ui =
+        let ui =
           strain && media.playbackRate < strain.rate
             ? { ...this.#snapshot.ui, strainNotice: null }
             : this.#snapshot.ui;
+        // On Auto by now, from the menu or by the player itself.
+        if (ui.qualityNotice && media.autoQuality) {
+          ui = { ...ui, qualityNotice: null };
+        }
         this.#snapshot = {
           ...this.#snapshot,
           media,
@@ -343,6 +347,9 @@ export class PlayerController {
       this.engine.on("playbackstrain", ({ playbackRate, cause }) =>
         this.showStrainNotice(playbackRate, cause),
       ),
+      this.engine.on("pickedqualitystrain", ({ height }) =>
+        this.updateUi({ qualityNotice: { height } }),
+      ),
       this.engine.on("playbacknotice", ({ title, detail }) =>
         this.showHud(title, { variant: "playback-notice", detail }),
       ),
@@ -350,6 +357,7 @@ export class PlayerController {
         if (this.#snapshot.ui.strainNotice) {
           this.updateUi({ strainNotice: null });
         }
+        this.dismissQualityNotice();
       }),
     );
 
@@ -1166,6 +1174,7 @@ export class PlayerController {
   }
 
   selectQuality(id: string | null): void {
+    this.dismissQualityNotice();
     if (id === null || id === "auto") this.engine.enableAutoQuality();
     else this.engine.selectQuality(id);
   }
@@ -1464,6 +1473,11 @@ export class PlayerController {
     if (!this.#snapshot.ui.strainNotice) return;
     this.#strainDismissedSource = this.engine.getSnapshot().source?.src ?? null;
     this.updateUi({ strainNotice: null });
+  }
+
+  /** The notice about the picked quality, put away. */
+  dismissQualityNotice(): void {
+    if (this.#snapshot.ui.qualityNotice) this.updateUi({ qualityNotice: null });
   }
 
   /**

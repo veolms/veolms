@@ -31,7 +31,7 @@ export function DayAndStart({
   const change = (nextDay: string, nextTime: string) =>
     onChange(nextDay || nextTime ? `${nextDay}T${nextTime}` : "");
   return (
-    <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2.5 max-[359px]:grid-cols-1">
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-day`} className={fieldLabelClasses}>
           Day
