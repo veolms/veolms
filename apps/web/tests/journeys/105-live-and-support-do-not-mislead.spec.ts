@@ -366,6 +366,10 @@ test("the keyboard stays where it was after an edit, a question and an Undo", as
   await pick("Delete note");
   await note.getByRole("button", { name: "Keep it" }).press("Enter");
   await expect(more).toBeFocused();
+  // Closing the menu goes one step back, which would cancel the next address.
+  await page.waitForFunction(
+    () => !("__veolmsOverlayHistoryEntry" in (window.history.state ?? {})),
+  );
 
   // Undo of a report that left the list: its row again.
   await page.goto("/support-inbox");
