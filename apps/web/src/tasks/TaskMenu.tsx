@@ -84,7 +84,7 @@ export function TaskMenu<Value extends string>({
     }
     setTypedDay(null);
     setOpen(false);
-    if (next) day?.onPick(next);
+    if (next && next !== day?.value) day?.onPick(next);
   };
 
   return (

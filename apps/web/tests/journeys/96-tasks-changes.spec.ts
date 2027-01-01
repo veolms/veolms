@@ -554,6 +554,21 @@ test("a day gone by is refused at the date field, which stays open", async ({
   const later = new Date(Date.now() + 10 * 86_400_000);
   await field.fill(later.toISOString().slice(0, 10));
   await expect(due).not.toHaveAccessibleName("Due: No due day");
+  // The day it already has is no choice: sent again, it would put back a day
+  // that someone else has changed meanwhile.
+  await page.waitForTimeout(1_000);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") sent += 1;
+  });
+  await due.click();
+  await expect(
+    page.getByRole("menuitem").and(page.locator(":focus")),
+  ).toHaveCount(1);
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await page.waitForTimeout(1_000);
+  expect(sent).toBe(0);
 });
 
 test("Tab stays inside the Delete window", async ({ page, academy }) => {
