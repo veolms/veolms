@@ -7,6 +7,7 @@ import { clearOversizedCookies } from "./bootstrap/oversizedCookies";
 import { seedCustomThemeFromBootstrap } from "./custom-themes/customThemeBootstrap";
 import "./shell/embedMode";
 import { markAppStarted } from "./bootstrap/bootWatchdog";
+import { installScreenLockGuard } from "./components/video/screenLockGuard";
 import { handAddressDownFromLayers } from "./navigation/useBackDismiss";
 import {
   loginDialogBody,
@@ -21,6 +22,9 @@ markAppStarted();
 // Before the first API call: an overgrown cookie jar made every call fail
 // (see bootstrap/oversizedCookies.ts).
 clearOversizedCookies();
+
+// Ahead of every listener on the window (see components/video/screenLockGuard.ts).
+installScreenLockGuard();
 
 // Before the router listens to Back (see navigation/useBackDismiss.ts).
 handAddressDownFromLayers();
