@@ -279,7 +279,8 @@ picture is reported after a repair.
 
 `stillBeforePicture`: a lesson with no first picture 0.4 s after it is opened
 shows a still of the place it starts at, from its own storyboard, until the
-picture comes. That asks for the storyboard's index and one small sheet at low
+picture comes. Only where the page has measured its video pieces coming at 10
+Mbps or more: on a slower line the still would hold the picture back. That asks for the storyboard's index and one small sheet at low
 priority, which the seek preview then has too. Turn it off if a still of the
 wrong place or lesson is reported.
 

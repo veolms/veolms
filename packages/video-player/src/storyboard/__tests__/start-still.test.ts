@@ -8,7 +8,11 @@ import assert from "node:assert/strict";
 import { describe, it, mock, type TestContext } from "node:test";
 
 import { SpriteStoryboardLoader } from "../SpriteStoryboardLoader";
-import { START_STILL_AFTER_MS, watchStartStill } from "../startStill";
+import {
+  START_STILL_AFTER_MS,
+  START_STILL_MIN_BANDWIDTH,
+  watchStartStill,
+} from "../startStill";
 import type { StoryboardFrame } from "../storyboardTypes";
 
 const INDEX = {
@@ -75,8 +79,10 @@ describe("the still of a storyboard", () => {
   });
 });
 
+const FAST_LINE = 20_000_000;
+
 /** A player with lesson "old" on screen, and a storyboard that answers. */
-function opening(t: TestContext) {
+function opening(t: TestContext, line: number | null = FAST_LINE) {
   mock.timers.enable({ apis: ["setTimeout"] });
   t.after(() => mock.timers.reset());
   const media = {
@@ -110,7 +116,7 @@ function opening(t: TestContext) {
   return {
     times,
     still: () => still,
-    watch: () => watchStartStill(controller as never, loader),
+    watch: () => watchStartStill(controller as never, loader, () => line),
     set: (change: Partial<typeof media>) => {
       Object.assign(media, change);
       for (const listener of [...listeners]) listener();
@@ -199,6 +205,17 @@ describe("a lesson being opened", () => {
     assert.deepEqual(player.times, [90, 437]);
     await player.answer();
     assert.ok(player.still());
+  });
+
+  it("asks for none on a line slow or never measured: it would hold the picture back", (t) => {
+    for (const line of [null, 3_000_000, START_STILL_MIN_BANDWIDTH - 1]) {
+      const player = opening(t, line);
+      player.watch();
+      player.set({ source: lesson, awaitingPicture: true });
+      player.wait(START_STILL_AFTER_MS * 5);
+      assert.deepEqual(player.times, [], String(line));
+      mock.timers.reset();
+    }
   });
 
   it("shows none where it is turned off", (t) => {

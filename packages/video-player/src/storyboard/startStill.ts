@@ -1,8 +1,17 @@
+import { measuredSegmentBandwidth } from "../core/measuredSegmentBandwidth.ts";
 import type { PlayerController } from "../react/PlayerController.ts";
 import type { SpriteStoryboardLoader } from "./SpriteStoryboardLoader.ts";
 
 /** A lesson whose picture is there by then needs no still, nor its download. */
 export const START_STILL_AFTER_MS = 400;
+
+/**
+ * Bits per second the page must have seen its video pieces come at. The still
+ * shares the line with the lesson's first pieces: on 0.5 Mbps the first
+ * picture came 2.1 s later for it, on 3 Mbps 0.4 s, on 20 Mbps no later
+ * (measured 2 Jan 2027).
+ */
+export const START_STILL_MIN_BANDWIDTH = 10_000_000;
 
 /**
  * Shows a still of the lesson being opened, from its own storyboard and for
@@ -16,6 +25,7 @@ export function watchStartStill(
     "getSnapshot" | "setStartStill" | "subscribe"
   >,
   loader: Pick<SpriteStoryboardLoader, "still">,
+  lineSpeed: () => number | null = measuredSegmentBandwidth,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
@@ -32,6 +42,7 @@ export function watchStartStill(
     unsubscribe();
   };
   const show = async (lesson: string | undefined, at: number) => {
+    if ((lineSpeed() ?? 0) < START_STILL_MIN_BANDWIDTH) return;
     const frame = await loader.still(at);
     if (frame && !over && lesson === waiting) controller.setStartStill(frame);
   };
