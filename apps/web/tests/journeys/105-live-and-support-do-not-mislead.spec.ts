@@ -12,6 +12,7 @@ import type {
 } from "@veolms/contracts";
 
 import { API } from "./support/chatFiles";
+import { WEB_URL } from "./support/ports";
 import { expect, test, type Academy } from "./support/test";
 
 const OFFLINE = /^You are offline\./u;
@@ -160,6 +161,7 @@ test("a workshop whose price is from before the limits is saved with a new title
   const path = `/workshops/admin/${made.id}`;
   // The server takes no such price any more, so the page is told of one.
   let old = 0;
+  let links: WorkshopAdmin["resources"] | undefined;
   const sent: unknown[] = [];
   await page.route(`${API}${path}`, async (route) => {
     if (route.request().method() === "PATCH")
@@ -168,6 +170,7 @@ test("a workshop whose price is from before the limits is saved with a new title
     const response = await route.fetch();
     const body = await response.json();
     body.data.priceMinor = old;
+    if (links) body.data.resources = links;
     return route.fulfill({ response, json: body });
   });
   for (old of [99, 50_000_001]) {
@@ -181,6 +184,21 @@ test("a workshop whose price is from before the limits is saved with a new title
       .toMatchObject({ title, priceMinor: 49_900 });
   }
 
+  // So is a link from before the rule for its address, put right.
+  links = [{ title: "Notes", url: "ftp://example.com/notes" }];
+  await page.goto(`/workshops/${made.id}/edit?kind=workshops&tab=edit`);
+  await button(page, /^More options/u).click({ timeout: 60_000 });
+  await page.getByLabel("Address of link 1").fill("https://example.com/notes");
+  await button(page, "Save").click();
+  await expect
+    .poll(() => read<WorkshopAdmin>(page, path))
+    .toMatchObject({
+      resources: [{ title: "Notes", url: "https://example.com/notes" }],
+      priceMinor: 49_900,
+    });
+  expect(sent).toHaveLength(3);
+  links = undefined;
+
   // Another price is looked at as always.
   await page.goto(`/workshops/${made.id}/edit?kind=workshops&tab=edit`);
   await button(page, /^More options/u).click({ timeout: 60_000 });
@@ -190,7 +208,7 @@ test("a workshop whose price is from before the limits is saved with a new title
   await price.getByRole("spinbutton").fill("500002");
   await button(page, "Save").click();
   await expect(price).toContainText("The highest price is ₹5,00,000");
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(3);
 });
 
 test("without a network a meeting is not made or changed later, and its forms can be left", async ({
@@ -290,6 +308,52 @@ test("without a network an answer and a new status say so and are not sent later
   await context.setOffline(false);
   await button(page, "Undo").click();
   await expect(page.getByText("Undone.")).toBeVisible();
+});
+
+test("without a network an area gets no new owner later, also while one is being saved", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const sent: unknown[] = [];
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(/\/support\/admin\/routes\/bug$/u, async (route) => {
+    if (route.request().method() === "PUT") {
+      sent.push(route.request().postDataJSON());
+      await held;
+    }
+    return route.continue();
+  });
+  // The list is there where the Veo agent is; it is off in these tests.
+  await page.route(`${API}/veo-agent/features**`, (route) =>
+    route.fulfill({
+      headers: {
+        "access-control-allow-origin": WEB_URL,
+        "access-control-allow-credentials": "true",
+      },
+      json: { success: true, statusCode: 200, data: { features: [] } },
+    }),
+  );
+  await page.goto("/platform/ai#veo-areas");
+  const owner = page
+    .locator("#veo-areas")
+    .getByRole("button", { name: /^Something's broken: owner/u });
+  const pick = async () => {
+    await owner.click({ timeout: 60_000 });
+    await page.locator("label:has(input[type=checkbox])").last().click();
+    await button(page, "Done").click();
+  };
+  await pick();
+  await expect.poll(() => sent.length).toBe(1);
+  await context.setOffline(true);
+  await pick();
+  await expect(page.getByText(OFFLINE)).toBeVisible();
+  await context.setOffline(false);
+  answer();
+  await page.waitForTimeout(2_000);
+  expect(sent).toHaveLength(1);
 });
 
 test("a search too long finds nothing and is no fault of ours", async ({

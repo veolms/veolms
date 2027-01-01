@@ -18,7 +18,7 @@ import type {
 import { useCallback } from "react";
 
 import type { ApiError } from "../../lib/api-error";
-import { nowOrNever } from "../../lib/nowOrNever";
+import { nowOrNever, refuseOffline } from "../../lib/nowOrNever";
 import { useAuthStore } from "../../store/auth.store";
 import { taskKeys } from "../tasks/tasks.keys";
 import { supportKeys, type SupportAdminFilters } from "./support.keys";
@@ -185,6 +185,8 @@ export function useSetSupportRoute(category: SupportTicketCategory) {
     ...nowOrNever((people) => supportService.setRoute(category, people)),
     // One after the other: each says what it was picked from.
     scope: { id: `support-route-${category}` },
+    // Before it waits for its turn: the network may be back by then.
+    onMutate: () => refuseOffline(),
     // Waited for, so the picked names stay shown until the list has them.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),

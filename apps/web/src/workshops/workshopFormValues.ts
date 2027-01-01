@@ -255,7 +255,16 @@ export function changedRequest(
   request: CreateWorkshopRequest,
 ): UpdateWorkshopRequest {
   const before = workshopRequest(base, base);
-  if ("field" in before) return request;
+  if ("field" in before) {
+    // What was saved cannot be compared, but a price left as it is still stays
+    // out: one from before the limits is refused.
+    const { priceMinor, currency, ...rest } = request;
+    const saved =
+      base.isPaid && !base.courseId
+        ? Math.round(Number(base.priceRupees) * 100)
+        : null;
+    return priceMinor === saved ? rest : { ...rest, priceMinor, currency };
+  }
   const changed = Object.fromEntries(
     Object.entries(request).filter(
       ([key, value]) =>
