@@ -18,7 +18,7 @@
  *   `||=` (Chrome 85, Firefox 79, Safari 14; seen in a build of 1 Jan 2027).
  *   The page showed, but nothing on it could be pressed. Asked of the
  *   browser itself, not by its version: only a syntax error counts, so a page
- *   policy that forbids the question does not stop anyone.
+ *   policy that forbids the question (no 'unsafe-eval') stops no one.
  *
  * `window.stop()` alone is not enough: Chrome 84 reads on and then waits for
  * the app's stylesheets, with a white page. After `<plaintext>` the rest of

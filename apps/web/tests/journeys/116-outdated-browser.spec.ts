@@ -22,7 +22,8 @@ test("a browser that cannot read the app is told to update, and can go on", asyn
       },
     });
   });
-  await page.goto("/about");
+  // The page is stopped, so it never counts as loaded.
+  await page.goto("/about", { waitUntil: "commit" });
 
   const told = page.getByRole("heading", {
     name: "Please update your browser",
