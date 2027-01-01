@@ -5,28 +5,32 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import "../engines/shaka/ShakaVideoEngine";
+import "../react/PlayerController";
 import "./limitFiles.mjs";
 
 const table = new URL("../../LIMITS.md", import.meta.url);
+const text = readFileSync(table, "utf8");
 const rows = [
-  ...readFileSync(table, "utf8").matchAll(
-    /^\| \[`([\w.]+)`\]\(([^)]+)\)\s*\| `([^`]+)`/gmu,
-  ),
+  ...text.matchAll(/^\| \[`([\w.]+)`\]\(([^)]+)\)\s*\| `([^`]+)`/gmu),
 ].map(([, name, file, value]) => ({ name: name!, file: file!, value: value! }));
 
-/** The number a constant, or a field (`CONSTANT.field`), has in `text`. */
-function written(text: string, name: string): string | undefined {
-  const [field, ...owner] = name.split(".").reverse();
-  const from = owner[0] ? text.indexOf(`const ${owner[0]} =`) : 0;
+/** What a constant, or a field of one (`CONSTANT.field`), is in `code`. */
+function written(code: string, name: string): string | undefined {
+  const [field, owner] = name.split(".").reverse();
+  const from = owner ? code.indexOf(`const ${owner} =`) : 0;
+  const within = owner
+    ? code.slice(from, code.indexOf("\n}", from))
+    : code.slice(from);
   return new RegExp(
-    `(?:const ${field}(?:: number)? =|\\b${field}:)\\s*([\\d_ *.]+?)[;,]`,
+    `(?:const ${field}(?:: number)? =|\\b${field}:)\\s*(\\[[\\d_, ]+\\]|[\\d_ *.]+?)(?: as const)?[;,]`,
     "u",
-  ).exec(text.slice(from))?.[1];
+  ).exec(within)?.[1];
 }
 
 describe("the table of the player's limits", () => {
-  it("is read", () => {
-    assert.ok(rows.length > 70, `${rows.length} rows`);
+  it("is read whole", () => {
+    assert.ok(rows.length > 0);
+    assert.equal(rows.length, text.match(/^\| (?!Limit |-)/gmu)?.length);
   });
 
   for (const { name, file, value } of rows) {

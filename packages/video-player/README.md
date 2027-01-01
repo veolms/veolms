@@ -666,7 +666,7 @@ previews) are intentionally outside this migration.
 
 ## Development and verification
 
-Every wait, retry and threshold of the player, with its reason: [LIMITS.md](LIMITS.md).
+The waits, retries and thresholds of the player, each with its reason: [LIMITS.md](LIMITS.md).
 
 From the repository root:
 
