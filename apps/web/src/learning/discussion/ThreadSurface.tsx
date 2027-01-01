@@ -1313,7 +1313,7 @@ export function ThreadSurface({
           data-comment-composer-container
           className={`${
             hasDescriptionSurface ? "mt-3 scroll-mt-4 sm:mt-4" : "scroll-mt-4"
-          } ${DESKTOP_ONLY} ${loginToParticipate ? "hidden [:root[data-session-hint=signed-in]_&]:block" : ""}`}
+          } ${DESKTOP_ONLY} ${loginToParticipate ? "hidden min-[641px]:[:root[data-session-hint=signed-in]_&]:block" : ""}`}
         >
           <CompactComposer
             draft={draft}
