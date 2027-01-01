@@ -23,6 +23,15 @@ export const toggleLikeRequestSchema = z.object({
 });
 export type ToggleLikeRequest = z.infer<typeof toggleLikeRequestSchema>;
 
+/**
+ * Save or follow: the state wanted, so that sending it twice leaves it so.
+ * Without it (older apps) the state is switched over.
+ */
+export const wantedStateRequestSchema = z
+  .object({ wanted: z.boolean().optional() })
+  .nullish();
+export type WantedStateRequest = z.infer<typeof wantedStateRequestSchema>;
+
 export const toggleLikeResponseSchema = z.object({
   liked: z.boolean(),
   reaction: discussionReactionTypeSchema.nullable().optional(),
@@ -88,6 +97,8 @@ export type UserAutocompleteItem = z.infer<typeof userAutocompleteItemSchema>;
 export const userAutocompleteQuerySchema = z.object({
   query: z.string().min(1).max(80).optional(),
   courseId: z.uuid(),
+  /** Set while writing about this coding question. */
+  codingAssignmentId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(20).default(10),
 });
 export type UserAutocompleteQuery = z.infer<typeof userAutocompleteQuerySchema>;

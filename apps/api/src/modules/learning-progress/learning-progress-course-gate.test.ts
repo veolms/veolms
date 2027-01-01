@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { learningProgressSyncResponseSchema } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
+import { config } from "../../config.ts";
 import type { AppServices } from "../../services/index.ts";
 import { createLearningProgressService } from "./learning-progress.service.ts";
 
@@ -223,4 +225,17 @@ await test("the course's creator and an admin are answered whatever its status",
       `admin, ${status}`,
     );
   }
+});
+
+await test("each batch's answer says which player changes are off, and that none are", async (t) => {
+  const service = build({ status: "published", grant: liveGrant });
+  const sync = () => service.syncProgress(learner, COURSE, { items: [] });
+  t.after(() => config.PLAYER_SWITCHES_OFF.splice(0));
+  config.PLAYER_SWITCHES_OFF.splice(0);
+  // An empty list, not a missing one: a change turned on again counts too.
+  assert.deepEqual((await sync()).playerSwitchesOff, []);
+  config.PLAYER_SWITCHES_OFF.push("loaderUntilPicture");
+  const answer = await sync();
+  assert.deepEqual(answer.playerSwitchesOff, ["loaderUntilPicture"]);
+  assert.ok(learningProgressSyncResponseSchema.safeParse(answer).success);
 });

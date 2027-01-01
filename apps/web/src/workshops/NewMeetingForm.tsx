@@ -28,7 +28,7 @@ import { useAuthStore } from "../store/auth.store";
 import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
 import { TaskMenu } from "../tasks/TaskMenu";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import type { CoverValue } from "./coverUpload";
 import { DayAndStart } from "./DayAndStart";
 import { useKeptForm } from "./keptForm";

@@ -188,6 +188,7 @@ export function TestResultView({
   showHiddenDetails,
   onGoToLine,
   hideVerdict = false,
+  score,
   emptyText = "You must run your code first. Press Run (Ctrl + ').",
 }: {
   report: RunReport | null;
@@ -196,6 +197,8 @@ export function TestResultView({
   onGoToLine?: (file: string, line: number) => void;
   /** The caller shows the verdict itself (a note's lab shows the server's). */
   hideVerdict?: boolean;
+  /** Replaces the run's verdict: the server failed a test it alone runs. */
+  score?: { passed: number; total: number };
   /** What to press for results, where there is no Run button. */
   emptyText?: string;
 }) {
@@ -204,7 +207,11 @@ export function TestResultView({
   const verdict = verdictOf(report);
   return (
     <div>
-      {verdict && !hideVerdict ? (
+      {score ? (
+        <h3 className="px-4 pt-3 text-lg font-bold text-(--code-fail)">
+          {score.passed} of {score.total} tests passed
+        </h3>
+      ) : verdict && !hideVerdict ? (
         <VerdictHeading verdict={verdict} report={report} />
       ) : null}
       {report.problem ? (

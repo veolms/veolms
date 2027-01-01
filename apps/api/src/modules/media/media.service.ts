@@ -22,7 +22,7 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
-import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
+import { PLAYER_SWITCHES, SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
 import {
   IMAGE_SIZE_HEAD_BYTES,
@@ -648,6 +648,12 @@ export function createMediaService({
   const veoMedia = createVeoMediaClient(services.config);
   /** When each encoding Veo Media video's percentage was last asked for. */
   const veoMediaProgressAskedAt = new Map<string, number>();
+  const switchedOff = PLAYER_SWITCHES.filter((name) =>
+    services.config?.PLAYER_SWITCHES_OFF?.includes(name),
+  );
+  /** Left out of a start answer while every player change is on. */
+  const playerSwitchesOff =
+    switchedOff.length > 0 ? { playerSwitchesOff: switchedOff } : {};
   const veoMediaSigner =
     services.config?.VEO_MEDIA_PLAYBACK_KEY_ID &&
     services.config.VEO_MEDIA_PLAYBACK_KEY_SECRET &&
@@ -2636,6 +2642,7 @@ export function createMediaService({
   function notePlayback(
     context: { course_id: string; lesson_id: string },
     user: PlaybackUser | undefined,
+    renewal: boolean,
     logger?: FastifyBaseLogger,
   ): void {
     if (!user || !lessonPlayback) return;
@@ -2645,6 +2652,7 @@ export function createMediaService({
         lessonId: context.lesson_id,
         courseId: context.course_id,
         tokenSeconds: services.storage.getCdnHlsTokenTtlSeconds(),
+        renewal,
       })
       .catch((error: unknown) => {
         logger?.warn({ err: error }, "Playback was not recorded.");
@@ -2915,6 +2923,8 @@ export function createMediaService({
       subtitles?: boolean;
       /** The page can renew a token kept in the URL path (Veo Media). */
       pathToken?: boolean;
+      /** Include the player changes that are turned off. */
+      playerSwitches?: boolean;
       logger?: FastifyBaseLogger;
     } = {},
   ): Promise<VideoPlaybackBootstrap> {
@@ -2982,7 +2992,7 @@ export function createMediaService({
         ? veoMediaPlayback.token
         : null
       : createPlaybackSegmentToken(manifestKey, forensicViewer(context, user));
-    notePlayback(context, user, options.logger);
+    notePlayback(context, user, false, options.logger);
     // Read alongside the chapters; access has already been checked above.
     const playbackJob = await mediaRepo.findVideoJobStateByVideoId(
       database,
@@ -3100,6 +3110,7 @@ export function createMediaService({
           }
         : {}),
       ...(subtitles.length > 0 ? { subtitles } : {}),
+      ...(options.playerSwitches ? playerSwitchesOff : {}),
     };
   }
 
@@ -3137,7 +3148,7 @@ export function createMediaService({
         "This lesson does not require a protected playback token.",
       );
     }
-    notePlayback(context, user, logger);
+    notePlayback(context, user, true, logger);
     return playbackToken;
   }
 
@@ -3953,6 +3964,7 @@ export function createMediaService({
         : {}),
       ...(details.title ? { title: details.title } : {}),
       ...(storyboardUrl ? { storyboardUrl } : {}),
+      ...playerSwitchesOff,
     };
   }
 

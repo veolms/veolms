@@ -65,6 +65,7 @@
     "jsdom": "^31.0.0",
     "kysely": "catalog:",
     "livekit-server-sdk": "^2.20.1",
+    "mdast-util-from-markdown": "2.0.3",
     "nodemailer": "^10.6.1",
     "openai": "7.55.0",
     "openapi-types": "^12.1.3",

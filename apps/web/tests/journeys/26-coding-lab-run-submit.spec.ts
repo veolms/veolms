@@ -45,6 +45,7 @@ async function openLab(page: Page, academy: Academy) {
     new RegExp(`/practice/${course.slug}/[^/]+`, "u"),
     { timeout: 60_000 },
   );
+  return course;
 }
 
 test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
@@ -131,6 +132,66 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
       .getByRole("heading", { name: "Accepted" }),
   ).toBeVisible();
   await expect(page.getByText("Solved", { exact: true }).first()).toBeVisible();
+});
+
+test("on a shared computer the next learner starts fresh, and leaving while the tests run sends nothing", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await openLab(page, academy);
+  const lab = page.url();
+  const code = page.getByRole("textbox", { name: "Code editor, index.js" });
+
+  await test.step("the first learner leaves while a slow answer is still being tested", async () => {
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/submissions$/u.test(request.url()))
+        sent.push(request.url());
+    });
+    await code.click({ timeout: 60_000 });
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText(
+      "function double(n) {\n  const end = Date.now() + 1500;\n  while (Date.now() < end);\n  return n * 2; // typed by the first\n}\n",
+    );
+    await page.getByRole("button", { name: "Submit", exact: true }).click();
+    // Within the page: a reload would end the run in any case.
+    await page.goBack();
+    await expect(code).toBeHidden();
+    await page.waitForTimeout(6_000);
+    expect(sent).toEqual([]);
+  });
+
+  await test.step("the next learner sees the starting code, not the first one's", async () => {
+    const next = await academy.signedInLearner("labnext");
+    await academy.giveCourse(next, course);
+    await page.goto(lab);
+    await expect(code).toContainText("return 1;", { timeout: 60_000 });
+    await expect(code).not.toContainText("typed by the first");
+  });
+
+  await test.step("someone who signs in from another tab does not get the open code", async () => {
+    const saved = page.waitForResponse(/\/draft$/u);
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText("// typed by the second");
+    await saved;
+    await page.reload();
+    await expect(code).toContainText("typed by the second", {
+      timeout: 60_000,
+    });
+    const third = await academy.signedInLearner("labthird");
+    await academy.giveCourse(third, course);
+    // What signing out and in again tells the other tabs.
+    const otherTab = await page.context().newPage();
+    await otherTab.goto("/courses");
+    await otherTab.evaluate(() => {
+      localStorage.removeItem("veolms-session-present");
+      localStorage.setItem("veolms-session-present", "1");
+    });
+    await expect(code).toContainText("return 1;", { timeout: 60_000 });
+    await expect(code).not.toContainText("typed by the second");
+  });
 });
 
 test("while the server is still the older one, a submit is accepted and stored once", async ({

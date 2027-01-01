@@ -75,18 +75,29 @@ export function DoItInEditorMenu({
         className="w-max min-w-44"
         portalContainer={portalContainer}
       >
-        {EDITORS.map(({ app, name }) => (
-          <EditorLink
-            key={app}
-            app={app}
-            name={name}
-            target={target}
-            onChosen={onChosen}
-          />
-        ))}
+        <EditorLinks target={target} onChosen={onChosen} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** "Open in" each editor, for this menu or another that is open. */
+export function EditorLinks({
+  target,
+  onChosen,
+}: {
+  target: EditorOpenTarget;
+  onChosen?: () => void;
+}) {
+  return EDITORS.map(({ app, name }) => (
+    <EditorLink
+      key={app}
+      app={app}
+      name={name}
+      target={target}
+      onChosen={onChosen}
+    />
+  ));
 }
 
 /** A row of the menu, drawn only while it is open, so the page address is readable. */

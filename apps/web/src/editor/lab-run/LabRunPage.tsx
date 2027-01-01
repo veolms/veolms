@@ -122,7 +122,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     },
     [assignmentId, exercise.kind],
   );
-  const submitter = useSubmitWithRetry(lesson, answered);
+  const submitter = useSubmitWithRetry(lesson, answered, answered);
   // The bridge gave up connecting: this is a plain browser, not the editor.
   const outsideEditor = useNativeBridge().state === "unavailable";
 

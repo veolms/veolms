@@ -156,6 +156,8 @@ export const learningThreadSchema = z.object({
   id: z.uuid(),
   courseId: z.uuid(),
   lessonId: z.uuid().nullable().optional(),
+  /** Set only on a post about a coding question. */
+  codingAssignmentId: z.uuid().optional(),
   author: discussionAuthorSchema,
   kind: discussionEntryKindSchema,
   // No length cap on what is sent back: a stored entry may be longer than
@@ -176,6 +178,8 @@ export const learningThreadSchema = z.object({
   isBookmarked: z.boolean().optional(),
   isFollowing: z.boolean().optional(),
   isOwn: z.boolean().optional(),
+  /** Pieces of code (and pictures) left out until the question is solved. */
+  coveredParts: z.number().int().positive().optional(),
   ...threadMarksShape,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -199,6 +203,12 @@ export type LearningThreadEditResponse = z.infer<
 
 export const createLearningThreadRequestSchema = z
   .object({
+    /**
+     * The new entry's own id, chosen by the app, so that sending it again (no
+     * answer came, or it waited on the device for a connection) gives back
+     * the first one instead of a second.
+     */
+    id: z.uuid().optional(),
     courseId: z.uuid(),
     lessonId: z.uuid().optional(),
     /** The lab this post is about; it must be in the same lesson. */
@@ -352,6 +362,9 @@ export const workspaceDiscussionItemSchema = z.object({
   lessonTitle: z.string().nullable().optional(),
   /** The lesson's number in its course, 1 to the last, across sections. */
   lessonNumber: z.number().int().positive().nullable().optional(),
+  /** Set only on a row about a coding question: it opens that problem. */
+  codingAssignmentId: z.uuid().optional(),
+  courseSlug: z.string().optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   author: workspaceDiscussionAuthorSchema,
   status: questionStateSchema.optional(),

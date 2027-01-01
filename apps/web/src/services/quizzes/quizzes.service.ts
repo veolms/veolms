@@ -8,6 +8,7 @@ import {
   quizAnswerSyncResponseSchema,
   quizAssignmentSchema,
   quizAnalyticsSchema,
+  quizCopySchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
   quizHistoryResponseSchema,
@@ -187,6 +188,13 @@ export const quizzesService = {
       await api.post<unknown>(
         `/quiz-assignments/${encodeURIComponent(assignmentId)}/attempts`,
         {},
+      ),
+    ),
+  /** The quiz to take without internet (see kept-quizzes.ts). */
+  getCopy: async (assignmentId: string) =>
+    quizCopySchema.parse(
+      await api.get<unknown>(
+        `/quiz-assignments/${encodeURIComponent(assignmentId)}/copy`,
       ),
     ),
   getAttempt: async (attemptId: string) =>

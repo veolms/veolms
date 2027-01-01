@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   AssignQuizRequest,
+  BulkQuizAnswersRequest,
   CreateQuizQuestionRequest,
   CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
@@ -18,6 +19,7 @@ import type {
 } from "@veolms/contracts";
 import { courseKeys } from "../courses";
 import { lessonNotesKeys } from "../lesson-notes";
+import { handInFromHere, startQuiz } from "./on-this-device";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
 import { trackAnalyticsEvent } from "../../lib/analytics-track";
@@ -165,7 +167,9 @@ export function useSetQuizStatus() {
 export function useStartQuizAttempt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: quizzesService.start,
+    mutationFn: startQuiz,
+    // Without internet the quiz may be on this device.
+    networkMode: "always",
     onSuccess: (attempt) => {
       qc.setQueryData(quizKeys.attempt(attempt.id), attempt);
       void qc.invalidateQueries({ queryKey: quizKeys.mineAssignments() });
@@ -202,7 +206,20 @@ export function applySubmittedQuizAttempt(
 export function useSubmitQuizAttempt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: quizzesService.submit,
+    // `answers` for a quiz on this device: they go with it (kept-quizzes.ts).
+    mutationFn: ({
+      attemptId,
+      allowIncomplete,
+      answers,
+    }: {
+      attemptId: string;
+      allowIncomplete?: boolean;
+      answers?: BulkQuizAnswersRequest["answers"];
+    }) =>
+      answers
+        ? handInFromHere(attemptId, answers, allowIncomplete === true)
+        : quizzesService.submit({ attemptId, allowIncomplete }),
+    networkMode: "always",
     onSuccess: (result) => {
       applySubmittedQuizAttempt(qc, result);
       trackAnalyticsEvent("quiz_submitted", {

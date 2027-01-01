@@ -61,6 +61,26 @@ export function getMobileNavigationRestingTop(navigation: HTMLElement) {
   return navigation.offsetTop;
 }
 
+const PAGE_BAR_EVENT = "veolms-mini-player-page-bar";
+
+/**
+ * Put on a page's own bar at the bottom of a phone (Run and Submit), which
+ * stands where the menu would: the mini player rests on it too. The page
+ * says when the bar comes and goes (`announcePageBar`).
+ */
+export const PAGE_BAR_PROPS = { "data-mini-player-page-bar": "" };
+
+export function announcePageBar() {
+  window.dispatchEvent(new Event(PAGE_BAR_EVENT));
+}
+
+/** The top edge of the page's own bottom bar, when it has one laid out. */
+export function getPageBarTop(): number | null {
+  const bar = document.querySelector("[data-mini-player-page-bar]");
+  const box = bar?.getBoundingClientRect();
+  return box && box.height > 0 ? box.top : null;
+}
+
 let clearTimer: number | undefined;
 
 function releaseNavigation(navigation: HTMLElement) {
@@ -122,12 +142,15 @@ export function syncMobileNavigationWithMinimizeGesture(
 }
 
 /**
- * Calls back whenever the bottom menu goes from hidden to shown or back.
- * Returns what stops the watching.
+ * Calls back whenever the bottom menu goes from hidden to shown or back, and
+ * whenever a page's own bar comes or goes. Returns what stops the watching.
  */
 export function observeMobileNavigationShown(onChange: () => void) {
+  window.addEventListener(PAGE_BAR_EVENT, onChange);
+  const stopPageBar = () =>
+    window.removeEventListener(PAGE_BAR_EVENT, onChange);
   const navigation = document.querySelector<HTMLElement>(NAVIGATION_SELECTOR);
-  if (!navigation) return () => undefined;
+  if (!navigation) return stopPageBar;
   let hidden = navigation.classList.contains(SCROLL_HIDDEN_CLASS);
   const observer = new MutationObserver(() => {
     const nextHidden = navigation.classList.contains(SCROLL_HIDDEN_CLASS);
@@ -139,5 +162,8 @@ export function observeMobileNavigationShown(onChange: () => void) {
     attributes: true,
     attributeFilter: ["class"],
   });
-  return () => observer.disconnect();
+  return () => {
+    stopPageBar();
+    observer.disconnect();
+  };
 }

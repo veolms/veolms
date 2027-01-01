@@ -243,13 +243,14 @@ function matchesCourseStatusFilter(
 
 export interface CourseQuickFilterCounts {
   all: number;
-  enrolled: number;
-  "not-enrolled": number;
+  /** Undefined: not known, as the learner's own list did not load. */
+  enrolled: number | undefined;
+  "not-enrolled": number | undefined;
   free: number;
   published: number;
   draft: number;
   bin: number;
-  wishlist: number;
+  wishlist: number | undefined;
 }
 
 export function getCourseQuickFilterCounts(

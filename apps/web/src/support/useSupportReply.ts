@@ -49,8 +49,12 @@ export function useSupportReply(
     otherHolds &&
     (other.restoreToken > 0 || Boolean(post.error && failedAsNote !== note));
   const sending = post.isPending || reply.sending || teamNote.sending;
+  // A learner's words go to the team even when a file could not be uploaded.
   const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !sending;
+    draft.hasText &&
+    !draft.uploading &&
+    !(ticket.viewerIsStaff && draft.failed) &&
+    !sending;
   // Replying can close it in the same step: a report is resolved, feedback
   // is marked reviewed.
   const closingStatus =
@@ -61,9 +65,13 @@ export function useSupportReply(
       : ticket.status === "new"
         ? ("reviewed" as const)
         : null;
+  /** Files that did not go with the reply just sent. */
+  const [leftOutFiles, setLeftOutFiles] = useState<string[]>([]);
   /** Answers whether it is sent and the box empty. */
   const send = async (close = false) => {
     if (!canSend) return false;
+    const files = draft.attachments;
+    setLeftOutFiles([]);
     const status = close ? closingStatus : null;
     // All reports of its row are closed together with this one.
     const repeatIds = (ticket.staff?.repeats ?? [])
@@ -80,10 +88,24 @@ export function useSupportReply(
           ...(status ? { status, seen: { status: ticket.status } } : {}),
           ...(status && repeatIds.length ? { repeatIds } : {}),
         })
-        .then(() => onSent?.({ note, status })),
+        .then((saved) => {
+          const there = new Set(
+            saved.messages.flatMap((message) =>
+              message.attachments.map((file) => file.id),
+            ),
+          );
+          setLeftOutFiles(
+            files
+              .filter((file) => !file.uploaded || !there.has(file.uploaded.id))
+              .map((file) => file.fileName),
+          );
+          onSent?.({ note, status });
+        }),
     );
   };
   return {
+    /** The one for the student, also while a note is being written. */
+    reply,
     draft,
     error,
     otherHolds,
@@ -94,6 +116,7 @@ export function useSupportReply(
     sending,
     canSend,
     closingStatus,
+    leftOutFiles,
     send,
   };
 }

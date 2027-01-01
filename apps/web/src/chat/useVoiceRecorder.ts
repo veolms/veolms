@@ -126,6 +126,10 @@ function toWaveform(samples: number[]): number[] {
   return bars.map((bar) => Math.max(4, Math.round((bar / peak) * 100)));
 }
 
+/** Recordings running in this tab, or stopped and not handed over yet. */
+let underway = 0;
+export const isRecordingVoice = () => underway > 0;
+
 export function useVoiceRecorder({
   maxSeconds = CHAT_VOICE_MAX_SECONDS,
   onLimit,
@@ -196,15 +200,14 @@ export function useVoiceRecorder({
       // Never left recording when the box goes away: stopped, not sent.
       // One already being sent goes where it was asked to.
       if (!leave) cancelledRef.current = true;
-      else if (
-        recorder &&
-        recorder.state !== "inactive" &&
-        !resolveRef.current
-      ) {
-        // Handed over a moment after the box has gone: no reload between.
+      else if (recorder && !resolveRef.current) {
+        // Handed over a moment after the box has gone, also when it stopped
+        // by itself right before: no reload between.
         const letGo = holdPageReload();
+        underway += 1;
         resolveRef.current = (recording) => {
           if (recording) leave(recording);
+          underway -= 1;
           letGo();
         };
       }
@@ -213,6 +216,15 @@ export function useVoiceRecorder({
       busyRef.current = false;
     };
   }, [cleanup]);
+
+  const running = starting || state === "recording";
+  useEffect(() => {
+    if (!running) return undefined;
+    underway += 1;
+    return () => {
+      underway -= 1;
+    };
+  }, [running]);
 
   // Reloading or closing the page would lose it: the browser asks, and the
   // app does not reload itself for a new build.
@@ -328,11 +340,6 @@ export function useVoiceRecorder({
         // Nobody asked for it yet: kept, never dropped.
         // At the limit, or the microphone taken (a call).
         if (result && !resolveRef.current) {
-          // The box went away between the stop and now.
-          if (unmountedRef.current) {
-            onLeaveRef.current?.(result);
-            return;
-          }
           heldRef.current = result;
           setElapsedMs(result.durationMs);
           if (atLimit) setLimitReached(true);

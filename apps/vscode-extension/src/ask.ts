@@ -117,11 +117,21 @@ export function askPost(
   };
 }
 
-/** Where a post goes. `assignmentId` only where the site keeps which lab a post is about. */
+/**
+ * Where a post goes. `assignmentId` only where the site keeps which lab a post is about;
+ * `labId` always, for a lab whose questions are asked about the problem itself.
+ */
 export interface PostAt {
   site: string;
   courseId: string;
   lessonId: string;
+  labId?: string;
+  assignmentId?: string;
+}
+
+/** With `assignmentId` it is among the problem's own posts, not the lesson's. */
+interface Posted {
+  threadId: string;
   assignmentId?: string;
 }
 
@@ -130,25 +140,44 @@ export async function postQuestion(
   at: PostAt & { account: string },
   draft: { title?: string; content: string },
   kind: PostKind = "question",
-): Promise<{ thread: LearningThread } | { error: string } | undefined> {
-  let result: { thread: LearningThread } | { error: string };
+): Promise<
+  | { thread: LearningThread; assignmentId?: string }
+  | { error: string }
+  | undefined
+> {
+  let result:
+    { thread: LearningThread; assignmentId?: string } | { error: string };
+  const post = {
+    kind: kind === "clue" ? "comment" : "question",
+    ...(draft.title && { title: draft.title }),
+    content: draft.content,
+    visibility: "public",
+  };
+  const send = (path: string, body: object) =>
+    deps.api.post(at.site, path, learningThreadSchema, body, at.account);
   try {
-    const thread = await deps.api.post(
-      at.site,
-      `/courses/${encodeURIComponent(at.courseId)}/lessons/${encodeURIComponent(at.lessonId)}/threads`,
-      learningThreadSchema,
-      {
-        courseId: at.courseId,
-        lessonId: at.lessonId,
-        ...(at.assignmentId && { assignmentId: at.assignmentId }),
-        kind: kind === "clue" ? "comment" : "question",
-        ...(draft.title && { title: draft.title }),
-        content: draft.content,
-        visibility: "public",
+    const { courseId, lessonId, assignmentId, labId } = at;
+    result = await send(
+      `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/threads`,
+      { courseId, lessonId, ...(assignmentId && { assignmentId }), ...post },
+    ).then(
+      (thread) => ({ thread }),
+      async (error) => {
+        // A challenge's labs have posts of their own: code stays covered there.
+        if (
+          !(error instanceof ApiError) ||
+          error.code !== "ASK_ABOUT_QUESTION" ||
+          kind === "clue" ||
+          !labId
+        )
+          throw error;
+        const thread = await send(
+          `/coding-assignments/${encodeURIComponent(labId)}/threads`,
+          post,
+        );
+        return { thread, assignmentId: labId };
       },
-      at.account,
     );
-    result = { thread };
   } catch (error) {
     if (error instanceof WrongAccountError) return undefined;
     if (!(error instanceof ApiError)) throw error;
@@ -156,7 +185,10 @@ export async function postQuestion(
       error:
         error.status === 0
           ? `Sending needs the internet. Your ${kind} is kept here.`
-          : (error.serverMessage ?? `Could not send your ${kind}. Try again.`),
+          : kind === "clue" && error.code === "ASK_ABOUT_QUESTION"
+            ? "Clues are not taken for this lab. Your clue is kept here."
+            : (error.serverMessage ??
+              `Could not send your ${kind}. Try again.`),
     };
   }
   // Someone else is signed in now: A's reply is not shown to them.
@@ -179,17 +211,19 @@ export interface AskEntry {
   /** Back at the lab: the words wait until they ask again. */
   closed?: boolean;
   error?: string;
-  posted?: { threadId: string };
+  posted?: Posted;
   busy?: boolean;
 }
 
-/** Where "Open it" goes: the lesson's page with the new question highlighted, as the website's own link does. */
+/** Where "Open it" goes: the lesson's or the problem's page with the new question highlighted, as the website's own link does. */
 export function askThreadUrl(
   site: string,
   courseSlug: string,
   lessonSlug: string,
-  threadId: string,
+  { threadId, assignmentId }: Posted,
 ): string {
+  if (assignmentId)
+    return `${site}/practice/${encodeURIComponent(courseSlug)}/${encodeURIComponent(assignmentId)}?panel=discussion&thread=${encodeURIComponent(threadId)}`;
   return `${site}${lessonSitePath(courseSlug, lessonSlug)}?thread=${encodeURIComponent(threadId)}&focus=comment`;
 }
 
@@ -266,7 +300,12 @@ export function createAskSession(deps: {
         draft,
         kind,
       );
-      if (result && "thread" in result && at.assignmentId) {
+      if (
+        result &&
+        "thread" in result &&
+        at.assignmentId &&
+        !result.assignmentId
+      ) {
         entries.delete(key(labKey, account));
         deps.shared?.(labKey, account, result.thread);
         return deps.changed();
@@ -279,7 +318,15 @@ export function createAskSession(deps: {
           ? { ...done, error: SWITCHED_SENDING }
           : "error" in result
             ? { ...done, error: result.error }
-            : { ...done, posted: { threadId: result.thread.id } },
+            : {
+                ...done,
+                posted: {
+                  threadId: result.thread.id,
+                  ...(result.assignmentId && {
+                    assignmentId: result.assignmentId,
+                  }),
+                },
+              },
       );
     },
   };

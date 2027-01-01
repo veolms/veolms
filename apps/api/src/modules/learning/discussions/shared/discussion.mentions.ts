@@ -13,7 +13,10 @@ import {
 } from "../../../../events/outbox.service.ts";
 import { extractPlainText } from "./discussion.utils.ts";
 import { DISCUSSION_CONSTANTS } from "./discussion.constants.ts";
-import { createDiscussionAccess } from "./discussion.access.ts";
+import {
+  createDiscussionAccess,
+  type DiscussionAccess,
+} from "./discussion.access.ts";
 import { createDiscussionRepository } from "./discussion.repository.ts";
 import {
   commentDeepLink,
@@ -28,22 +31,14 @@ const MAX_ACTOR_NAME = 255;
 const MAX_CONTEXT = 1000;
 const MAX_TITLE = 255;
 const HOUR_MS = 60 * 60 * 1000;
+/**
+ * What a notification calls a thread about a coding question. It quotes no
+ * post and no title: the receiver may not have solved the question.
+ */
+export const QUESTION_THREAD_LABEL = "a problem's discussion";
 
 const discussionRepo = createDiscussionRepository();
 const discussionAccess = createDiscussionAccess();
-
-/**
- * Whether someone may still read the course's discussions (the rule every
- * discussion read uses), so a mention or a reply is never sent to someone
- * who lost the course: refunded, or whose grant ended.
- */
-function canStillRead(
-  db: DatabaseExecutor,
-  userId: string,
-  courseId: string,
-): Promise<boolean> {
-  return discussionAccess.canAccessCourse(db, { userId, roles: [] }, courseId);
-}
 
 export function createDiscussionOutbox(): OutboxService {
   return createOutboxService();
@@ -138,6 +133,12 @@ export async function resolveDeepLink(
   target:
     | string
     | {
+        type: "question";
+        assignmentId: string;
+        threadId: string;
+        replyId?: string | null;
+      }
+    | {
         type: "note";
         noteId: string;
         lessonId: string;
@@ -147,6 +148,10 @@ export async function resolveDeepLink(
   if (course?.slug) {
     if (typeof target === "string") {
       return `/learn/${encodeURIComponent(course.slug)}?thread=${target}`;
+    }
+    if (target.type === "question") {
+      const reply = target.replyId ? `&reply=${target.replyId}` : "";
+      return `/practice/${encodeURIComponent(course.slug)}/${target.assignmentId}?panel=discussion&thread=${target.threadId}${reply}`;
     }
     return `/learn/${encodeURIComponent(course.slug)}?lessonId=${encodeURIComponent(target.lessonId)}&noteId=${encodeURIComponent(target.noteId)}`;
   }
@@ -180,6 +185,8 @@ export async function syncMentionsAndNotify(
         becamePublic?: boolean;
         /** For a reply to a reply: the reply it answers. */
         replyToReplyId?: string | null;
+        /** The caller's rules; a question's thread needs theirs. */
+        access?: DiscussionAccess;
       }
     | {
         sourceType: "note";
@@ -240,15 +247,24 @@ export async function syncMentionsAndNotify(
   }
 
   const actorName = await resolveActorName(db, input.actorUserId);
-  const context = mentionContext(
-    input.plainText ?? extractPlainText(input.content),
-  );
   // A comment or reply links to the lecture with the comment highlighted
   // (and the reply on top of it); a note to the note, as before.
   const thread =
     input.sourceType === "note"
       ? undefined
       : await findThreadNotificationContext(db, input.threadId);
+  const assignmentId = thread?.codingAssignmentId ?? null;
+  const context = assignmentId
+    ? `In ${QUESTION_THREAD_LABEL}.`
+    : mentionContext(input.plainText ?? extractPlainText(input.content));
+  const access =
+    (input.sourceType === "note" ? undefined : input.access) ??
+    discussionAccess;
+  const canStillRead = (userId: string) =>
+    access.canStillReach(db, userId, {
+      courseId: input.courseId,
+      codingAssignmentId: assignmentId,
+    });
   const deepLink =
     input.sourceType === "note"
       ? await resolveDeepLink(db, input.courseId, {
@@ -256,17 +272,30 @@ export async function syncMentionsAndNotify(
           noteId: input.sourceId,
           lessonId: input.lessonId,
         })
-      : thread
-        ? commentDeepLink({
-            courseSlug: thread.courseSlug,
+      : assignmentId
+        ? await resolveDeepLink(db, input.courseId, {
+            type: "question",
+            assignmentId,
             threadId: input.threadId,
-            lessonId: thread.lessonId,
             replyId: input.sourceType === "reply" ? input.sourceId : null,
           })
-        : await resolveDeepLink(db, input.courseId, input.threadId);
+        : thread
+          ? commentDeepLink({
+              courseSlug: thread.courseSlug,
+              threadId: input.threadId,
+              lessonId: thread.lessonId,
+              replyId: input.sourceType === "reply" ? input.sourceId : null,
+            })
+          : await resolveDeepLink(db, input.courseId, input.threadId);
   const occurredAt = new Date();
   const emailContext =
-    input.sourceType === "note" ? {} : emailContextOf(thread, occurredAt);
+    input.sourceType === "note"
+      ? {}
+      : emailContextOf(
+          // The lesson's name may give a hidden pattern away.
+          thread && assignmentId ? { ...thread, lessonTitle: null } : thread,
+          occurredAt,
+        );
 
   // 1. Record new @mentions
   const insertedIds: string[] = [];
@@ -295,7 +324,7 @@ export async function syncMentionsAndNotify(
         : insertedIds;
   const notifiedIds = new Set<string>();
   for (const mentionedUserId of toNotify) {
-    if (!(await canStillRead(db, mentionedUserId, input.courseId))) continue;
+    if (!(await canStillRead(mentionedUserId))) continue;
     if (!replyTargetIds.has(mentionedUserId)) {
       const { current } = await countInWindow(
         db,
@@ -363,16 +392,18 @@ export async function syncMentionsAndNotify(
     // Comments have no title. The old "Discussion Thread" stand-in ended up
     // in subjects ("New reply on Discussion Thread"); the comment's own
     // words say which one it is.
-    const commentSnippet = thread ? snippetOf(thread.plainText, 1000) : null;
-    const threadTitle = clamp(
-      thread?.title?.trim() || commentSnippet || "a discussion",
-      MAX_TITLE,
-    );
-    const repliedToSnippet = repliedTo
-      ? snippetOf(repliedTo.plainText, 1000)
-      : null;
+    const commentSnippet =
+      thread && !assignmentId ? snippetOf(thread.plainText, 1000) : null;
+    const threadTitle = assignmentId
+      ? QUESTION_THREAD_LABEL
+      : clamp(
+          thread?.title?.trim() || commentSnippet || "a discussion",
+          MAX_TITLE,
+        );
+    const repliedToSnippet =
+      repliedTo && !assignmentId ? snippetOf(repliedTo.plainText, 1000) : null;
     for (const subscriberUserId of subscriberIds) {
-      if (!(await canStillRead(db, subscriberUserId, input.courseId))) {
+      if (!(await canStillRead(subscriberUserId))) {
         continue;
       }
       // The reply is under the comment, answering it or a reply in it. The

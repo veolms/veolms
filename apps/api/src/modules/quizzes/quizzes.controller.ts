@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
   SetQuizCoursePricingRequest,
   StaffQuizListQuery,
+  HandInQuizCopyRequest,
   SubmitQuizAttemptRequest,
 } from "@veolms/contracts";
 import type { AuthoringService } from "./authoring/authoring.service.ts";
@@ -161,6 +162,19 @@ export function createQuizController({
       reply.code(201);
       return result;
     },
+    copy: async (request: FastifyRequest) =>
+      attempts.copy(
+        context(request).user.id,
+        (request.params as { assignmentId: string }).assignmentId,
+        context(request).user.roles,
+      ),
+    handInCopy: async (request: FastifyRequest) =>
+      attempts.handInCopy(
+        context(request).user.id,
+        (request.params as { assignmentId: string }).assignmentId,
+        request.body as HandInQuizCopyRequest,
+        context(request).user.roles,
+      ),
     getAttempt: async (request: FastifyRequest) =>
       attempts.getAttempt(
         context(request).user.id,

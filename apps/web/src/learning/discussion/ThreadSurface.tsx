@@ -1,4 +1,5 @@
 import React, {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -69,7 +70,6 @@ interface ThreadSurfaceProps {
   scrollMemoryKey?: string;
   lessonDescription?: string | null;
   isLessonDescriptionLoading?: boolean;
-  mobileLessonHeader?: React.ReactNode;
   draft: DiscussionDraft;
   /** Changes when a failed post's draft is put back into the composer. */
   draftRestoreToken?: number;
@@ -294,7 +294,6 @@ export function ThreadSurface({
   scrollMemoryKey,
   lessonDescription,
   isLessonDescriptionLoading = false,
-  mobileLessonHeader,
   draft,
   draftRestoreToken = 0,
   entryKind,
@@ -916,7 +915,7 @@ export function ThreadSurface({
 
     if (isPhone) {
       return (
-        <div className="mt-2.5 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             ref={attachDiscussionViewport}
             data-discussion-scroll-viewport
@@ -926,7 +925,6 @@ export function ThreadSurface({
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
             </div>
             {accessStateMessage}
@@ -946,7 +944,7 @@ export function ThreadSurface({
   if (isAllDisabled) {
     if (isPhone) {
       return (
-        <div className="mt-2.5 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             ref={attachDiscussionViewport}
             data-discussion-scroll-viewport
@@ -956,7 +954,6 @@ export function ThreadSurface({
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
             </div>
             {disabledMessage}
@@ -1112,13 +1109,19 @@ export function ThreadSurface({
   const linkedEntry = linkedThreadId
     ? entries.find((entry) => getServerEntityId(entry) === linkedThreadId)
     : undefined;
-  const discussionLoadingWithLinkedEntry = linkedEntry ? (
+  // So does what the learner wrote here and the server does not have yet;
+  // it also stays above the message when the list could not be loaded.
+  const notSentEntries = entries.filter((entry) => !getServerEntityId(entry));
+  const onlyNotSent = notSentEntries.length === entries.length;
+  const notSentContent = notSentEntries.map((entry) => (
+    <Fragment key={getClientEntityId(entry)}>{renderEntry(entry)}</Fragment>
+  ));
+  const discussionLoadingWithLinkedEntry = (
     <>
-      {renderEntry(linkedEntry)}
+      {linkedEntry && renderEntry(linkedEntry)}
+      {notSentContent}
       {discussionLoadingContent}
     </>
-  ) : (
-    discussionLoadingContent
   );
 
   const discussionContent = isInteractionCapabilitiesLoading ? (
@@ -1136,26 +1139,32 @@ export function ThreadSurface({
     discussionLoadingWithLinkedEntry
   ) : // A failed list keeps its message while it is asked for again (see
   // `LoadError`), so it is checked before the loading state.
-  entryFilter === "note" && isNotesError && entries.length === 0 ? (
-    <LoadError
-      subject="your notes"
-      testId="learning-notes-error"
-      offlineTitle={online ? undefined : "Notes need the internet"}
-      onRetry={onRetryNotes}
-      retrying={isNotesLoading}
-    />
-  ) : entryFilter === "note" && isNotesLoading && entries.length === 0 ? (
-    discussionLoadingContent
-  ) : entryFilter !== "note" && isThreadsError && entries.length === 0 ? (
-    <LoadError
-      subject="the discussion"
-      testId="learning-threads-error"
-      offlineTitle={online ? undefined : "Comments need the internet"}
-      onRetry={onRetryThreads}
-      retrying={isThreadsLoading}
-    />
-  ) : entryFilter !== "note" && isThreadsLoading && entries.length === 0 ? (
-    discussionLoadingContent
+  entryFilter === "note" && isNotesError && onlyNotSent ? (
+    <>
+      {notSentContent}
+      <LoadError
+        subject="your notes"
+        testId="learning-notes-error"
+        offlineTitle={online ? undefined : "Notes need the internet"}
+        onRetry={onRetryNotes}
+        retrying={isNotesLoading}
+      />
+    </>
+  ) : entryFilter === "note" && isNotesLoading && onlyNotSent ? (
+    discussionLoadingWithLinkedEntry
+  ) : entryFilter !== "note" && isThreadsError && onlyNotSent ? (
+    <>
+      {notSentContent}
+      <LoadError
+        subject="the discussion"
+        testId="learning-threads-error"
+        offlineTitle={online ? undefined : "Comments need the internet"}
+        onRetry={onRetryThreads}
+        retrying={isThreadsLoading}
+      />
+    </>
+  ) : entryFilter !== "note" && isThreadsLoading && onlyNotSent ? (
+    discussionLoadingWithLinkedEntry
   ) : (
     <>
       <DiscussionVirtualFeed
@@ -1216,7 +1225,9 @@ export function ThreadSurface({
           {!online &&
           entryFilter === "all" &&
           (capabilities.allowComments || capabilities.allowQa) &&
-          entries.every((entry) => entry.entryKind === "note")
+          entries.every(
+            (entry) => entry.entryKind === "note" || !getServerEntityId(entry),
+          )
             ? "Comments need the internet."
             : "You’ve reached the end."}
         </p>
@@ -1247,8 +1258,14 @@ export function ThreadSurface({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {!isPhone && discussionDescription}
+    <div className="flex min-h-0 flex-1 flex-col max-[640px]:touch-pan-y">
+      {/* The parts stand in the same places on a phone and on a wider
+          screen: a page built ahead of time is drawn as the wider one, and
+          a part put elsewhere once the app knows it is on a phone is a jump
+          of the page. */}
+      <div className="min-w-0 max-w-full shrink-0" data-discussion-above-list>
+        {discussionDescription}
+      </div>
       {/* The composer is always there (see `viewerComposerShown`). */}
       {!isPhone && enabledKinds.length > 0 && canParticipate && (
         <div
@@ -1345,56 +1362,39 @@ export function ThreadSurface({
         {notice}
       </p>
 
-      {!isPhone && discussionFilters}
-      {!isPhone && discussionToolbar}
+      <div className="min-w-0 max-w-full shrink-0" data-discussion-above-list>
+        {discussionFilters}
+        {discussionToolbar}
+      </div>
 
       <div
-        className={
-          isPhone
-            ? // No gap above the list on a phone: it carries the space
-              // as its own padding.
-              "flex min-h-0 min-w-0 flex-1 flex-col"
-            : "mt-2.5 min-w-0 max-w-full max-[640px]:mt-0"
-        }
+        className="mt-2.5 min-w-0 max-w-full max-[640px]:mt-0 max-[640px]:flex max-[640px]:min-h-0 max-[640px]:flex-1 max-[640px]:flex-col"
         data-discussion-feed-list
       >
-        {isPhone ? (
-          <div
-            ref={attachDiscussionViewport}
-            data-discussion-scroll-viewport
-            // This area runs out through the lesson panel's side padding and
-            // pads itself by the same amount, so its content stays where it
-            // was while a highlighted comment's tint can reach the screen
-            // edges instead of being clipped at the padding. It does not
-            // scroll itself: the lesson column around the video does (see
-            // attachDiscussionViewport).
-            className="-mx-(--learning-lesson-content-inset) flex min-w-0 flex-1 flex-col touch-pan-y overflow-x-clip px-(--learning-lesson-content-inset) pt-2.5 pb-5.5"
-          >
+        <div
+          ref={attachDiscussionViewport}
+          data-discussion-scroll-viewport
+          // On a phone this area runs out through the lesson panel's side
+          // padding and pads itself by the same amount, so its content stays
+          // where it was while a highlighted comment's tint can reach the
+          // screen edges instead of being clipped at the padding. It does
+          // not scroll itself: the lesson column around the video does (see
+          // attachDiscussionViewport).
+          className="min-w-0 max-[640px]:-mx-(--learning-lesson-content-inset) max-[640px]:flex max-[640px]:flex-1 max-[640px]:flex-col max-[640px]:overflow-x-clip max-[640px]:px-(--learning-lesson-content-inset) max-[640px]:pb-5.5 min-[641px]:max-w-full"
+        >
+          {sizedDiscussionContent}
+          {/* Someone who cannot post gets no composer and no prompt in its
+              place. The list still ends clear of the bottom navigation. */}
+          {isPhone &&
+          !canParticipate &&
+          !viewerComposerShown &&
+          mobileBottomNavigation ? (
             <div
-              data-discussion-scroll-header
-              className="min-w-0 max-w-full shrink-0"
-            >
-              {mobileLessonHeader}
-              {discussionDescription}
-              {discussionFilters}
-              {discussionToolbar}
-            </div>
-            {sizedDiscussionContent}
-            {/* Someone who cannot post gets no composer and no prompt in its
-                place. The list still ends clear of the bottom navigation. */}
-            {isPhone &&
-            !canParticipate &&
-            !viewerComposerShown &&
-            mobileBottomNavigation ? (
-              <div
-                aria-hidden="true"
-                className="h-[calc(58px+var(--app-viewport-safe-area-bottom))] shrink-0"
-              />
-            ) : null}
-          </div>
-        ) : (
-          <div className="min-w-0 max-w-full">{sizedDiscussionContent}</div>
-        )}
+              aria-hidden="true"
+              className="h-[calc(58px+var(--app-viewport-safe-area-bottom))] shrink-0"
+            />
+          ) : null}
+        </div>
       </div>
 
       {isPhone &&

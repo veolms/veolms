@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
+import { shakaLicenceWait } from "../shaka-internal";
 import {
   getEarlyShakaPreloadSession,
   releaseEarlyShakaLicence,
@@ -134,10 +135,53 @@ it("makes the licence a real one when the page opening the lesson takes the prel
   assert.deepEqual(await send(player, LICENSE), [LICENCE_URL]);
 });
 
+it("asks with a real request when a warm-up's try after the opening is made", async () => {
+  await startEarlyShakaPreload(lesson(6), {
+    runtimeLoader,
+    speculative: true,
+    warmLicence: true,
+  });
+  const player = preloadPlayer();
+  for (const address of [
+    LICENCE_URL,
+    `${LICENCE_URL}?scope=media`,
+    `${LICENCE_URL}?scope=media#part`,
+  ]) {
+    // Shaka sends one request through the filters again for every try.
+    const request = { uris: [address] };
+    const attempt = async () => {
+      for (const filter of player.filters) await filter(LICENSE, request);
+      return request.uris[0];
+    };
+    const session = getEarlyShakaPreloadSession();
+    session!.licenceWarm!.released = false;
+    assert.match((await attempt())!, /[?&]warm=1/);
+    releaseEarlyShakaLicence(lesson(6));
+    assert.equal(await attempt(), address);
+  }
+});
+
 it("does not mark the licence of a next lesson preloaded to play", async () => {
   await startEarlyShakaPreload(lesson(7), {
     runtimeLoader,
     speculative: true,
   });
   assert.deepEqual(await send(preloadPlayer(), LICENSE), [LICENCE_URL]);
+});
+
+it("knows of a prepared lesson's licence request until it is answered", async () => {
+  await startEarlyShakaPreload(lesson(8), { runtimeLoader, speculative: true });
+  const player = preloadPlayer();
+  const wait = shakaLicenceWait(player as never);
+  assert.equal(wait.askedAt, 0);
+  await send(player, SEGMENT, "https://cdn.test/s.m4s");
+  assert.equal(wait.askedAt, 0);
+  await send(player, LICENSE);
+  assert.ok(wait.askedAt > 0);
+  const response = { uri: LICENCE_URL, headers: {}, data: new ArrayBuffer(0) };
+  await getEarlyShakaPreloadSession()?.networkingFilters?.responseFilter?.(
+    LICENSE,
+    response,
+  );
+  assert.equal(wait.askedAt, 0);
 });

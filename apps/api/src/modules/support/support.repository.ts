@@ -24,6 +24,7 @@ export interface NewSupportTicket {
   courseId: string | null;
   technical: string | null;
   contactAllowed: boolean;
+  veoProposalId: string | null;
 }
 
 export async function insertTicket(
@@ -47,6 +48,7 @@ export async function insertTicket(
       course_id: ticket.courseId,
       technical: ticket.technical,
       contact_allowed: ticket.contactAllowed,
+      veo_proposal_id: ticket.veoProposalId,
     })
     .returning(["id", "number"])
     .executeTakeFirstOrThrow();
@@ -288,6 +290,13 @@ export async function findAttachment(
     .executeTakeFirst();
 }
 
+/** This account's uploads are recorded one at a time until the end of `trx`. */
+export async function lockUploads(trx: DatabaseExecutor, ownerId: string) {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`support-uploads:${ownerId}`}, 0))`.execute(
+    trx,
+  );
+}
+
 /** Bytes this account uploaded since a moment, for the daily allowance. */
 export async function uploadedBytesSince(
   database: DatabaseExecutor,
@@ -323,12 +332,17 @@ export async function listAbandonedAttachments(
 export async function deleteUnclaimedAttachments(
   database: DatabaseExecutor,
   attachmentIds: readonly string[],
+  /** Only this account's. */
+  ownerId?: string,
 ) {
   if (attachmentIds.length === 0) return [];
   return await database
     .deleteFrom("support_attachments")
     .where("id", "in", attachmentIds)
     .where("ticket_id", "is", null)
+    .$if(ownerId !== undefined, (query) =>
+      query.where("owner_id", "=", ownerId!),
+    )
     .returning(["id", "storage_key"])
     .execute();
 }
@@ -659,4 +673,44 @@ export async function findSimilarOpenTicket(
     limit 1
   `.execute(database);
   return result.rows[0] ?? null;
+}
+
+/** Solved reports most like this one, each with the team's last public reply. */
+export async function findSolvedLike(
+  database: DatabaseExecutor,
+  ticketId: string,
+  title: string,
+  limit = 3,
+) {
+  const result = await sql<{
+    title: string;
+    reply: string;
+    requester_name: string | null;
+    author_name: string | null;
+  }>`
+    select t.title, last.content as reply,
+      requester.display_name as requester_name, last.author_name
+    from support_tickets t
+    left join users requester on requester.id = t.user_id
+    join lateral (
+      select m.content, author.display_name as author_name
+      from support_messages m
+      left join users author on author.id = m.author_id
+      where m.ticket_id = t.id
+        and m.author_role = 'staff'
+        and not m.internal
+        and m.deleted_at is null
+      order by m.created_at desc
+      limit 1
+    ) last on true
+    where t.kind = 'problem'
+      and t.status = 'resolved'
+      and t.id <> ${ticketId}::uuid
+      and t.created_at > now() - interval '1 year'
+      -- As alike as 0.3, by the index.
+      and lower(t.title) % lower(${title})
+    order by similarity(lower(t.title), lower(${title})) desc, t.created_at desc
+    limit ${limit}
+  `.execute(database);
+  return result.rows;
 }

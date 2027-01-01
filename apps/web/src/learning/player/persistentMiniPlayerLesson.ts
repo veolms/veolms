@@ -33,12 +33,19 @@ export function courseRouteKeyFromLessonPath(
 export function resolveLearningMiniPlayerLessonPath({
   courseRouteKey,
   lessonNumber,
+  lessonId,
   lessonPath,
 }: {
   courseRouteKey?: string | null;
   lessonNumber?: number;
+  lessonId?: string;
   lessonPath?: string | null;
 }): string | null {
+  // Started on a day of a challenge: it stays in that challenge. For a lesson
+  // that is none of its days, the challenge opens its home.
+  const challengeDays = /^\/challenge\/[^/?#]+\/video\//.exec(lessonPath ?? "");
+  if (challengeDays && lessonId) return `${challengeDays[0]}${lessonId}`;
+
   const courseId = courseRouteKey || courseRouteKeyFromLessonPath(lessonPath);
   if (!courseId) {
     return lessonPath?.startsWith("/learn/") ? lessonPath : null;

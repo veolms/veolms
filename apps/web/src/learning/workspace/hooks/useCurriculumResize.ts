@@ -33,6 +33,8 @@ export interface UseCurriculumResizeArgs {
   courseSlug: string | undefined;
   selectedLesson: number;
   currentLessonUuid: string | undefined;
+  /** The page is still looking up which lesson it opens. */
+  lookingUpLesson: boolean;
   lessonDrawer: boolean;
   courseContentDrawerViewport: boolean;
   curriculumWidth: number;
@@ -82,6 +84,7 @@ export function useCurriculumResize({
   courseSlug,
   selectedLesson,
   currentLessonUuid,
+  lookingUpLesson,
   lessonDrawer,
   courseContentDrawerViewport,
   curriculumWidth,
@@ -333,6 +336,7 @@ export function useCurriculumResize({
   });
 
   useEffect(() => {
+    if (lookingUpLesson) return;
     storeCourseLesson(
       courseSlug || "default",
       selectedLesson,
@@ -340,7 +344,7 @@ export function useCurriculumResize({
         ? currentLessonUuid
         : undefined,
     );
-  }, [courseSlug, currentLessonUuid, selectedLesson]);
+  }, [courseSlug, currentLessonUuid, lookingUpLesson, selectedLesson]);
 
   useEffect(() => {
     try {

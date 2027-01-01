@@ -7,11 +7,13 @@ import {
   authSessionRevokedEventSchema,
   certificateGeneratedEventSchema,
   learningLessonCompletedEventSchema,
+  codingChallengePhaseCompletedEventSchema,
   chatMentionedEventSchema,
   chatTaskAssignedEventSchema,
   taskAssignedEventSchema,
   taskCommentedEventSchema,
   taskDoneEventSchema,
+  taskUnassignedEventSchema,
   taskReminderEventSchema,
   chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
@@ -24,6 +26,8 @@ import {
   moderationContentModeratedEventSchema,
   moderationReportResolvedEventSchema,
   supportAssignedEventSchema,
+  supportTaskDoneEventSchema,
+  supportLearnerRepliedEventSchema,
   supportReplyPostedEventSchema,
   supportTicketCreatedEventSchema,
   whatsAppMessageReceivedEventSchema,
@@ -45,6 +49,8 @@ import {
   workshopUpdatedEventSchema,
   workshopAnnouncedEventSchema,
   emailUnsubscribedEventSchema,
+  veoAgentFailingEventSchema,
+  veoAgentTakeoverEventSchema,
   webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
@@ -367,6 +373,12 @@ const notificationHandlers: Record<string, NotificationHandler> = {
     if (issued.status === "rejected") throw issued.reason;
     return [];
   },
+  // Not a notification: the learner sees the finished phase on the challenge.
+  // An event with no handler is marked failed for good, so it has this one.
+  "coding_challenge.phase_completed": async (payload) => {
+    codingChallengePhaseCompletedEventSchema.parse(payload);
+    return [];
+  },
   "discussion.reply_created": async (payload) => {
     const event = discussionReplyCreatedEventSchema.parse(payload);
     return [
@@ -621,6 +633,22 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "task.unassigned": async (payload) => {
+    const event = taskUnassignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.unassigned",
+        category: "transactional",
+        templateKey: "task.unassigned",
+        templateData: { taskTitle: event.taskTitle },
+        channels: ["in_app"] as const,
+        // Work that waits for somebody; not a preference.
+        mandatory: true,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
   "task.reminder": async (payload) => {
     const event = taskReminderEventSchema.parse(payload);
     return [
@@ -693,14 +721,40 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         ticketNumber: String(event.ticketNumber),
         ticketKind: event.ticketKind,
         ticketTitle: event.ticketTitle,
+        ...(event.reports ? { reports: event.reports } : {}),
+        ...(event.nobodyThere ? { nobodyThere: "true" } : {}),
+        ...(event.outside ? { outside: "true" } : {}),
       },
       channels: commonChannels,
       // Every support team member should know when new work arrives.
       mandatory: true,
-      deepLink:
-        event.ticketKind === "feedback"
+      deepLink: event.outside
+        ? "/platform/ai"
+        : event.ticketKind === "feedback"
           ? "/support-inbox/feedback?ticket=" + event.ticketId
           : "/support-inbox?ticket=" + event.ticketId,
+    }));
+  },
+  "support.learner_replied": async (payload) => {
+    const event = supportLearnerRepliedEventSchema.parse(payload);
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "support.learner_replied",
+      category: "transactional",
+      templateKey: "support.learner_replied",
+      templateData: {
+        learnerName: event.learnerName,
+        ticketNumber: String(event.ticketNumber),
+        ticketKind: event.ticketKind,
+        replySnippet: event.replySnippet,
+      },
+      channels: ["in_app"] as const,
+      // Work of theirs that waits for them; not a preference.
+      mandatory: true,
+      deepLink:
+        event.ticketKind === "feedback"
+          ? `/support-inbox/feedback?ticket=${event.ticketId}`
+          : `/support-inbox?ticket=${event.ticketId}`,
     }));
   },
   "whatsapp.message_received": async (payload, dependencies) => {
@@ -760,6 +814,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           ticketKind: event.ticketKind,
           ticketTitle: event.ticketTitle,
           assignedByName: event.assignedByName,
+          ...(event.reports ? { reports: event.reports } : {}),
         },
         channels: commonChannels,
         // Work handed to a team member; not a preference.
@@ -768,6 +823,26 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           event.ticketKind === "feedback"
             ? `/support-inbox/feedback?ticket=${event.ticketId}`
             : `/support-inbox?ticket=${event.ticketId}`,
+      },
+    ];
+  },
+  "support.task_done": async (payload) => {
+    const event = supportTaskDoneEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "support.task_done",
+        category: "transactional",
+        templateKey: "support.task_done",
+        templateData: {
+          ticketNumber: String(event.ticketNumber),
+          taskTitle: event.taskTitle,
+          actorName: event.actorName,
+        },
+        channels: ["in_app"] as const,
+        // Their ticket waits for an answer; not a preference.
+        mandatory: true,
+        deepLink: event.deepLink,
       },
     ];
   },
@@ -1084,6 +1159,56 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       // Messages wait until somebody acts; not a preference.
       mandatory: true,
       deepLink: "/platform/webhooks",
+    }));
+  },
+  "veo_agent.failing": async (payload, dependencies) => {
+    const event = veoAgentFailingEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.(
+        "platform.settings.update",
+      )) ?? [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "veo_agent.failing",
+      category: "system" as const,
+      templateKey: "veo_agent.failing" as const,
+      templateData: {
+        failed: event.failed,
+        total: event.total,
+        minutes: event.minutes,
+      },
+      channels: commonChannels,
+      // Learners wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/ai",
+    }));
+  },
+  "veo_agent.takeover": async (payload, dependencies) => {
+    const event = veoAgentTakeoverEventSchema.parse(payload);
+    const holders = async (permission: string) =>
+      (await dependencies.listPermissionHolderUserIds?.(permission)) ?? [];
+    const [admins, managers] = await Promise.all([
+      holders("platform.settings.update"),
+      holders("support.manage"),
+    ]);
+    // Whoever may no longer read these chats is told nothing of them: the
+    // learner still waits, so the admins are.
+    const recipientUserIds =
+      event.reason !== "idle_admins" &&
+      event.takenBy &&
+      [...admins, ...managers].includes(event.takenBy)
+        ? [event.takenBy]
+        : admins;
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "veo_agent.takeover",
+      category: "system" as const,
+      templateKey: "veo_agent.takeover" as const,
+      templateData: { reason: event.reason, learnerName: event.learnerName },
+      // A learner waits for them now; an email would come too late.
+      channels: ["in_app" as const],
+      mandatory: true,
+      deepLink: `/support-inbox/veo?chat=${event.roomId}`,
     }));
   },
   "learning.reminder": async (payload) => {

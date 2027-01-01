@@ -1,19 +1,11 @@
 import type { CodingHint } from "@veolms/contracts";
 
 import type { Attempt } from "./attempts.ts";
-import type { KnownState, LabSuite } from "./lab-suite.ts";
+import type { HintsAt, KnownState, LabSuite } from "./lab-suite.ts";
 
-/** The server's count, or the learner's own failed runs here, whichever is higher. */
-export function failedCount(
-  attempts: Pick<Attempt, "passed" | "total" | "status">[],
-  known?: KnownState,
-): number {
-  // A restored ("local") attempt was never a run of this learner's here.
-  const local = attempts.filter(
-    (a) => a.status !== "local" && a.total > 0 && a.passed < a.total,
-  ).length;
-  return Math.max(known?.failedAttempts ?? 0, local);
-}
+/** The server's own rule for when a hint may be read. */
+export const hintOpen = (h: CodingHint, at: HintsAt): boolean =>
+  at.passed || at.failedAttempts >= h.unlockAfterFailedSubmits;
 
 export function labPassed(
   attempts: Pick<Attempt, "status" | "server">[],
@@ -35,6 +27,8 @@ export type HintRow = {
   n: number;
   body?: string;
   left?: number;
+  /** Open by the server's count, but its text has not been fetched yet. */
+  waiting?: boolean;
   /** A failed try already counts toward `left`. */
   counted?: boolean;
 };
@@ -43,16 +37,21 @@ export function hintRows(
   hints: CodingHint[],
   failed: number,
   passed: boolean,
+  /** The counts the stored texts were fetched at; an older copy has none, and full texts. */
+  fetchedAt?: HintsAt,
 ): HintRow[] {
-  return hints.map((h, i) =>
-    passed || failed >= h.unlockAfterFailedSubmits
-      ? { n: i + 1, body: h.body }
-      : {
-          n: i + 1,
-          left: h.unlockAfterFailedSubmits - failed,
-          ...(failed > 0 && { counted: true }),
-        },
-  );
+  return hints.map((h, i) => {
+    const n = i + 1;
+    if (!hintOpen(h, { failedAttempts: failed, passed }))
+      return {
+        n,
+        left: h.unlockAfterFailedSubmits - failed,
+        ...(failed > 0 && { counted: true }),
+      };
+    return !fetchedAt || hintOpen(h, fetchedAt)
+      ? { n, body: h.body }
+      : { n, waiting: true };
+  });
 }
 
 export type AnswerState =
@@ -61,7 +60,6 @@ export type AnswerState =
   | { state: "ready" }
   | { state: "offline" };
 
-// "See the answer" readiness uses the server's count only (known.failedAttempts); hints may use the local count too.
 export function answerState(
   help: LabSuite["help"],
   failed: number,

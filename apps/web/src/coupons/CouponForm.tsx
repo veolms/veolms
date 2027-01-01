@@ -48,6 +48,7 @@ import {
 } from "./couponHelpers";
 import { couponLinkPath } from "./useCouponsFilter";
 import { CopyShortLinkButton } from "../page-links/CopyShortLinkButton";
+import { dateFieldFill } from "../components/formStyles";
 import { shortId } from "../components/addressIds";
 
 /** Everything typed in the form and not saved yet. */
@@ -175,8 +176,7 @@ function LimitName({
 
 const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
 // The date fields take the other fields' colours (inputClass).
-const dateFieldClass =
-  "h-11 rounded-xl! text-sm! [--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
+const dateFieldClass = `h-11 rounded-xl! text-sm! ${dateFieldFill}`;
 const lineClass =
   "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 

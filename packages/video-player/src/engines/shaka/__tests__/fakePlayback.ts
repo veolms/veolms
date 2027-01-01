@@ -6,6 +6,7 @@ import type {
   ShakaPlayerLike,
   ShakaPreloadManagerLike,
   ShakaRequestFilterLike,
+  ShakaResponseFilterLike,
 } from "../shaka-internal";
 
 export const sleep = (ms: number) =>
@@ -78,16 +79,21 @@ export class FakeMedia extends EventTarget {
 }
 
 /** A player's requests, as Shaka sends them: through the filters it has. */
-class FakeNetworking {
+class FakeNetworking extends EventTarget {
   readonly requestFilters = new Set<ShakaRequestFilterLike>();
+  readonly responseFilters = new Set<ShakaResponseFilterLike>();
   registerRequestFilter(filter: ShakaRequestFilterLike): void {
     this.requestFilters.add(filter);
   }
   unregisterRequestFilter(filter: ShakaRequestFilterLike): void {
     this.requestFilters.delete(filter);
   }
-  registerResponseFilter(): void {}
-  unregisterResponseFilter(): void {}
+  registerResponseFilter(filter: ShakaResponseFilterLike): void {
+    this.responseFilters.add(filter);
+  }
+  unregisterResponseFilter(filter: ShakaResponseFilterLike): void {
+    this.responseFilters.delete(filter);
+  }
   /** The headers a segment request leaves with now. */
   async requestHeaders(): Promise<Record<string, string>> {
     const request = {
@@ -122,11 +128,27 @@ export function installFakeElementClasses(): void {
 }
 
 export function createFakeShaka() {
-  const timing = { attachMs: 5, destroyMs: 0 };
+  const timing = {
+    attachMs: 5,
+    destroyMs: 0,
+    /**
+     * The browser never opens the media source: the attach does not end,
+     * and, as in Shaka, neither does a detach, unload or destroy of that
+     * player, which wait their turn behind it.
+     */
+    neverOpens: false,
+  };
+  const never = () => new Promise<never>(() => {});
   const log: string[] = [];
   const configs: Record<string, unknown>[] = [];
   const tracks: { id: number; height: number; active: boolean }[] = [];
   const players: Player[] = [];
+  /** Told of every load a player starts, for a test that answers it. */
+  const hooks: {
+    load?: (player: Player, asset: unknown) => void | Promise<void>;
+    /** Makes what a preload gives, for a test that follows it. */
+    preload?: (player: Player, src: string) => unknown;
+  } = {};
   let count = 0;
 
   class Player {
@@ -138,6 +160,8 @@ export function createFakeShaka() {
     dead = false;
     loaded: unknown = null;
     readonly networking = new FakeNetworking();
+    /** Its attach never ended (see `timing.neverOpens`). */
+    stuck = false;
 
     constructor() {
       players.push(this);
@@ -146,34 +170,44 @@ export function createFakeShaka() {
       if (this.dead) throw new Error("destroyed");
       this.media = media;
       media.src = `blob:${this.id}`;
+      if (timing.neverOpens) {
+        this.stuck = true;
+        await never();
+      }
       await sleep(timing.attachMs);
       // Its MediaSource was taken off the element before it opened: the real
       // one never gets "sourceopen".
       if (media.src !== `blob:${this.id}`) await new Promise(() => {});
     }
     async destroy(): Promise<void> {
+      if (this.stuck) await never();
       if (this.dead) return;
       this.dead = true;
       const media = this.media;
       if (media) await sleep(timing.destroyMs);
       // Shaka's own order: the filters go last.
       this.networking.requestFilters.clear();
+      this.networking.responseFilters.clear();
       if (!media) return;
       media.src = "";
       log.push(`destroyed ${this.id}`);
     }
     async load(asset: unknown): Promise<void> {
       this.loaded = asset;
+      await hooks.load?.(this, asset);
       if (this.media) this.media.readyState = 4;
       log.push(`load ${this.id} ${String(asset)}`);
     }
     async detach(): Promise<void> {
+      if (this.stuck) await never();
       await sleep(timing.destroyMs);
     }
     async unload(): Promise<void> {
+      if (this.stuck) await never();
       await sleep(timing.destroyMs);
     }
     async preload(src: string): Promise<unknown> {
+      if (hooks.preload) return hooks.preload(this, src);
       return { src, destroy: () => sleep(timing.destroyMs) };
     }
     configure(config: Record<string, unknown>): boolean {
@@ -219,6 +253,7 @@ export function createFakeShaka() {
 
   return {
     timing,
+    hooks,
     log,
     /** Every player made, in order. */
     players,

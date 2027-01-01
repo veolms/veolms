@@ -6,6 +6,7 @@ import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UserCircleIcon as UserCircle } from "@phosphor-icons/react/UserCircle";
+import { WrenchIcon as Wrench } from "@phosphor-icons/react/Wrench";
 import type {
   SupportEvent,
   SupportMessage,
@@ -255,6 +256,8 @@ function eventIcon(event: SupportEvent): ReactNode {
       return <PushPin size={14} aria-hidden="true" />;
     case "note_deleted":
       return <Trash size={14} aria-hidden="true" />;
+    case "developer_task_made":
+      return <Wrench size={14} aria-hidden="true" />;
     default:
       return <UserCircle size={14} aria-hidden="true" />;
   }
@@ -325,6 +328,8 @@ function describeEvent(event: SupportEvent): ReactNode {
       return <>{actor} unpinned a note</>;
     case "note_deleted":
       return <>{actor} deleted a note</>;
+    case "developer_task_made":
+      return <>{actor} made a developer task</>;
   }
 }
 

@@ -78,7 +78,10 @@ import {
   useLessonReadingFullscreen,
 } from "./LessonReadingControls";
 import { MiniPlayerWindowControls } from "./MiniPlayerControls";
-import type { LearningMiniPlayerRequest } from "./learningMiniPlayerTypes";
+import {
+  isPlayWanted,
+  type LearningMiniPlayerRequest,
+} from "./learningMiniPlayerTypes";
 import {
   DEFAULT_LEARNING_PLAYER_PREFERENCES,
   getInitialLearningPlayerPreferences,
@@ -86,6 +89,7 @@ import {
 } from "../learningPlayerPreferences";
 import {
   getLearningMiniPlayerRuntimeSnapshot,
+  storeLearningMiniPlayerPlayback,
   prepareLearningMiniPlayerPlaybackHandoff,
 } from "./learningMiniPlayerStore";
 import {
@@ -308,10 +312,19 @@ export interface LessonVideoPlayerProps {
    * Hands the owner a way to start the animated minimize itself, so it can
    * turn an expand around before it has finished.
    */
-  onMinimizeTriggerReady?: (trigger: (() => void) | null) => void;
+  /** `atOnce`: with no animation, for a page that is going away. */
+  onMinimizeTriggerReady?: (
+    trigger: ((atOnce?: boolean) => void) | null,
+  ) => void;
   onMinimizeGestureChange?: (state: LessonPlayerMinimizeGestureState) => void;
   minimizeMotionTarget?: () => HTMLElement | null;
   onMiniPlayerRestoreReady?: () => void;
+  /**
+   * Taken over from the mini player it goes on where that was, also for a
+   * learner whose lessons always start from the beginning. For a page that
+   * closes the mini player before this one plays.
+   */
+  keepsMiniPlayerPlace?: boolean;
   onMiniClose?: () => void;
   onMiniRestore?: () => void;
   /**
@@ -608,6 +621,7 @@ export function LessonVideoPlayer({
   onMinimizeGestureChange,
   minimizeMotionTarget,
   onMiniPlayerRestoreReady,
+  keepsMiniPlayerPlace = false,
   onMiniClose,
   onMiniRestore,
   fadeOutAudio = false,
@@ -824,11 +838,12 @@ export function LessonVideoPlayer({
     const lessonSource = createLearningLessonVideoSource({
       media: playbackMedia,
       mediaKey,
-      startTime: !resumeFromLastPosition
-        ? 0
-        : handedOver
+      startTime:
+        handedOver && (resumeFromLastPosition || keepsMiniPlayerPlace)
           ? readResumePosition(mediaKey)
-          : readStartPosition(mediaKey),
+          : resumeFromLastPosition
+            ? readStartPosition(mediaKey)
+            : 0,
       protectedPlayback: playbackBootstrap
         ? playbackBootstrap.source === "paid-bootstrap-api"
         : protectedPlayback,
@@ -851,6 +866,7 @@ export function LessonVideoPlayer({
   }, [
     mediaKey,
     openedFromMiniPlayer,
+    keepsMiniPlayerPlace,
     playbackBootstrap,
     playbackMedia,
     playerStops,
@@ -958,7 +974,13 @@ export function LessonVideoPlayer({
   // sends the account's positions to the server (useLearningProgress),
   // and that batch carries this very position.
   useEffect(() => {
-    const keepPosition = () => persistResumePosition(true);
+    const keepPosition = () => {
+      persistResumePosition(true);
+      const media = playerRef.current?.getSnapshot().media;
+      if (media) {
+        storeLearningMiniPlayerPlayback(activeMediaKeyRef.current, media);
+      }
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") keepPosition();
     };
@@ -1630,7 +1652,7 @@ export function LessonVideoPlayer({
       mediaKey,
       muted: snapshot?.media.muted ?? muted,
       playbackRate: snapshot?.media.playbackRate ?? 1,
-      playing: snapshot?.media.playing ?? false,
+      playing: isPlayWanted(snapshot?.media),
       source: { ...source, startTime: currentTime },
       volume: snapshot?.media.volume ?? 1,
       reading: playbackAccessError?.article
@@ -1642,7 +1664,7 @@ export function LessonVideoPlayer({
           currentTime: liveSnapshot?.currentTime ?? latestPositionRef.current,
           muted: liveSnapshot?.muted ?? muted,
           playbackRate: liveSnapshot?.playbackRate ?? 1,
-          playing: liveSnapshot?.playing ?? false,
+          playing: isPlayWanted(liveSnapshot),
           volume: liveSnapshot?.volume ?? 1,
         };
       },
@@ -1749,10 +1771,13 @@ export function LessonVideoPlayer({
 
   const minimizeFromControlRef = useRef(minimizePlayerFromControl);
   minimizeFromControlRef.current = minimizePlayerFromControl;
+  const minimizeAtOnceRef = useRef(minimizePlayer);
+  minimizeAtOnceRef.current = minimizePlayer;
   useEffect(() => {
     if (!onMinimizeTriggerReady) return undefined;
-    onMinimizeTriggerReady(() => {
-      void minimizeFromControlRef.current();
+    onMinimizeTriggerReady((atOnce) => {
+      if (atOnce) minimizeAtOnceRef.current();
+      else void minimizeFromControlRef.current();
     });
     return () => onMinimizeTriggerReady(null);
   }, [onMinimizeTriggerReady]);

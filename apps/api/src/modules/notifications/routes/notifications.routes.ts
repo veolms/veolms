@@ -1,5 +1,6 @@
 import {
   archiveNotificationResponseSchema,
+  markAllNotificationsReadRequestSchema,
   markAllNotificationsReadResponseSchema,
   notificationIdParamsSchema,
   notificationListQuerySchema,
@@ -210,6 +211,7 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
         operationId: "markAllMyNotificationsRead",
         tags: ["Notifications"],
         summary: "Mark every notification as read",
+        body: markAllNotificationsReadRequestSchema,
         response: {
           200: jsonResponse(
             "Notifications marked read",

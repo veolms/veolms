@@ -321,6 +321,13 @@ const serverConfigSchema = z.object({
     .max(600)
     .default(60),
   /**
+   * Player changes to turn off, comma-separated (`PLAYER_SWITCHES` in
+   * @veolms/contracts): after a reload of the API lessons play as before that
+   * change, with no release; who gets it when is in docs/operations.md.
+   * Unknown names are ignored.
+   */
+  PLAYER_SWITCHES_OFF: folderListSchema(""),
+  /**
    * When this server says it is full on GET /v1/ready/capacity, so the
    * proxy in front of it sends new requests to another server: the whole
    * machine's CPU in use (Postgres included, over 5 s), in percent. It says
@@ -899,6 +906,12 @@ const serverConfigSchema = z.object({
     z.string().trim().min(20).optional(),
   ),
   XAI_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /** DeepSeek's key: it writes the Veo Agent's texts. */
+  DEEPSEEK_API_KEY: z.preprocess(
     (value) =>
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
