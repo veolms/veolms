@@ -201,6 +201,7 @@ import type {
   WhatsAppCampaignRecipientTable,
   WhatsAppCampaignTable,
   WhatsAppContactTable,
+  WhatsAppOptoutMarkerTable,
   WhatsAppTemplateMediaTable,
   WhatsAppTemplateTable,
   WhatsAppMessageTable,
@@ -489,6 +490,7 @@ export interface Database {
   whatsapp_messages: WhatsAppMessageTable;
   whatsapp_webhook_events: WhatsAppWebhookEventTable;
   whatsapp_contacts: WhatsAppContactTable;
+  whatsapp_optout_markers: WhatsAppOptoutMarkerTable;
   whatsapp_templates: WhatsAppTemplateTable;
   whatsapp_campaigns: WhatsAppCampaignTable;
   whatsapp_campaign_recipients: WhatsAppCampaignRecipientTable;

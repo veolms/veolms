@@ -85,8 +85,10 @@ export function legacyStylesheetsDevPlugin(): Plugin {
       if (entry?.source === source) return entry;
     }
     const entry = (async () => {
-      const hasLayers = source.includes("@layer");
-      const outsideLayersBump = hasLayers ? 0 : await bumpFor(server);
+      // The app stylesheet sets the measure, so it cannot wait for it.
+      const outsideLayersBump = url.split("?")[0]!.endsWith("/src/styles.css")
+        ? 0
+        : await bumpFor(server);
       const file = path.join(
         server.config.cacheDir,
         "legacy-css",

@@ -101,7 +101,7 @@ test("the pages a learner has seen open without internet, and carry on when it i
 
   await page.goto(`/learn/${course.slug}/lecture-1`);
   await expect(
-    page.getByRole("button", { name: /^1\. Lesson 1/u }),
+    page.getByRole("link", { name: /^1\. Lesson 1/u }),
   ).toBeVisible();
   await expect(
     page.getByText("Written before the tunnel").first(),

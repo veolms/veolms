@@ -7,6 +7,7 @@ import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { containsPattern } from "../../lib/like-pattern.ts";
 import { personMatches } from "./marketing-channel.ts";
 import type { CleanPerson } from "./marketing-list-rows.ts";
+import { stopFacts, STOPPED } from "../whatsapp/whatsapp-optout-markers.ts";
 import { markerOf } from "./marketing-optout-markers.ts";
 
 const lists = (database: DatabaseExecutor) =>
@@ -229,7 +230,7 @@ export async function knownContacts(
       s.email is not null as bounced,
       not coalesce(pref.enabled, o.email is null and m.email_hash is null)
         as unsubscribed,
-      k.marketing_opted_out_at is not null as stopped
+      ${STOPPED} as stopped
     from unnest(
       ${sql.val(people.map((person) => person.index))}::int[],
       ${sql.val(people.map((person) => person.email))}::text[],
@@ -244,9 +245,7 @@ export async function knownContacts(
     left join marketing_optout_markers m on m.email_hash = ${markerOf(sql`e.email`)}
     left join notification_preferences pref on pref.user_id = u.id
       and pref.notification_type = 'marketing.email' and pref.channel = 'email'
-    left join whatsapp_contacts k on k.phone_no = e.phone_no
-      and (k.marketing_opted_in_at is null
-        or k.marketing_opted_out_at >= k.marketing_opted_in_at)
+    ${stopFacts(sql`e.phone_no`)}
   `.execute(database);
   return result.rows;
 }

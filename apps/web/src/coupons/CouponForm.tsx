@@ -49,7 +49,7 @@ import {
 import { couponLinkPath } from "./useCouponsFilter";
 import { CopyShortLinkButton } from "../page-links/CopyShortLinkButton";
 import { dateFieldFill } from "../components/formStyles";
-import { shortId } from "../components/addressIds";
+import { isUuid, shortId } from "../components/addressIds";
 
 /** Everything typed in the form and not saved yet. */
 interface CouponDraft {
@@ -177,6 +177,8 @@ function LimitName({
 const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
 // The date fields take the other fields' colours (inputClass).
 const dateFieldClass = `h-11 rounded-xl! text-sm! ${dateFieldFill}`;
+// A box around an input shows the input's focus, as the other fields do.
+const boxedFieldClass = `${fieldClass} flex w-full items-center gap-2 focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)/20`;
 const lineClass =
   "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
@@ -196,6 +198,10 @@ export function CouponForm({
   const [searchParams] = useSearchParams();
   const presetCourseId = searchParams.get("courseId");
   const couponQuery = useCouponById(isEditMode ? couponId : null);
+  // A mistyped address is no id at all, which the server refuses as a bad
+  // request rather than "not found".
+  const noSuchCoupon =
+    couponQuery.error?.status === 404 || (!!couponId && !isUuid(couponId));
   const existingCoupon = couponQuery.data;
   const { data: myCourses, isPending } = useMyCourses();
   const { data: partialAccess } = usePartialAccessOptions();
@@ -268,10 +274,6 @@ export function CouponForm({
   // The code can be scrolled out of sight, and its message with it.
   const showCodeField = () => document.getElementById("coupon-code")?.focus();
   const codeRefused = codeError !== null && !saving;
-  const changeCode = (next: string) => {
-    setCode(next);
-    if (codeError && next !== code) setErrorMessage(null);
-  };
   useEffect(() => {
     if (codeRefused) showCodeField();
   }, [codeRefused]);
@@ -297,6 +299,8 @@ export function CouponForm({
   const unsaved = savedValues != null && values !== savedValues;
   const unsavedRef = useRef(unsaved);
   unsavedRef.current = unsaved;
+  // What was said about the old values goes once one of them is changed.
+  useEffect(() => setErrorMessage(null), [values]);
   useEffect(() => {
     openingRef.current.draft = unsaved
       ? { ...typedValues, savedValues, showMore }
@@ -672,11 +676,17 @@ export function CouponForm({
         {couponQuery.isError ? (
           <div className="p-5 text-sm">
             <p role="alert" className="m-0 mb-4 text-(--text)">
-              This coupon could not be loaded.
+              {noSuchCoupon
+                ? "This coupon does not exist."
+                : "This coupon could not be loaded."}
             </p>
-            <Button onClick={() => void couponQuery.refetch()}>
-              Try again
-            </Button>
+            {noSuchCoupon ? (
+              <Button onClick={close}>Back to the list</Button>
+            ) : (
+              <Button onClick={() => void couponQuery.refetch()}>
+                Try again
+              </Button>
+            )}
           </div>
         ) : (
           <CenteredLoadingSpinner label="Loading coupon" className="py-24" />
@@ -691,7 +701,7 @@ export function CouponForm({
       ? `${courseRates.length} own ${courseRates.length === 1 ? "discount" : "discounts"}`
       : null,
     hasUsageLimit && usageLimit
-      ? `${usageLimit.toLocaleString("en-IN")} uses in all`
+      ? `${usageLimit.toLocaleString("en-IN")} ${usageLimit === 1 ? "use" : "uses"} in all`
       : null,
     `${perUserLimit || 1} per person`,
   ]
@@ -712,8 +722,15 @@ export function CouponForm({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={unsaved}
+        // A new coupon's suggested values can be saved as they are.
+        unsaved={unsaved || saving}
         allows={() => openingRef.current.finished}
+        // Sent already: leaving does not take it back, so no "it is lost".
+        {...(saving && {
+          title: "Leave while saving?",
+          description:
+            "This coupon is still being saved. Leaving does not stop that.",
+        })}
       />
       {header}
       <form
@@ -751,7 +768,7 @@ export function CouponForm({
               <FieldLabel htmlFor="coupon-code" required>
                 Coupon Code
               </FieldLabel>
-              <div className={`${fieldClass} flex w-full items-center gap-2`}>
+              <div className={boxedFieldClass}>
                 <input
                   id="coupon-code"
                   type="text"
@@ -762,7 +779,7 @@ export function CouponForm({
                   aria-invalid={codeError ? true : undefined}
                   aria-describedby={codeError ? "coupon-code-error" : undefined}
                   onChange={(event) =>
-                    changeCode(
+                    setCode(
                       event.target.value
                         .toUpperCase()
                         .replace(/[^A-Z0-9_-]/g, ""),
@@ -776,7 +793,7 @@ export function CouponForm({
                 {isEditMode ? null : (
                   <button
                     type="button"
-                    onClick={() => changeCode(generateRandomCode())}
+                    onClick={() => setCode(generateRandomCode())}
                     title="Generate code"
                     className="shrink-0 text-(--muted) hover:text-(--text) cursor-pointer"
                   >
@@ -816,7 +833,7 @@ export function CouponForm({
                 <FieldLabel htmlFor="coupon-discount-value" required>
                   Discount Value
                 </FieldLabel>
-                <div className={`${fieldClass} flex w-full items-center gap-2`}>
+                <div className={boxedFieldClass}>
                   <input
                     id="coupon-discount-value"
                     type="number"

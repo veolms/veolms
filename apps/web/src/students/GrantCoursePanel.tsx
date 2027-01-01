@@ -65,7 +65,13 @@ export function GrantCoursePanel({
   };
 
   return (
-    <StudentBox title="Grant course access" anchor={anchor} onClose={onClose}>
+    <StudentBox
+      title="Grant course access"
+      anchor={anchor}
+      onClose={onClose}
+      unsaved={picked.length > 0 || accessEnd !== null}
+      sending={grant.isPending}
+    >
       <form
         noValidate
         onSubmit={(event) => {

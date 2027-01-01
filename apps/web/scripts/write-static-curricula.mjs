@@ -1,4 +1,4 @@
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { freshStaticBuildUrl } from "./static-build-fresh-url.mjs";
 
@@ -51,11 +51,56 @@ export async function writeStaticCurricula(
     );
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, JSON.stringify(curriculum));
+    await writeLessonLinks(
+      path.join(coursesDirectory, directoryName, "overview", "index.html"),
+      slug,
+      curriculum,
+    );
     console.log(
       `Static curriculum: ${slug} (${curriculum.sections.length} sections, version ${curriculum.version})`,
     );
   }
   return slugs.length;
+}
+
+const LESSON_LINKS_PATTERN =
+  /<noscript data-lesson-links>[\s\S]*?<\/noscript>/u;
+const escapeHtml = (text) =>
+  String(text).replace(
+    /[&<>"]/gu,
+    (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[character],
+  );
+
+/**
+ * Puts a link to every lesson in the course page's HTML, in a `noscript`
+ * after the app's own markup: the page carries only its first sections'
+ * lessons, so a crawler that does not run scripts would otherwise find no
+ * address for the rest. A browser that runs scripts ignores it, so it is
+ * not a second list in the page. Lesson N is `lecture-N`, counting through
+ * the sections in their order, as the course page numbers them
+ * (`adaptCourseOverviewResponse`).
+ */
+async function writeLessonLinks(overviewPage, slug, curriculum) {
+  const html = await readFile(overviewPage, "utf8");
+  const end = html.lastIndexOf("</body>");
+  if (end === -1) return;
+  const inOrder = (list = []) =>
+    [...list].sort((first, second) => first.position - second.position);
+  const items = inOrder(curriculum.sections)
+    .flatMap((section) => inOrder(section.lessons))
+    .map((lesson, index) => {
+      const number = index + 1;
+      const href = `/learn/${encodeURIComponent(slug)}/lecture-${number}`;
+      const title = escapeHtml(lesson.title || `Lesson ${number}`);
+      return `<li><a href="${href}">${title}</a></li>`;
+    });
+  const links = items.length
+    ? `<noscript data-lesson-links><nav aria-label="Lessons"><ul>${items.join("")}</ul></nav></noscript>`
+    : "";
+  const page = html.replace(LESSON_LINKS_PATTERN, "");
+  const at = page.lastIndexOf("</body>");
+  await writeFile(overviewPage, page.slice(0, at) + links + page.slice(at));
 }
 
 function getStaticApiBaseUrl(configuredApiUrl) {

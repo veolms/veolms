@@ -41,6 +41,7 @@ export type {
   VideoEngineEventType,
 } from "./core/events";
 export type { VideoEngineSnapshot } from "./core/snapshot";
+export type { TrackBuffers } from "./core/trackBuffers";
 export type { VideoEngine } from "./core/VideoEngine";
 
 export { NativeVideoEngine } from "./engines/native/NativeVideoEngine";
