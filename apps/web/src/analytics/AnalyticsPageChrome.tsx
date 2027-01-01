@@ -13,6 +13,7 @@ import { StatusBarBand } from "../components/StatusBarBand";
 import { handleRovingTabKeyDown } from "../accessibility/rovingTabFocus";
 import { elevatedCardTokenScopeClasses } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
+import { RevenueCurrencySelect } from "../orders/RevenueCurrencySelect";
 import { ThemedDateRangePicker } from "../ThemedDateRangePicker";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { useWebContributions } from "../lib/web-contributions";
@@ -402,6 +403,10 @@ export function AnalyticsPageChrome({
             triggerClassName={ANALYTICS_SELECT_TRIGGER_CLASS}
           />
         </div>
+        <RevenueCurrencySelect
+          className="w-28 shrink-0"
+          triggerClassName={ANALYTICS_SELECT_TRIGGER_CLASS}
+        />
         <p className="hidden md:block text-xs text-(--muted)">
           Compared with the previous{" "}
           {rangeDays === 1 ? "day" : `${rangeDays} days`}

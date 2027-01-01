@@ -1,5 +1,11 @@
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 import {
   DropdownMenu,
@@ -60,15 +66,27 @@ export function TaskMenu<Value extends string>({
   const popup = useRef<HTMLDivElement>(null);
   // Typing a date changes it digit by digit: taken on Enter or on leaving.
   const [typedDay, setTypedDay] = useState<string | null>(null);
+  const [pastDay, setPastDay] = useState(false);
+  const pastDayId = useId();
   const needle = query.trim().toLowerCase();
   const shown = needle
     ? options.filter((option) => option.label.toLowerCase().includes(needle))
     : options;
 
+  // The day it already has is not a new choice.
+  const isPast = (next?: string) =>
+    Boolean(next && next !== day?.value && next < dayFromToday());
   const takeDay = (next: string) => {
+    // A day gone by stays in the field, with the reason under it.
+    if (isPast(next)) {
+      // The next pick in the date picker is a choice again, not typing.
+      setTypedDay(null);
+      setPastDay(true);
+      return;
+    }
     setTypedDay(null);
     setOpen(false);
-    if (next && next >= dayFromToday()) day?.onPick(next);
+    if (next && next !== day?.value) day?.onPick(next);
   };
 
   return (
@@ -84,10 +102,17 @@ export function TaskMenu<Value extends string>({
           popup.current?.querySelector<HTMLElement>("[role=menuitem]")
         )?.focus();
       }}
-      onOpenChange={(next) => {
+      onOpenChange={(next, { reason }) => {
         if (next && resting) return;
+        // Left with Tab after a day gone by was typed: the reason stays.
+        const typed =
+          popup.current?.querySelector<HTMLInputElement>(
+            "input[type=date]",
+          )?.value;
+        if (reason === "focus-out" && isPast(typed)) return;
         if (next) setQuery("");
         setTypedDay(null);
+        setPastDay(false);
         setOpen(next);
       }}
     >
@@ -185,7 +210,10 @@ export function TaskMenu<Value extends string>({
                 else if (event.key !== "Tab")
                   setTypedDay((now) => now ?? day.value);
               }}
+              aria-invalid={pastDay || undefined}
+              aria-describedby={pastDay ? pastDayId : undefined}
               onChange={(event) => {
+                setPastDay(false);
                 if (typedDay === null) takeDay(event.target.value);
                 else setTypedDay(event.target.value);
               }}
@@ -195,6 +223,15 @@ export function TaskMenu<Value extends string>({
               className="h-9 rounded-lg border-0 bg-(--surface-strong) px-2 text-base text-(--text) [color-scheme:light] min-[781px]:text-sm! [:root[data-theme=dark]_&]:[color-scheme:dark]"
             />
           </label>
+        ) : null}
+        {pastDay ? (
+          <p
+            id={pastDayId}
+            role="alert"
+            className="m-0 px-2.5 pb-1 text-xs font-medium text-rose-500"
+          >
+            Pick today or later.
+          </p>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

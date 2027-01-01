@@ -22,6 +22,11 @@ export function CalendarConsentPrompt({ enabled }: { enabled: boolean }) {
       </span>
       <p className="m-0 min-w-0 flex-1 text-[0.86rem] leading-5 text-(--text)">
         Add your classes and meetings to your calendar automatically?
+        {save.error ? (
+          <span role="alert" className="block text-rose-500">
+            {save.error.message}
+          </span>
+        ) : null}
       </p>
       <div className="flex shrink-0 gap-2">
         <Button

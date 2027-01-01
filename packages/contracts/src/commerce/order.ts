@@ -774,6 +774,19 @@ export const adminOrderSchema = z.strictObject({
   refundedAmount: z.number().int().nonnegative().optional(),
   /** Creator earnings after platform/PG commission (paise). Null when unknown. */
   afterCommissionAmount: z.number().int().nonnegative().nullable(),
+  /**
+   * For a sale in another currency: what it counts for in revenue, in the
+   * currency it settles in. `estimated` until the gateway has paid it out.
+   * Null when the order counts as it is, or the figure is not known yet.
+   */
+  settlement: z
+    .strictObject({
+      amount: z.number().int().nonnegative(),
+      currency: z.string().length(3),
+      estimated: z.boolean(),
+    })
+    .nullable()
+    .optional(),
   items: z.array(orderItemSummarySchema),
   paidAt: z.string().or(z.date()).nullable(),
   createdAt: z.string().or(z.date()),

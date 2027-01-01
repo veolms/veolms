@@ -262,9 +262,12 @@ export const workshopAdminListItemSchema = z.strictObject({
 });
 export type WorkshopAdminListItem = z.infer<typeof workshopAdminListItemSchema>;
 
+/** The longest search on Live, for workshops, meetings and people. */
+export const WORKSHOP_SEARCH_MAX = 120;
+
 export const workshopAdminListQuerySchema = z.strictObject({
   tab: workshopAdminTabSchema.default("upcoming"),
-  search: z.string().trim().min(1).max(120).optional(),
+  search: z.string().trim().min(1).max(WORKSHOP_SEARCH_MAX).optional(),
 });
 export type WorkshopAdminListQuery = z.output<
   typeof workshopAdminListQuerySchema
@@ -310,7 +313,7 @@ export const WORKSHOP_TIMELINE_PAGE_SIZE = 50;
 export const workshopTimelineQuerySchema = z.strictObject({
   kind: workshopKindSchema,
   /** In the title, the host's name or the course's title. */
-  search: z.string().trim().min(1).max(120).optional(),
+  search: z.string().trim().min(1).max(WORKSHOP_SEARCH_MAX).optional(),
   /** Several with a comma between: "live,draft". */
   status: z
     .string()
@@ -364,6 +367,22 @@ export type WorkshopTimelineResponse = z.infer<
   typeof workshopTimelineResponseSchema
 >;
 
+/**
+ * In paise: free, or from one rupee to ₹5,00,000. The highest is our own
+ * choice, the same as the highest voluntary contribution.
+ */
+export const WORKSHOP_MIN_PRICE_MINOR = 100;
+export const WORKSHOP_MAX_PRICE_MINOR = 50_000_000;
+export const WORKSHOP_MAX_SEATS = 100_000;
+const workshopPriceSchema = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(WORKSHOP_MAX_PRICE_MINOR)
+  .refine((price) => price === 0 || price >= WORKSHOP_MIN_PRICE_MINOR, {
+    message: "The lowest price is 1.",
+  });
+
 export const createWorkshopRequestSchema = z.strictObject({
   title: z.string().trim().min(3).max(160),
   /** Derived from the title when left out. */
@@ -375,9 +394,15 @@ export const createWorkshopRequestSchema = z.strictObject({
   /** A team member; the creator when left out. */
   hostUserId: z.uuid().optional(),
   courseId: z.uuid().nullable().optional(),
-  priceMinor: z.number().int().nonnegative().nullable().optional(),
+  priceMinor: workshopPriceSchema.nullable().optional(),
   currency: z.string().length(3).optional(),
-  capacity: z.number().int().positive().max(100_000).nullable().optional(),
+  capacity: z
+    .number()
+    .int()
+    .positive()
+    .max(WORKSHOP_MAX_SEATS)
+    .nullable()
+    .optional(),
   resources: z.array(workshopResourceSchema).max(20).optional(),
   sessions: z.array(workshopSessionInputSchema).max(30).optional(),
 });
@@ -413,9 +438,15 @@ export const updateWorkshopRequestSchema = z.strictObject({
   coverUrl: z.url().max(2048).nullable().optional(),
   hostUserId: z.uuid().optional(),
   courseId: z.uuid().nullable().optional(),
-  priceMinor: z.number().int().nonnegative().nullable().optional(),
+  priceMinor: workshopPriceSchema.nullable().optional(),
   currency: z.string().length(3).optional(),
-  capacity: z.number().int().positive().max(100_000).nullable().optional(),
+  capacity: z
+    .number()
+    .int()
+    .positive()
+    .max(WORKSHOP_MAX_SEATS)
+    .nullable()
+    .optional(),
   resources: z.array(workshopResourceSchema).max(20).optional(),
   /**
    * The whole set of sessions: ones with an `id` are updated, ones without
@@ -826,7 +857,7 @@ export type WorkshopCourseSectionsResponse = z.infer<
 
 export const workshopRegistrantsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  search: z.string().trim().min(1).max(120).optional(),
+  search: z.string().trim().min(1).max(WORKSHOP_SEARCH_MAX).optional(),
   /** How they came in, several with a comma between: "order,admin". */
   source: z
     .string()

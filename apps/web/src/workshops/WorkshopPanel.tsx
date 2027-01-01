@@ -48,6 +48,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { getApiError, type ApiError } from "../lib/api-error";
+import { nowOrNever } from "../lib/nowOrNever";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { liveClassPath, openLiveClass } from "../live/liveClassLink";
 import { backToCall, useOnCall } from "../live/onCallSignal";
@@ -216,6 +217,7 @@ export function WorkshopPanel({
       ) : query.isError ? (
         <div className="p-5">
           <LoadError
+            named
             subject="this workshop"
             error={query.error}
             onRetry={() => void query.refetch()}
@@ -310,8 +312,9 @@ function WorkshopView({
     ApiError,
     EmailAudience
   >({
-    mutationFn: (audience) =>
+    ...nowOrNever((audience) =>
       workshopsService.emailLearners(workshopId, audience),
+    ),
   });
   const busy =
     publish.isPending ||
@@ -1042,7 +1045,7 @@ function CancelWindow({
               onSuccess: () => {
                 onClose();
                 say(
-                  paid && refunds
+                  paid && refunds && workshop.registrationCount > 0
                     ? "Workshop cancelled. Refunds are on their way"
                     : "Workshop cancelled",
                 );

@@ -248,7 +248,7 @@ const workshopPrice = defineAction({
   does: "Set what a workshop costs, in paise or cents; null makes it free. Who paid already keeps their seat.",
   example: { ...example, priceMinor: 49_900 },
   input: ofWorkshop.extend({
-    priceMinor: z.number().int().nonnegative().nullable(),
+    priceMinor: createWorkshopRequestSchema.shape.priceMinor.unwrap(),
     currency: createWorkshopRequestSchema.shape.currency,
   }),
   look: async (context, { workshopId, priceMinor, currency }) => {
