@@ -21,6 +21,11 @@ import {
   BUFFERED_PLAYBACK_GRACE_SECONDS,
   isPlaybackStalled,
 } from "../../core/playbackStall";
+import {
+  bufferedAhead,
+  readTrackBuffers,
+  type TrackBuffers,
+} from "../../core/trackBuffers";
 import { MediaElementEngineBase } from "../base/MediaElementEngineBase";
 import {
   AutoQualityPressureController,
@@ -3288,29 +3293,34 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     return result === "unknown" && cutOff ? "cut off" : result;
   }
 
+  private bufferedInfo(): ReturnType<
+    NonNullable<ShakaPlayerLike["getBufferedInfo"]>
+  > | null {
+    try {
+      return this.#player?.getBufferedInfo?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  getTrackBuffers(): TrackBuffers | null {
+    const info = this.bufferedInfo();
+    const media = this.mediaElement;
+    if (!info || !media) return null;
+    return readTrackBuffers(info.audio, info.video, media.currentTime);
+  }
+
   /**
    * The track (sound or picture) that has nothing at `time` while the
    * other is buffered far past it (see WATCHDOG_TRACKS_APART_MS), or null.
    */
   private laggingTrackAt(time: number): "audio" | "video" | null {
-    let info: ReturnType<NonNullable<ShakaPlayerLike["getBufferedInfo"]>>;
-    try {
-      const read = this.#player?.getBufferedInfo?.();
-      if (!read) return null;
-      info = read;
-    } catch {
-      return null;
-    }
+    const info = this.bufferedInfo();
+    if (!info) return null;
     // A video with one track only (an audio lesson) has nothing to compare.
     if (!info.audio?.length || !info.video?.length) return null;
-    const aheadIn = (ranges: readonly { start: number; end: number }[]) => {
-      const range = ranges.find(
-        (candidate) => candidate.start <= time + 0.1 && candidate.end > time,
-      );
-      return range ? range.end - time : 0;
-    };
-    const audio = aheadIn(info.audio);
-    const video = aheadIn(info.video);
+    const audio = bufferedAhead(info.audio, time);
+    const video = bufferedAhead(info.video, time);
     if (audio < 0.5 && video >= WATCHDOG_TRACKS_APART_AHEAD_SECONDS) {
       return "audio";
     }
