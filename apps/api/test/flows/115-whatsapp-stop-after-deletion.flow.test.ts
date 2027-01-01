@@ -363,6 +363,46 @@ test("who stopped gets no offers when the number comes back, until they say yes 
   assert.equal(await isMarked(phoneNo), false, "yes was their last word");
 });
 
+test("signing up again on a screen that mentions offers does not undo the stop of a deleted account", async () => {
+  // Confirms a number as the sign-up screen does, which says that a new
+  // account agrees to offers.
+  const confirmNumber = async (phoneNo: string) => {
+    const made = await signedUpLearner(flow, "wa_again");
+    ok(await made.client.post("/v1/auth/me/phone/otp/send", { phoneNo }));
+    ok(
+      await made.client.post("/v1/auth/me/phone/otp/verify", {
+        phoneNo,
+        code: flow.whatsapp.lastFor(phoneNo).code,
+        agreesToWhatsAppOffers: true,
+      }),
+    );
+    return made;
+  };
+
+  const fresh = madeUpNumber();
+  assert.equal(
+    await agreesNow(await confirmNumber(fresh)),
+    true,
+    "a number that never stopped agrees",
+  );
+
+  const phoneNo = madeUpNumber();
+  const person = await confirmNumber(phoneNo);
+  await receive(said(phoneNo, "STOP"));
+  await deleteForGood(person);
+  assert.equal(await isMarked(phoneNo), true);
+
+  const again = await confirmNumber(phoneNo);
+  assert.equal(await agreesNow(again), false);
+  assert.equal(await contactOf(phoneNo), undefined, "no yes is written");
+  assert.equal(await isMarked(phoneNo), true);
+  assert.equal(await offersTo(phoneNo, { userIds: [again.userId] }), 0);
+
+  await choose(again, true);
+  assert.equal(await isMarked(phoneNo), false, "their own yes takes it away");
+  assert.equal(await agreesNow(again), true);
+});
+
 test("who agreed, never answered, or stopped and said yes again leaves nothing behind", async () => {
   const before: Record<string, (person: Account, phoneNo: string) => unknown> =
     {
