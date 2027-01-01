@@ -663,7 +663,22 @@ export function Conversation({
       },
     );
 
-  async function jumpTo(seq: number, from?: number) {
+  /** On a phone the chat is left at the file last seen: reply is done there. */
+  function closeViewer(last?: ViewableMedia) {
+    setViewer(null);
+    const seq = last?.message?.seq ?? 0;
+    if (seq <= 0) return;
+    const row = document.getElementById(`chat-message-${seq}`);
+    const list = menuBoundary?.getBoundingClientRect();
+    if (row && list) {
+      const { top, height } = row.getBoundingClientRect();
+      const middle = top + height / 2;
+      if (middle > list.top && middle < list.bottom) return;
+    }
+    void jumpTo(seq, undefined, true);
+  }
+
+  async function jumpTo(seq: number, from?: number, quiet = false) {
     const present = thread.data?.messages.some((m) => m.seq === seq);
     if (!present) {
       try {
@@ -682,6 +697,7 @@ export function Conversation({
       seq,
       token: (current?.token ?? 0) + 1,
       ...(from !== undefined ? { from } : {}),
+      ...(quiet ? { quiet } : {}),
     }));
   }
 
@@ -1776,7 +1792,7 @@ export function Conversation({
               (v) => v && { ...v, url: next.url, id: next.attachment.id },
             );
           }}
-          onClose={() => setViewer(null)}
+          onClose={closeViewer}
           onNearStart={
             thread.data?.hasMoreBefore
               ? () => void loadEarlierMedia()

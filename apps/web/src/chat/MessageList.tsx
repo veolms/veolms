@@ -39,6 +39,8 @@ export interface MessageFocus {
   token: number;
   /** A reply's own message: the down arrow returns there first. */
   from?: number;
+  /** Only brought into view: it does not blink. */
+  quiet?: boolean;
 }
 
 /** A scroll this soon after the reader's touch, wheel or key is theirs. */
@@ -525,7 +527,7 @@ export function MessageList({
     drawRowsNow(box, row);
     centre(box, row);
     focusCentredInRef.current = thread.messages;
-    flash(row);
+    if (!focus.quiet) flash(row);
     setReturnSeq(focus.from ?? null);
     setSeenMentions((seen) =>
       seen.has(focus.seq) ? seen : new Set([...seen, focus.seq]),

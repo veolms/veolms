@@ -144,7 +144,7 @@
   initial-value: 50%;
 }
 
-/* chat/SidewaysViewer.tsx */
+/* chat/PhoneViewer.tsx */
 /* How far the row of files is pulled up, 0 to 1 (a little more while the
    finger pulls on): written at every step of the pull on each part that
    moves with it, and read only there. */
