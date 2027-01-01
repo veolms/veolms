@@ -516,6 +516,14 @@
       "journeys": ["apps/web/tests/journeys/97-webhooks.spec.ts"]
     },
     {
+      "name": "lock screen player",
+      "paths": ["apps/web/src/native-bridge/nowPlaying.ts"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+      ]
+    },
+    {
       "name": "reload after a release",
       "paths": [
         "apps/web/src/lib/chunk-reload.ts",
