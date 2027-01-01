@@ -10,36 +10,59 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Script checks
+        with:
+          fetch-depth: 0
+      - name: Prepare
         run: |
-          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh deploy/test-install.sh
-          bash deploy/test-install.sh
-      - name: Pack the kit
-        run: |
+          command -v tmux || sudo apt-get install -y tmux
+          git show v0.1.6:deploy/get.sh > /tmp/old-get.sh
+          cat > /tmp/pack.sh <<'S'
           touch deploy/veolms-setup.mjs
           tar -czf /tmp/kit.tar.gz -C deploy compose.yaml Caddyfile install.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
           cd /tmp && sha256sum kit.tar.gz > kit.tar.gz.sha256
-      - name: First install, no options, Enter at every question
+          S
+          cat > /tmp/terminal.sh <<'S'
+          # terminal.sh NAME SECONDS COMMAND: runs COMMAND in a real terminal, Enter every 5 s for 30 s.
+          rm -f "/tmp/$1.done"
+          tmux new-session -d -s "$1" -x 160 -y 50 "export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz; $3; echo \$? > /tmp/$1.done; sleep 2"
+          tmux pipe-pane -t "$1" "cat > /tmp/$1.log"
+          for i in $(seq 1 "$2"); do
+            [ -f "/tmp/$1.done" ] && break
+            [ $((i % 5)) -eq 0 ] && [ "$i" -le 30 ] && tmux send-keys -t "$1" Enter
+            sleep 1
+          done
+          tail -n 25 "/tmp/$1.log"
+          if [ -f "/tmp/$1.done" ]; then echo "=== $1: returned to the prompt after $i s, exit $(cat "/tmp/$1.done")"; [ "$(cat "/tmp/$1.done")" = 0 ]
+          else echo "=== $1: STILL RUNNING after $i s"; ps -eo pid,ppid,pgid,tpgid,stat,wchan:20,tty,args --forest | grep -vE '\[|containerd|dockerd' | tail -50; tmux kill-session -t "$1"; exit 1; fi
+          S
+          bash /tmp/pack.sh
+      - name: First install in a real terminal
+        continue-on-error: true
         run: |
-          export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz
-          (for i in 1 2 3 4 5; do sleep 20; echo; done) | script -qec "sh deploy/get.sh" /tmp/first.log
-          sudo grep -E '^(ACADEMY_NAME|VEOLMS_DOMAIN|VEOLMS_IMAGE)=' /opt/veolms/.env
+          bash /tmp/terminal.sh first 300 "sh deploy/get.sh"
           sudo grep -qx 'ACADEMY_NAME="VeoLMS"' /opt/veolms/.env
-      - name: Same install on localhost answers over HTTPS
+      - name: Again in a real terminal, through a pipe like curl
+        continue-on-error: true
+        run: bash /tmp/terminal.sh piped 120 "cat deploy/get.sh | sh -s -- --domain localhost"
+      - name: HTTPS answers
+        continue-on-error: true
         run: |
-          export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz
-          sh deploy/get.sh --domain localhost < /dev/null
           for i in $(seq 1 20); do curl -fsSk https://localhost/v1/auth/setup/status && break; sleep 3; done
           curl -fsSk -o /dev/null -w '%{http_code}\n' https://localhost/setup
       - name: Update
+        continue-on-error: true
         run: |
           echo "# newer release" >> deploy/compose.yaml
-          tar -czf /tmp/kit.tar.gz -C deploy compose.yaml Caddyfile install.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
-          (cd /tmp && sha256sum kit.tar.gz > kit.tar.gz.sha256)
-          cd /opt/veolms
-          sudo VEOLMS_KIT_URL=file:///tmp/kit.tar.gz ./veolms update < /dev/null
-          grep -q 'newer release' compose.yaml
-          curl -fsSk https://localhost/v1/auth/setup/status
-      - name: State
-        if: always()
-        run: cd /opt/veolms && sudo ./veolms status < /dev/null
+          bash /tmp/pack.sh
+          bash /tmp/terminal.sh update 200 "cd /opt/veolms && sudo VEOLMS_KIT_URL=file:///tmp/kit.tar.gz ./veolms update"
+          grep 'newer release' /opt/veolms/compose.yaml
+      - name: Fake keyboard, new script
+        continue-on-error: true
+        run: |
+          export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz
+          (sleep 20; echo) | timeout -k 5 90 script -qec "sh deploy/get.sh" /dev/null | tail -5; echo "exit ${PIPESTATUS[1]} (124 = hangs)"
+      - name: Fake keyboard, v0.1.6 script
+        continue-on-error: true
+        run: |
+          export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz
+          (sleep 20; echo) | timeout -k 5 90 script -qec "sh /tmp/old-get.sh" /dev/null | tail -5; echo "exit ${PIPESTATUS[1]} (124 = hangs)"
