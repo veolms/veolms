@@ -37,7 +37,8 @@ export function watchStartStill(
   };
   const look = (): void => {
     if (over) return;
-    const { awaitingPicture, error, source } = controller.getSnapshot().media;
+    const { awaitingPicture, error, lifecycle, source } =
+      controller.getSnapshot().media;
     const lesson = source?.id ?? source?.src;
     const opening = awaitingPicture && !error;
     if (timer !== undefined && opening && lesson !== waiting) {
@@ -48,7 +49,8 @@ export function watchStartStill(
     if (timer !== undefined) {
       if (!opening) end();
     } else if (!opening) {
-      drawn = lesson;
+      // A load names its lesson a moment before it waits for the picture.
+      if (lifecycle !== "loading") drawn = lesson;
     } else if (lesson === drawn) {
       end();
     } else if (source?.streaming?.stillBeforePicture !== false) {

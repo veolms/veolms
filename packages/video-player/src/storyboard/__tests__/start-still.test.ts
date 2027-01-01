@@ -80,6 +80,7 @@ function opening(t: TestContext) {
   mock.timers.enable({ apis: ["setTimeout"] });
   t.after(() => mock.timers.reset());
   const media = {
+    lifecycle: "ready",
     awaitingPicture: false,
     error: null as unknown,
     source: { id: "old" } as {
@@ -139,6 +140,16 @@ describe("a lesson being opened", () => {
     player.set({ awaitingPicture: true });
     player.wait(START_STILL_AFTER_MS * 2);
     assert.equal(player.times.length, 1);
+  });
+
+  it("is seen as opening although the player names it before it waits", (t) => {
+    const player = opening(t);
+    player.watch();
+    // The order of MediaElementEngineBase.startLoading.
+    player.set({ source: lesson, lifecycle: "loading" });
+    player.set({ awaitingPicture: true });
+    player.wait(START_STILL_AFTER_MS);
+    assert.deepEqual(player.times, [437]);
   });
 
   it("asks for none when its picture comes soon", (t) => {
