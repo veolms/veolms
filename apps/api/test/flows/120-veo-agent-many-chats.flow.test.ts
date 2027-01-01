@@ -50,15 +50,10 @@ standInForJev(async () => {
   };
 });
 
-const jobs = async () =>
-  await flow.database
-    .selectFrom("veo_agent_jobs")
-    .select(["id", "room_id", "status"])
-    .execute();
-
 test("100 chats at once, and a server that stops: one answer each", async (t) => {
   const chats: Array<{
     client: Awaited<ReturnType<typeof signedUpLearner>>["client"];
+    userId: string;
     room: string;
     app: typeof flow;
   }> = [];
@@ -67,13 +62,24 @@ test("100 chats at once, and a server that stops: one answer each", async (t) =>
       ...(await Promise.all(
         Array.from({ length: 10 }, async (_, index) => {
           const app = index % 2 ? flow : leaving;
-          const { client } = await signedUpLearner(app, `vm_${start + index}`);
-          return { client, room: await openChat(client), app };
+          const { client, userId } = await signedUpLearner(
+            app,
+            `vm_${start + index}`,
+          );
+          return { client, userId, room: await openChat(client), app };
         }),
       )),
     );
   }
   const visitor = chats.find((chat) => chat.app === flow)!.client;
+  // Only these chats: other files leave jobs, cards and tickets of their own.
+  const rooms = chats.map((chat) => chat.room);
+  const jobs = async () =>
+    await flow.database
+      .selectFrom("veo_agent_jobs")
+      .select(["id", "room_id", "status"])
+      .where("room_id", "in", rooms)
+      .execute();
 
   await Promise.all(
     chats.map(({ client, room, app }, index) =>
@@ -97,6 +103,7 @@ test("100 chats at once, and a server that stops: one answer each", async (t) =>
       lease_until: new Date(Date.now() - 1000),
     })
     .where("status", "=", "running")
+    .where("room_id", "in", rooms)
     .returning("id")
     .execute();
   assert.ok(cut.length > 0, "nothing was being read when the server stopped");
@@ -113,6 +120,7 @@ test("100 chats at once, and a server that stops: one answer each", async (t) =>
   const cards = await flow.database
     .selectFrom("veo_agent_proposals")
     .select(["room_id", "state", "message_seq"])
+    .where("room_id", "in", rooms)
     .execute();
   assert.equal(cards.length, CHATS);
   assert.equal(new Set(cards.map((card) => card.room_id)).size, CHATS);
@@ -122,11 +130,7 @@ test("100 chats at once, and a server that stops: one answer each", async (t) =>
   const messages = await flow.database
     .selectFrom("chat_messages")
     .select(["room_id", "sender_id", "body", "created_at"])
-    .where(
-      "room_id",
-      "in",
-      chats.map((chat) => chat.room),
-    )
+    .where("room_id", "in", rooms)
     .orderBy("seq")
     .execute();
   const took: number[] = [];
@@ -149,6 +153,11 @@ test("100 chats at once, and a server that stops: one answer each", async (t) =>
   const tickets = await flow.database
     .selectFrom("support_tickets")
     .select("id")
+    .where(
+      "user_id",
+      "in",
+      chats.map((chat) => chat.userId),
+    )
     .execute();
   assert.equal(tickets.length, 0);
 });
