@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type { Readable } from "node:stream";
 
 import {
+  CHAT_UPLOAD_CODE_EXTENSIONS,
   CHAT_UPLOAD_MIME_TYPES,
   SUPPORT_ATTACHMENT_MAX_BYTES,
   supportStatusFitsKind,
@@ -12,7 +13,9 @@ import {
   type SupportAdminListResponse,
   type SupportAdminStatsResponse,
   type SupportAttachment,
+  type SupportTicketCategory,
   type SupportTicketDetail,
+  type SupportTicketKind,
   type SupportTicketListResponse,
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
@@ -21,9 +24,10 @@ import {
 import {
   VEO_AGENT_USER_ID,
   type Database,
+  type DatabaseExecutor,
   type SupportTicketPriority,
 } from "@veolms/database";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
@@ -38,9 +42,9 @@ import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
   createDiscussionUploadStore,
   isAllowedExtensionForMimeType,
-  isSupportedDiscussionUploadMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
+import { dropCorrections } from "../veo-agent/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import {
@@ -49,9 +53,10 @@ import {
   markRepeatsRead,
   playerReportText,
 } from "./support-repeats.ts";
-import { routeTicket } from "./support-routing.ts";
+import { areaPeople, manyLikeIt, routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import { insertEvent } from "./support-staff.repository.ts";
+import { developerTaskOf } from "./support-developer-task.ts";
 import {
   createSupportStaffService,
   isFinishedStatus,
@@ -86,6 +91,9 @@ function titleFrom(plainText: string, fallback: string): string {
     ? `${firstLine.slice(0, 117).trimEnd()}…`
     : firstLine;
 }
+
+const ticketNotFound = () =>
+  httpError(404, "SUPPORT_TICKET_NOT_FOUND", "We couldn't find this.");
 
 function attachmentUrl(id: string): string {
   return `/support/attachments/${id}`;
@@ -168,10 +176,46 @@ const AUDIO_EXTENSIONS: Record<
 const isSupportAudio = (mimeType: string) =>
   Object.hasOwn(AUDIO_EXTENSIONS, mimeType);
 
+/** Files chat takes and discussions do not, with the name each is kept under. */
+const CHAT_ONLY_EXTENSIONS: Record<string, string> = {
+  "video/x-matroska": ".mkv",
+  "application/zip": ".zip",
+  // Code and anything unknown: only ever downloaded, never shown in a page.
+  "application/octet-stream": ".bin",
+};
+
+const isSupportType = (mimeType: string) =>
+  Object.values(CHAT_UPLOAD_MIME_TYPES).some((types) =>
+    (types as readonly string[]).includes(mimeType),
+  );
+
+/**
+ * The type a file is kept and served as. Browsers name ZIP and code files
+ * differently, and some of those names (SVG, HTML, JavaScript) would run in
+ * a page, so code goes by its extension and becomes a plain download.
+ */
+function supportTypeOf(fileName: string, mimeType: string): string {
+  // Without codec parameters: "audio/webm;codecs=opus" is "audio/webm".
+  const type = mimeType.split(";")[0]!.trim().toLowerCase();
+  const extension = extname(fileName).slice(1).toLowerCase();
+  if ((CHAT_UPLOAD_CODE_EXTENSIONS as readonly string[]).includes(extension)) {
+    return "application/octet-stream";
+  }
+  if (extension === "zip") return "application/zip";
+  return ZIP_TYPES.has(type) ? "application/zip" : type;
+}
+const ZIP_TYPES = new Set([
+  "application/zip",
+  "application/x-zip",
+  "application/x-zip-compressed",
+]);
+
 function resolveExtension(fileName: string, mimeType: string): string {
   if (isSupportAudio(mimeType)) {
     return AUDIO_EXTENSIONS[mimeType as keyof typeof AUDIO_EXTENSIONS];
   }
+  const chatOnly = CHAT_ONLY_EXTENSIONS[mimeType];
+  if (chatOnly) return chatOnly;
   const ext = extname(fileName).toLowerCase();
   if (ext && isAllowedExtensionForMimeType(mimeType, ext)) return ext;
   return DISCUSSION_DEFAULT_EXTENSION_FOR_MIME[mimeType] ?? "";
@@ -201,7 +245,7 @@ export function createSupportService({
   const uploadStore = createDiscussionUploadStore(services.storage, {
     objectPrefix: OBJECT_PREFIX,
     diskDirectory: `${process.cwd()}/.data/support-uploads`,
-    alsoAccepts: isSupportAudio,
+    alsoAccepts: isSupportType,
   });
 
   function fileNameOf(storageKey: string): string {
@@ -246,133 +290,200 @@ export function createSupportService({
     return { ticket, isStaff };
   }
 
-  /**
-   * Every new ticket goes to a support person by its category, logged as
-   * the Veo Agent's doing. `options` is for the agent only (it is no part
-   * of the HTTP body): it sets the priority.
-   */
+  interface CreateTicketOptions {
+    /** For the agent only: it is no part of the HTTP body. */
+    priority?: SupportTicketPriority | null;
+    /** Make the ticket without a file that is no longer there. */
+    withoutMissingFiles?: boolean;
+    /** The team member whose message it answers, who hears of it. */
+    tell?: string | undefined;
+    /** A title of its own; without one it is the first line. */
+    title?: string;
+    /** The card it is made from. */
+    veoProposalId?: string;
+  }
+
   async function createTicket(
     userId: string,
     body: CreateSupportTicketRequest,
-    options: { priority?: SupportTicketPriority | null } = {},
+    options: CreateTicketOptions = {},
+  ) {
+    return await database
+      .transaction()
+      .execute((trx) => createTicketIn(trx, userId, body, options));
+  }
+
+  /**
+   * Every new ticket goes to a support person by its category, logged as
+   * the Veo Agent's doing. Runs in the caller's transaction, so what the
+   * caller saves with the ticket is there exactly when the ticket is.
+   */
+  async function createTicketIn(
+    trx: Transaction<Database>,
+    userId: string,
+    body: CreateSupportTicketRequest,
+    options: CreateTicketOptions = {},
   ): Promise<{
     id: string;
     number: number;
     assignment: { assigneeId: string; reason: string } | null;
+    /** The files that are on it. */
+    attachmentIds: string[];
   }> {
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
     const kind = body.kind;
     const fallbackTitle = kind === "problem" ? "Problem report" : "Feedback";
-    const title = titleFrom(plainText, fallbackTitle);
+    const title = options.title ?? titleFrom(plainText, fallbackTitle);
     const courseId =
       body.courseId &&
-      (await supportRepository.courseExists(database, body.courseId))
+      (await supportRepository.courseExists(trx, body.courseId))
         ? body.courseId
         : null;
     const attachmentIds = [...new Set(body.attachmentIds ?? [])];
     const id = crypto.randomUUID();
 
-    const created = await database.transaction().execute(async (trx) => {
-      const ticket = await supportRepository.insertTicket(trx, {
-        id,
-        userId,
-        kind,
-        category: body.category,
-        rating: kind === "feedback" ? (body.rating ?? null) : null,
-        status: kind === "problem" ? "open" : "new",
-        title,
-        content,
-        plainText,
-        pagePath: body.pagePath?.trim() || null,
-        pageLabel: body.pageLabel?.trim() || null,
-        courseId,
-        technical: body.technical ? JSON.stringify(body.technical) : null,
-        contactAllowed: body.contactAllowed ?? true,
+    const ticket = await supportRepository.insertTicket(trx, {
+      id,
+      userId,
+      kind,
+      category: body.category,
+      rating: kind === "feedback" ? (body.rating ?? null) : null,
+      status: kind === "problem" ? "open" : "new",
+      title,
+      content,
+      plainText,
+      pagePath: body.pagePath?.trim() || null,
+      pageLabel: body.pageLabel?.trim() || null,
+      courseId,
+      technical: body.technical ? JSON.stringify(body.technical) : null,
+      contactAllowed: body.contactAllowed ?? true,
+      veoProposalId: options.veoProposalId ?? null,
+    });
+    const claimed = await supportRepository.claimAttachments(trx, {
+      attachmentIds,
+      ownerId: userId,
+      ticketId: id,
+      messageId: null,
+    });
+    if (
+      claimed.length !== attachmentIds.length &&
+      !options.withoutMissingFiles
+    ) {
+      throw httpError(
+        400,
+        "INVALID_ATTACHMENT",
+        "One of the files is no longer available. Remove it and add it again.",
+      );
+    }
+    const { routed, nobodyThere } = await routeTicket(trx, body.category);
+    const now = new Date();
+    // An outage many report is told of once, not once a report.
+    const many =
+      kind === "problem"
+        ? await manyLikeIt(trx, { id, userId, category: body.category, title })
+        : null;
+    const reports = many ? { reports: many.people } : {};
+    if (routed || options.priority) {
+      await staffRepository.updateTicketFields(trx, id, {
+        ...(options.priority ? { priority: options.priority } : {}),
+        ...(routed
+          ? { assignee: { id: routed.id, by: VEO_AGENT_USER_ID, at: now } }
+          : {}),
       });
-      const claimed = await supportRepository.claimAttachments(trx, {
-        attachmentIds,
-        ownerId: userId,
+    }
+    if (options.priority) {
+      await staffRepository.insertEvent(trx, {
         ticketId: id,
-        messageId: null,
+        actorId: VEO_AGENT_USER_ID,
+        type: "priority_changed",
+        data: { from: null, to: options.priority, auto: true },
       });
-      if (claimed.length !== attachmentIds.length) {
-        throw httpError(
-          400,
-          "INVALID_ATTACHMENT",
-          "One of the files is no longer available. Remove it and add it again.",
-        );
-      }
-      const routed = await routeTicket(trx, body.category);
-      const now = new Date();
-      if (routed || options.priority) {
-        await staffRepository.updateTicketFields(trx, id, {
-          ...(options.priority ? { priority: options.priority } : {}),
-          ...(routed
-            ? { assignee: { id: routed.id, by: VEO_AGENT_USER_ID, at: now } }
-            : {}),
-        });
-      }
-      if (options.priority) {
-        await staffRepository.insertEvent(trx, {
-          ticketId: id,
-          actorId: VEO_AGENT_USER_ID,
-          type: "priority_changed",
-          data: { from: null, to: options.priority, auto: true },
-        });
-      }
-      if (routed) {
-        await staffRepository.insertEvent(trx, {
-          ticketId: id,
-          actorId: VEO_AGENT_USER_ID,
-          type: "assigned",
-          data: { assigneeId: routed.id, auto: true, reason: routed.reason },
-        });
-        // Taking your own ticket needs no message.
-        if (routed.id !== userId) {
-          await outbox.publish(trx, {
-            type: "support.assigned",
-            version: 1,
-            dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
-            occurredAt: now,
-            payload: {
-              recipientUserId: routed.id,
-              ticketId: id,
-              ticketNumber: Number(ticket.number),
-              ticketKind: kind,
-              ticketTitle: title.slice(0, 200),
-              assignedByName: await veoAgentName(trx),
-            },
-          });
-        }
-      }
-      // The assignee already hears of it through `support.assigned`.
-      const recipientUserIds = (
-        await listPlatformPermissionHolders(trx, "support.manage", 200)
-      ).filter((holder) => holder !== routed?.id);
-      if (recipientUserIds.length > 0) {
+    }
+    if (routed) {
+      await staffRepository.insertEvent(trx, {
+        ticketId: id,
+        actorId: VEO_AGENT_USER_ID,
+        type: "assigned",
+        data: { assigneeId: routed.id, auto: true, reason: routed.reason },
+      });
+      // Taking your own ticket needs no message.
+      if (routed.id !== userId) {
         await outbox.publish(trx, {
-          type: "support.ticket_created",
+          type: "support.assigned",
           version: 1,
-          dedupeKey: "support.ticket_created:" + id,
-          occurredAt: new Date(),
+          dedupeKey: many
+            ? `support.assigned:many:${routed.id}:${many.outage}`
+            : `support.assigned:${id}:${routed.id}:auto`,
+          occurredAt: now,
           payload: {
-            recipientUserIds,
+            recipientUserId: routed.id,
             ticketId: id,
             ticketNumber: Number(ticket.number),
             ticketKind: kind,
-            ticketTitle: title,
+            ticketTitle: title.slice(0, 200),
+            assignedByName: await veoAgentName(trx),
+            ...reports,
           },
         });
       }
-      return { ticket, routed };
-    });
+    }
+    // The assignee already hears of it through `support.assigned`.
+    const team = (
+      await listPlatformPermissionHolders(trx, "support.manage", 200)
+    ).filter((holder) => holder !== routed?.id);
+    // Only an admin can set somebody else for the area. One who may not read
+    // tickets hears that it has no owner, and none of its words.
+    const outside = nobodyThere
+      ? (
+          await listPlatformPermissionHolders(
+            trx,
+            "platform.settings.update",
+            200,
+          )
+        ).filter((holder) => !team.includes(holder))
+      : [];
+    for (const [recipientUserIds, isOutside] of [
+      [team, false],
+      [outside, true],
+    ] as const) {
+      if (recipientUserIds.length === 0) continue;
+      await outbox.publish(trx, {
+        type: "support.ticket_created",
+        version: 1,
+        dedupeKey: `support.ticket_created:${many ? `many:${many.outage}` : id}${isOutside ? ":outside" : ""}`,
+        occurredAt: new Date(),
+        payload: {
+          recipientUserIds,
+          ticketId: id,
+          ticketNumber: Number(ticket.number),
+          ticketKind: kind,
+          ticketTitle: isOutside ? "" : title,
+          ...reports,
+          ...(nobodyThere ? { nobodyThere } : {}),
+          ...(isOutside ? { outside: true } : {}),
+        },
+      });
+    }
+    if (options.tell && options.tell !== routed?.id) {
+      await tellLearnerReplied(
+        trx,
+        { id, number: Number(ticket.number), kind },
+        {
+          id,
+          from: userId,
+          text: plainText,
+          to: await readersOf([options.tell], userId),
+        },
+      );
+    }
     return {
-      id: created.ticket.id,
-      number: Number(created.ticket.number),
-      assignment: created.routed
-        ? { assigneeId: created.routed.id, reason: created.routed.reason }
+      id: ticket.id,
+      number: Number(ticket.number),
+      assignment: routed
+        ? { assigneeId: routed.id, reason: routed.reason }
         : null,
+      attachmentIds: claimed,
     };
   }
 
@@ -413,6 +524,7 @@ export function createSupportService({
           "The team has already answered this, so it can't be taken back.",
         );
       }
+      await dropCorrections(trx, ticketId);
       const finished = ticket.kind === "problem" ? "resolved" : "planned";
       if (ticket.status === finished) return;
       await staffRepository.updateTicketFields(trx, ticketId, {
@@ -481,15 +593,19 @@ export function createSupportService({
         isStaff ? "staff" : "user",
       );
     }
-    const [messages, attachments, staffSection, repeats] = await Promise.all([
-      supportRepository.listMessages(database, ticketId, isStaff),
-      supportRepository.listTicketAttachments(database, ticketId),
-      // The assignee, priority and Activity are the team's alone.
-      isStaff ? staff.staffSection(ticket, viewerId) : null,
-      isStaff && playerReportText(ticket.content)
-        ? listRepeats(database, ticket)
-        : [],
-    ]);
+    const [messages, attachments, staffSection, repeats, developerTask] =
+      await Promise.all([
+        supportRepository.listMessages(database, ticketId, isStaff),
+        supportRepository.listTicketAttachments(database, ticketId),
+        // The assignee, priority and Activity are the team's alone.
+        isStaff ? staff.staffSection(ticket, viewerId) : null,
+        isStaff && playerReportText(ticket.content)
+          ? listRepeats(database, ticket)
+          : [],
+        isStaff
+          ? developerTaskOf(database, viewerId, ticket.developer_task_id)
+          : null,
+      ]);
 
     const visibleMessageIds = new Set(
       messages.filter((message) => !message.deleted_at).map((m) => m.id),
@@ -566,7 +682,7 @@ export function createSupportService({
         attachments: byMessage.get(message.id) ?? [],
       })),
       viewerIsStaff: isStaff,
-      staff: staffSection && { ...staffSection, repeats },
+      staff: staffSection && { ...staffSection, repeats, developerTask },
     };
   }
 
@@ -665,7 +781,9 @@ export function createSupportService({
         ticketId,
         messageId,
       });
-      if (claimed.length !== attachmentIds.length) {
+      // A learner's words are kept even when a file is gone; the answer
+      // shows which files are there. The team is told to add it again.
+      if (isStaff && claimed.length !== attachmentIds.length) {
         throw httpError(
           400,
           "INVALID_ATTACHMENT",
@@ -735,6 +853,177 @@ export function createSupportService({
     }
 
     return await getTicket(viewerId, ticketId, asStaff);
+  }
+
+  /** Tells the team that a learner answered, each of them once. */
+  async function tellLearnerReplied(
+    trx: Transaction<Database>,
+    ticket: { id: string; number: number; kind: SupportTicketKind },
+    reply: { id: string; from: string; text: string; to: readonly string[] },
+  ) {
+    if (reply.to.length === 0) return;
+    const learner = await trx
+      .selectFrom("users")
+      .select("display_name")
+      .where("id", "=", reply.from)
+      .executeTakeFirst();
+    await outbox.publish(trx, {
+      type: "support.learner_replied",
+      version: 1,
+      dedupeKey: `support.learner_replied:${reply.id}`,
+      occurredAt: new Date(),
+      payload: {
+        recipientUserIds: [...reply.to],
+        ticketId: ticket.id,
+        ticketNumber: ticket.number,
+        ticketKind: ticket.kind,
+        learnerName: learner?.display_name?.trim() || "A learner",
+        replySnippet: snippetFrom(reply.text, 280) || "New reply",
+      },
+    });
+  }
+
+  /** Those of `ids` who may read support tickets, without `except`. */
+  async function readersOf(
+    ids: ReadonlyArray<string | null | undefined>,
+    except: string,
+  ) {
+    const readers: string[] = [];
+    for (const id of new Set(ids)) {
+      if (id && id !== except && (await canRead(id))) readers.push(id);
+    }
+    return readers;
+  }
+
+  /**
+   * The sender's words added to their own ticket, in the caller's
+   * transaction (the agent's cards). A resolved or waiting report opens
+   * again; `reopens` is what they were shown, and it must still be so. Who
+   * has the ticket hears of it, with `tell`; else everyone who may answer.
+   */
+  async function addLearnerMessageIn(
+    trx: Transaction<Database>,
+    userId: string,
+    ticketId: string,
+    message: {
+      content: string;
+      attachmentIds: readonly string[];
+      reopens: boolean;
+      tell?: string | undefined;
+    },
+  ): Promise<{ attachmentIds: string[] }> {
+    const status = await supportRepository.lockTicketStatus(trx, ticketId);
+    const ticket = await supportRepository.findTicket(trx, ticketId);
+    if (!ticket || ticket.user_id !== userId) {
+      throw httpError(
+        404,
+        "SUPPORT_TICKET_NOT_FOUND",
+        "We couldn't find this.",
+      );
+    }
+    const isProblem = ticket.kind === "problem";
+    if (message.reopens !== (isProblem && status === "resolved")) {
+      throw httpError(
+        409,
+        "SUPPORT_TICKET_CHANGED",
+        "This ticket has just changed. Look at it again.",
+      );
+    }
+    const id = crypto.randomUUID();
+    const now = new Date();
+    const plainText = markdownToPlainText(message.content);
+    await supportRepository.insertMessage(trx, {
+      id,
+      ticketId,
+      authorId: userId,
+      authorRole: "user",
+      internal: false,
+      content: message.content,
+      plainText,
+    });
+    const attachmentIds = await supportRepository.claimAttachments(trx, {
+      attachmentIds: [...message.attachmentIds],
+      ownerId: userId,
+      ticketId,
+      messageId: id,
+    });
+    const opens = isProblem && (status === "resolved" || status === "waiting");
+    await supportRepository.updateTicket(trx, ticketId, {
+      ...(opens ? { status: "open", resolvedAt: null } : {}),
+      staffUnread: true,
+      lastMessageAt: now,
+    });
+    if (message.reopens) {
+      await staffRepository.insertEvent(trx, {
+        ticketId,
+        actorId: userId,
+        type: "status_changed",
+        data: { from: "resolved", to: "open" },
+      });
+    }
+    const told = await readersOf([ticket.assignee_id, message.tell], userId);
+    const to =
+      told.length > 0
+        ? told
+        : (
+            await listPlatformPermissionHolders(trx, "support.manage", 200)
+          ).filter((holder) => holder !== userId);
+    await tellLearnerReplied(
+      trx,
+      { id: ticketId, number: Number(ticket.number), kind: ticket.kind },
+      { id, from: userId, text: plainText, to },
+    );
+    return { attachmentIds };
+  }
+
+  /**
+   * What a reply to a ticket can be written from, for a team member who may
+   * answer it: what was said in public (never a team note), and how reports
+   * like it were solved, with the names in each to take out.
+   */
+  async function replyContext(staffId: string, ticketId: string) {
+    if (!(await canManage(staffId))) throw ticketNotFound();
+    const ticket = await supportRepository.findTicket(database, ticketId);
+    if (!ticket) throw ticketNotFound();
+    const [messages, similar] = await Promise.all([
+      supportRepository.listMessages(database, ticketId, false),
+      ticket.kind === "problem"
+        ? supportRepository.findSolvedLike(database, ticketId, ticket.title)
+        : [],
+    ]);
+    const said = messages.filter((message) => !message.deleted_at);
+    return {
+      title: ticket.title,
+      content: ticket.content,
+      names: [
+        ticket.requester_name,
+        ...said.map((message) => message.author_name),
+      ].filter((name) => name !== null),
+      messages: said.map((message) => ({
+        from:
+          message.author_role === "staff"
+            ? ("team" as const)
+            : ("learner" as const),
+        text: markdownToPlainText(message.content),
+      })),
+      similar: similar.map((one) => ({
+        title: one.title,
+        reply: markdownToPlainText(one.reply),
+        names: [one.requester_name, one.author_name].filter(
+          (name) => name !== null,
+        ),
+      })),
+    };
+  }
+
+  /** The learner's open tickets, for a team member who may answer them. */
+  async function openTicketsOf(staffId: string, learnerId: string) {
+    if (!(await canManage(staffId))) return [];
+    const { tickets } = await listMine(learnerId);
+    return tickets
+      .filter(({ status }) => status !== "resolved" && status !== "planned")
+      .slice(0, 10)
+      .map(({ id, number, title }) => ({ id, number, title }));
   }
 
   /**
@@ -938,29 +1227,9 @@ export function createSupportService({
     );
   }
 
-  /**
-   * `roles`: the uploader's account roles, for their storage space (a
-   * learner's files must fit in it; staff are not limited).
-   */
-  async function uploadAttachment(
-    userId: string,
-    file: IncomingSupportFile,
-    roles: readonly string[],
-  ): Promise<SupportAttachment> {
-    // Without codec parameters: "audio/webm;codecs=opus" is "audio/webm".
-    const mimeType = file.mimetype.split(";")[0]!.trim().toLowerCase();
-    if (
-      !isSupportedDiscussionUploadMimeType(mimeType) &&
-      !isSupportAudio(mimeType)
-    ) {
-      throw httpError(
-        415,
-        "UNSUPPORTED_MEDIA_TYPE",
-        "Choose an image, a video, an audio recording, a PDF or a document.",
-      );
-    }
+  async function assertDailyAllowance(db: DatabaseExecutor, userId: string) {
     const usedBytes = await supportRepository.uploadedBytesSince(
-      database,
+      db,
       userId,
       new Date(Date.now() - DAY_MS),
     );
@@ -971,8 +1240,40 @@ export function createSupportService({
         "You've added a lot of files today. Try again tomorrow.",
       );
     }
-    // Blocked, or no space left: answered before the file comes in.
-    await storageGuard.precheck(database, { userId, roles, bytes: 0 });
+  }
+
+  /** Deletes uploads of theirs that were not sent with anything. */
+  async function discardUploads(userId: string, ids: readonly string[]) {
+    const removed = await supportRepository.deleteUnclaimedAttachments(
+      database,
+      ids,
+      userId,
+    );
+    await Promise.all(
+      removed.map((row) => uploadStore.remove(fileNameOf(row.storage_key))),
+    );
+  }
+
+  /**
+   * `roles`: the uploader's account roles: a learner whose uploads an admin
+   * blocked is refused. The files take none of the learner's space.
+   */
+  async function uploadAttachment(
+    userId: string,
+    file: IncomingSupportFile,
+    roles: readonly string[],
+  ): Promise<SupportAttachment> {
+    const mimeType = supportTypeOf(file.filename, file.mimetype);
+    if (!isSupportType(mimeType)) {
+      throw httpError(
+        415,
+        "UNSUPPORTED_MEDIA_TYPE",
+        "Choose an image, a video, an audio recording, a document, a ZIP or a code file.",
+      );
+    }
+    await assertDailyAllowance(database, userId);
+    // Takes none of their space; answered before the file comes in.
+    await storageGuard.assertNotBlocked(database, { userId, roles });
 
     const id = crypto.randomUUID();
     const fileName = `${id}${resolveExtension(file.filename, mimeType)}`;
@@ -999,13 +1300,10 @@ export function createSupportService({
       ...file.dimensions(),
     };
     try {
-      // It must fit in the uploader's space, checked and recorded together.
       await database.transaction().execute(async (trx) => {
-        await storageGuard.assertCanStore(trx, {
-          userId,
-          roles,
-          bytes: row.fileSize,
-        });
+        // One at a time, so files sent at once cannot all pass the limit.
+        await supportRepository.lockUploads(trx, userId);
+        await assertDailyAllowance(trx, userId);
         await supportRepository.insertAttachment(trx, row);
       });
     } catch (error) {
@@ -1091,21 +1389,33 @@ export function createSupportService({
 
   return {
     createTicket,
+    createTicketIn,
     withdrawTicket,
     similarOpenTicket,
     listMine,
     unreadCount,
     getTicket,
     postMessage,
+    addLearnerMessageIn,
+    canManage,
+    replyContext,
+    openTicketsOf,
     updateTicket,
     editMessage,
     pinNote,
     deleteMessage,
     listTeam: staff.listTeam,
     listRoutes: staff.listRoutes,
+    /** Who takes the work of an area now, its backup too, for a task. */
+    areaPeople: async (
+      category: SupportTicketCategory,
+      executor?: DatabaseExecutor | null,
+    ) => (await areaPeople(executor ?? database, category)).there,
+    setAway: staff.setAway,
     setRoute: staff.setRoute,
     listForStaff,
     statsForStaff,
+    discardUploads,
     uploadAttachment,
     openAttachment,
     removeOwnAttachments,

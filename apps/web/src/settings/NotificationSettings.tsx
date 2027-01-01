@@ -1,3 +1,4 @@
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useState } from "react";
 import type {
   NotificationChannel,
@@ -7,6 +8,7 @@ import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { BellRingingIcon as BellRinging } from "@phosphor-icons/react/BellRinging";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { MoonStarsIcon as MoonStars } from "@phosphor-icons/react/MoonStars";
@@ -63,6 +65,7 @@ export function NotificationSettings({
 }) {
   const query = useNotificationPreferences({ enabled: isAuthenticated });
   const update = useUpdateNotificationPreferences();
+  const isOnline = useOnlineStatus();
   const quietHours = useQuietHoursSettings({ enabled: isAuthenticated });
   const [quietHoursInvalid, setQuietHoursInvalid] = useState(false);
   const preferenceMap = buildPreferenceMap(query.data?.preferences ?? []);
@@ -117,6 +120,8 @@ export function NotificationSettings({
               aria-hidden="true"
               data-status-icon="error"
             />
+          ) : isSaving && !isOnline ? (
+            <Clock size={17} weight="bold" aria-hidden="true" />
           ) : (
             <CheckCircle
               size={17}
@@ -134,7 +139,9 @@ export function NotificationSettings({
                 : update.isError || quietHours.saveStatus === "error"
                   ? "Save failed"
                   : isSaving
-                    ? "Saving…"
+                    ? isOnline
+                      ? "Saving…"
+                      : "Waiting for internet"
                     : "Saved automatically"}
         </span>
       </header>

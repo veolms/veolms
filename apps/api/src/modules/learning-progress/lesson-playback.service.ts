@@ -23,6 +23,12 @@ export function createLessonPlaybackRecorder({
       courseId: string;
       /** How long a playback token lasts. */
       tokenSeconds: number;
+      /**
+       * A new token for a video already handed out: only a player that loads
+       * the video asks for one. A start answer is also asked for to get a
+       * lesson ready, so the time before it is not counted as playing.
+       */
+      renewal: boolean;
     }): Promise<void> {
       // Written while a video starts: it does not wait for the standby.
       await withLocalCommit(database, (executor) =>
@@ -30,7 +36,9 @@ export function createLessonPlaybackRecorder({
           userId: input.userId,
           lessonId: input.lessonId,
           courseId: input.courseId,
-          heldSeconds: input.tokenSeconds + TOKEN_RENEWAL_SLACK_SECONDS,
+          heldSeconds: input.renewal
+            ? input.tokenSeconds + TOKEN_RENEWAL_SLACK_SECONDS
+            : 0,
         }),
       );
     },

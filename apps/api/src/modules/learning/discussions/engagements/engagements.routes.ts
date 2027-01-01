@@ -8,6 +8,7 @@ import {
   toggleFollowResponseSchema,
   toggleLikeRequestSchema,
   toggleLikeResponseSchema,
+  wantedStateRequestSchema,
   userAutocompleteQuerySchema,
   userAutocompleteResponseSchema,
   type ToggleLikeRequest,
@@ -106,6 +107,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Save or unsave a discussion thread",
         params: z.object({ threadId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse(
             "Bookmark state toggled",
@@ -130,6 +132,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Save or unsave a learning note",
         params: z.object({ noteId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse(
             "Bookmark state toggled",
@@ -154,6 +157,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Follow or unfollow updates for a discussion thread",
         params: z.object({ threadId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse("Follow state toggled", toggleFollowResponseSchema),
           401: errorResponse("Unauthorized"),

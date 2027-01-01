@@ -207,10 +207,16 @@ import type {
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
 import type {
+  SupportAwayTable,
   SupportRouteTable,
   VeoAgentAuditTable,
+  VeoAgentCorrectionTable,
   VeoAgentConversationTable,
+  VeoAgentFeatureTable,
+  VeoAgentJobTable,
   VeoAgentProposalTable,
+  VeoAgentTeamMessageTable,
+  VeoHelpAnswerTable,
 } from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
@@ -320,6 +326,8 @@ import type {
   AiCustomModelTable,
   AiProviderKeyTable,
   AiSettingsTable,
+  AiProviderHealthTable,
+  AiUsageMonthlyTable,
   AiUsageTable,
 } from "./ai.schema.ts";
 import type {
@@ -517,8 +525,14 @@ export interface Database {
   // The Veo Agent (tasks and tickets in plain words)
   veo_agent_conversations: VeoAgentConversationTable;
   veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_features: VeoAgentFeatureTable;
+  veo_agent_jobs: VeoAgentJobTable;
+  veo_agent_team_messages: VeoAgentTeamMessageTable;
   veo_agent_audit: VeoAgentAuditTable;
+  veo_agent_corrections: VeoAgentCorrectionTable;
+  veo_help_answers: VeoHelpAnswerTable;
   support_routes: SupportRouteTable;
+  support_away: SupportAwayTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;
@@ -600,6 +614,8 @@ export interface Database {
   // AI features (shared settings and the usage ledger)
   ai_settings: AiSettingsTable;
   ai_usage: AiUsageTable;
+  ai_usage_monthly: AiUsageMonthlyTable;
+  ai_provider_health: AiProviderHealthTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
   // VeoAI: what confuses each lecture's learners

@@ -68,6 +68,17 @@ export const notificationIdParamsSchema = z.strictObject({
   id: z.uuid(),
 });
 
+/**
+ * How long ago it was asked, when it waited on the device for a connection:
+ * what came after that has not been seen, and stays unread.
+ */
+export const markAllNotificationsReadRequestSchema = z
+  .strictObject({ ageMs: z.number().int().nonnegative().optional() })
+  .nullish();
+export type MarkAllNotificationsReadRequest = z.infer<
+  typeof markAllNotificationsReadRequestSchema
+>;
+
 export const markAllNotificationsReadResponseSchema = z.strictObject({
   updatedCount: z.number().int().nonnegative(),
 });

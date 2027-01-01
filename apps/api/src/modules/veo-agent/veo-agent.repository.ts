@@ -3,6 +3,7 @@ import type {
   VeoAgentProposalKind,
   VeoAgentProposalState,
 } from "@veolms/database";
+import { sql } from "kysely";
 
 /** Everything the Veo Agent keeps: its chats, cards and audit trail. */
 
@@ -52,7 +53,11 @@ export interface NewProposal {
   decisionModel: string | null;
   promptVersion: string | null;
   failureCode?: string | null;
+  jobId?: string | null;
 }
+
+/** On a cancelled card: their edit took its words away, not they. */
+export const DROPPED = "DROPPED";
 
 /** Null when this item of this message already has a card (a retry). */
 export async function insertProposal(
@@ -75,6 +80,7 @@ export async function insertProposal(
       decision_model: values.decisionModel,
       prompt_version: values.promptVersion,
       failure_code: values.failureCode ?? null,
+      job_id: values.jobId ?? null,
     })
     .onConflict((conflict) =>
       conflict.columns(["room_id", "source_seq", "item"]).doNothing(),
@@ -82,6 +88,39 @@ export async function insertProposal(
     .returningAll()
     .executeTakeFirst();
   return row ?? null;
+}
+
+/**
+ * An item that its message no longer had when it was read again, and has once
+ * more: its card is used again. Null for one they cancelled or confirmed.
+ */
+export async function reviveDropped(
+  database: DatabaseExecutor,
+  values: NewProposal,
+) {
+  const dropped = await database
+    .selectFrom("veo_agent_proposals")
+    .select(["id", "version"])
+    .where("room_id", "=", values.roomId)
+    .where("source_seq", "=", String(values.sourceSeq))
+    .where("item", "=", values.item)
+    .where("state", "=", "cancelled")
+    .where("failure_code", "=", DROPPED)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!dropped) return null;
+  return await updateProposal(
+    database,
+    dropped.id,
+    {
+      kind: values.kind,
+      state: values.state,
+      draft: values.draft,
+      question: values.question,
+      failureCode: values.failureCode ?? null,
+    },
+    dropped.version,
+  );
 }
 
 export async function findProposal(database: DatabaseExecutor, id: string) {
@@ -117,6 +156,9 @@ export async function hasProposalsFor(
   return Boolean(row);
 }
 
+/** A card's `version` column, as it was read. */
+type ProposalVersion = number;
+
 export interface ProposalPatch {
   kind?: VeoAgentProposalKind;
   state?: VeoAgentProposalState;
@@ -128,11 +170,16 @@ export interface ProposalPatch {
   confirmedAt?: Date | null;
 }
 
-/** Applies a change, bumps the version and the time. */
+/**
+ * Applies a change, bumps the version and the time; where its chat message
+ * is changes nothing a person saw. With `version`, only to
+ * the card as it was read then: null when it has changed since.
+ */
 export async function updateProposal(
   database: DatabaseExecutor,
   id: string,
   patch: ProposalPatch,
+  version?: ProposalVersion,
 ) {
   const json = (value: unknown) =>
     value === null ? null : JSON.stringify(value);
@@ -155,19 +202,32 @@ export async function updateProposal(
       ...(patch.confirmedAt !== undefined
         ? { confirmed_at: patch.confirmedAt }
         : {}),
-      version: eb("version", "+", 1),
+      ...(Object.keys(patch).some((key) => key !== "messageSeq")
+        ? { version: eb("version", "+", 1) }
+        : {}),
       updated_at: new Date(),
     }))
     .where("id", "=", id)
+    .$if(version !== undefined, (query) =>
+      query.where("version", "=", version!),
+    )
     .returningAll()
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
 }
 
-export async function deleteProposal(database: DatabaseExecutor, id: string) {
-  await database
+/** Deletes a failed card; false when it is gone or changed since. */
+export async function deleteFailedProposal(
+  database: DatabaseExecutor,
+  id: string,
+  version: ProposalVersion,
+) {
+  const deleted = await database
     .deleteFrom("veo_agent_proposals")
     .where("id", "=", id)
-    .execute();
+    .where("state", "=", "failed")
+    .where("version", "=", version)
+    .executeTakeFirst();
+  return deleted.numDeletedRows > 0n;
 }
 
 export async function listProposals(
@@ -199,8 +259,84 @@ export async function findOpenQuestion(
     .where("user_id", "=", userId)
     .where("state", "=", "needs_input")
     .orderBy("created_at", "desc")
+    .orderBy("item", "desc")
     .limit(1)
     .executeTakeFirst();
+}
+
+/** The card shown in this message of the chat. */
+export async function findProposalByMessage(
+  database: DatabaseExecutor,
+  roomId: string,
+  messageSeq: number,
+) {
+  return await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("room_id", "=", roomId)
+    .where("message_seq", "=", String(messageSeq))
+    .executeTakeFirst();
+}
+
+/** Notes what a message the agent wrote for the team is about, once. */
+export async function insertTeamMessage(
+  database: DatabaseExecutor,
+  values: {
+    roomId: string;
+    seq: number;
+    ticketId: string | null;
+    senderId: string | null;
+  },
+) {
+  await database
+    .insertInto("veo_agent_team_messages")
+    .values({
+      room_id: values.roomId,
+      seq: values.seq,
+      ticket_id: values.ticketId,
+      sender_id: values.senderId,
+    })
+    .onConflict((conflict) => conflict.columns(["room_id", "seq"]).doNothing())
+    .execute();
+}
+
+export async function findTeamMessage(
+  database: DatabaseExecutor,
+  roomId: string,
+  seq: number,
+) {
+  return await database
+    .selectFrom("veo_agent_team_messages")
+    .select(["ticket_id", "sender_id"])
+    .where("room_id", "=", roomId)
+    .where("seq", "=", String(seq))
+    .executeTakeFirst();
+}
+
+/** The tickets this chat was about since a moment. */
+export async function ticketsInChat(
+  database: DatabaseExecutor,
+  roomId: string,
+  since: Date,
+): Promise<Set<string>> {
+  const [made, written] = await Promise.all([
+    database
+      .selectFrom("veo_agent_proposals")
+      .select(sql<string>`result ->> 'id'`.as("id"))
+      .where("room_id", "=", roomId)
+      .where("state", "=", "confirmed")
+      .where("kind", "=", "ticket")
+      .where("confirmed_at", ">", since)
+      .execute(),
+    database
+      .selectFrom("veo_agent_team_messages")
+      .select("ticket_id as id")
+      .where("room_id", "=", roomId)
+      .where("ticket_id", "is not", null)
+      .where("created_at", ">", since)
+      .execute(),
+  ]);
+  return new Set([...made, ...written].map((row) => row.id!));
 }
 
 export interface AuditEntry {

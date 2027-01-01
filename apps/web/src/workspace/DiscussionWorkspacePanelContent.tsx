@@ -1,4 +1,13 @@
 import {
+  getClientEntityId,
+  getServerEntityId,
+  isClientEntityId,
+} from "../services/learning-interactions/interaction-entities";
+import {
+  sendReply,
+  useWaitingReplies,
+} from "../services/learning-interactions/waiting-entries";
+import {
   useEffect,
   useRef,
   useState,
@@ -63,6 +72,10 @@ import { useDiscussionReplyFocus } from "./discussionReplyFocus";
 import { LoadError } from "../components/LoadError";
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
+import { WaitingTime } from "../components/WaitingTime";
+import { markdownToPlainText } from "../learning/discussion-editor/types";
+import { discardAction, useIsWaiting } from "../services/waitingActions";
+import type { OptimisticEditFields } from "../services/learning-interactions/optimistic-edit-coordinator";
 import { DiscussionCourseThumbnail } from "./DiscussionCourseThumbnail";
 import { AttachmentComposerPreview } from "../learning/discussion-attachments/AttachmentComposerPreview";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
@@ -491,7 +504,8 @@ function PanelReply({
                 : reply.author.displayName}
             </ProfileLink>
             <RoleBadge role={reply.author.role} />
-            <TimeAgo
+            <WaitingTime
+              clientId={getClientEntityId(reply)}
               value={reply.createdAt}
               className="text-xs text-(--muted)"
             />
@@ -642,10 +656,11 @@ export function DiscussionPanelContent({
         }
       : undefined,
   );
+  useWaitingReplies(threadId, threadId);
   const updateThread = useUpdateThread(threadId);
   const updateReply = useUpdateReply(threadId);
   const deleteReply = useDeleteReply(threadId);
-  const updateNote = useUpdateNote(isNote ? card.id : undefined);
+  const updateNote = useUpdateNote();
   const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
   const postActions = useDiscussionWorkspaceCardActions({
     card,
@@ -693,7 +708,11 @@ export function DiscussionPanelContent({
         ? "Q&A · Answered"
         : kindName;
   const repliesFailed = replies.isError && !replies.data;
-  const replyList = replies.data?.pages.flatMap((page) => page.replies) ?? [];
+  // One written here keeps its first id beside the server's: the server's is
+  // used as soon as there is one.
+  const replyList = (
+    replies.data?.pages.flatMap((page) => page.replies) ?? []
+  ).map((reply) => ({ ...reply, id: getServerEntityId(reply) ?? reply.id }));
   const post = isNote ? note.data : thread.data;
   const author = thread.data?.author;
   const isOwnPost = isNote ? card.isOwn : Boolean(thread.data?.isOwn);
@@ -865,6 +884,59 @@ export function DiscussionPanelContent({
       setNotice?.("Couldn't save your changes");
     }
   };
+  // A note's words show at once, in place of the editor.
+  const saveNote = (
+    draft: Pick<OptimisticEditFields, "doc" | "attachments"> & {
+      content: string;
+      plainText: string;
+    },
+    files?: Pick<
+      Parameters<typeof updateNote.mutateAsync>[0],
+      "__uploadContext"
+    > & { __localAttachments: EditFiles },
+  ) => {
+    const otherVersionId = crypto.randomUUID();
+    const saving = updateNote.mutateAsync({
+      noteId: card.id,
+      payload: {
+        ...(draft.doc ? { doc: draft.doc } : { content: draft.content }),
+        otherVersionId,
+      },
+      __optimistic: {
+        clientId: card.id,
+        serverId: card.id,
+        baseline: {
+          content: note.data?.content ?? card.content,
+          plainText: note.data?.plainText ?? card.content,
+          ...(draft.doc
+            ? {
+                doc: note.data?.doc ?? null,
+                attachments: [...(note.data?.attachments ?? [])],
+              }
+            : null),
+        },
+        optimistic: draft,
+      },
+      ...files,
+    });
+    // Refused with the editor still open: the words are there.
+    saving.catch(() => {
+      if (isEditingPostRef.current) void discardAction(otherVersionId);
+    });
+    return saveEdit(saving, files?.__localAttachments);
+  };
+  const isEditingPostRef = useRef(isEditingPost);
+  useEffect(() => {
+    isEditingPostRef.current = isEditingPost;
+  }, [isEditingPost]);
+  const isNoteWaiting = useIsWaiting(isNote ? card.id : undefined);
+  const { isPending: isNoteSaving, submittedAt: noteSentAt } = updateNote;
+  // Kept on the device: nothing is left to do in the editor.
+  useEffect(() => {
+    if (isNoteWaiting && isNoteSaving) stopEditing();
+    // Only when a change starts to wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNoteWaiting, isNoteSaving, noteSentAt]);
   const editHandlers: PanelEditHandlers = {
     saving:
       updateThread.isPending || updateReply.isPending || updateNote.isPending,
@@ -885,7 +957,10 @@ export function DiscussionPanelContent({
           files,
         );
       } else if (isNote) {
-        void saveEdit(updateNote.mutateAsync(edit), files);
+        void saveNote(
+          { content, plainText: markdownToPlainText(content) },
+          { __localAttachments: files, __uploadContext: edit.__uploadContext },
+        );
       } else {
         void saveEdit(updateThread.mutateAsync(edit), files);
       }
@@ -895,28 +970,12 @@ export function DiscussionPanelContent({
     onSaveDoc: (draft) => {
       const doc = draft.noteDoc;
       if (!doc) return;
-      void saveEdit(
-        updateNote.mutateAsync({
-          noteId: card.id,
-          payload: { doc },
-          __optimistic: {
-            clientId: card.id,
-            serverId: card.id,
-            baseline: {
-              content: note.data?.content ?? card.content,
-              plainText: note.data?.plainText ?? card.content,
-              doc: note.data?.doc ?? null,
-              attachments: [...(note.data?.attachments ?? [])],
-            },
-            optimistic: {
-              content: draft.markdown,
-              plainText: draft.plainText,
-              doc,
-              attachments: [...(draft.noteAttachments ?? [])],
-            },
-          },
-        }),
-      );
+      void saveNote({
+        content: draft.markdown,
+        plainText: draft.plainText,
+        doc,
+        attachments: [...(draft.noteAttachments ?? [])],
+      });
     },
   };
 
@@ -956,6 +1015,10 @@ export function DiscussionPanelContent({
     reaction?: DiscussionReactionType,
   ) => {
     if (!threadId) return;
+    if (isClientEntityId(reply.id)) {
+      setNotice?.("You can like this once it is posted.");
+      return;
+    }
     const repliesKey = learningInteractionKeys.threadReplies(threadId);
     const nextLiked =
       desiredLiked !== undefined ? desiredLiked : !reply.isLiked;
@@ -1012,28 +1075,35 @@ export function DiscussionPanelContent({
       });
   };
 
-  const submitReply = async (
+  const submitReply = (
     draft: DiscussionDraft,
     attachments?: LocalComposerAttachment[],
-  ): Promise<boolean> => {
+    onCreateFailure?: (postId: string) => void,
+  ): boolean => {
     if (!threadId) return false;
-    try {
-      await createReply.mutateAsync({
-        content: draft.markdown || draft.plainText.trim(),
-        __localAttachments: attachments ?? [],
-      });
-      refreshAfterChange();
-      // The new reply is at the end of the list.
-      requestAnimationFrame(() =>
-        scrollRef.current?.scrollTo({
-          top: scrollRef.current.scrollHeight,
-          behavior: "smooth",
-        }),
-      );
-      return true;
-    } catch {
-      return false;
-    }
+    sendReply({
+      queryClient,
+      send: async (reply) => {
+        const sent = await createReply.mutateAsync(reply);
+        refreshAfterChange();
+        return sent;
+      },
+      parentClientId: threadId,
+      parentServerId: threadId,
+      content: draft.markdown || draft.plainText.trim(),
+      attachments: attachments ?? [],
+      onCreateFailure,
+      onFailure: () =>
+        setNotice?.("Couldn't post your reply. Please try again."),
+    });
+    // The new reply is at the end of the list.
+    requestAnimationFrame(() =>
+      scrollRef.current?.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: "smooth",
+      }),
+    );
+    return true;
   };
 
   const firstName = (authorName ?? "").split(" ")[0] || "them";
@@ -1162,7 +1232,8 @@ export function DiscussionPanelContent({
                 <KindBadge label={kindLabel} />
               </div>
               {post ? (
-                <TimeAgo
+                <WaitingTime
+                  clientId={isNote ? card.id : undefined}
                   value={post.createdAt}
                   className="text-xs text-(--muted)"
                 />
@@ -1300,7 +1371,7 @@ export function DiscussionPanelContent({
             <div className="flex flex-col gap-5">
               {replyList.map((reply) => {
                 const replySaved =
-                  Boolean(reply.id) && !reply.id.startsWith("client-");
+                  Boolean(reply.id) && !isClientEntityId(reply.id);
                 const replyShareUrl =
                   replySaved && threadId && card.courseId
                     ? discussionCommentPath({
@@ -1315,7 +1386,8 @@ export function DiscussionPanelContent({
                     : undefined;
                 return (
                   <PanelReply
-                    key={reply.id}
+                    // Not the server's id: an open menu would close as it comes.
+                    key={getClientEntityId(reply)}
                     reply={reply}
                     highlighted={isReplyCard && reply.id === card.id}
                     onLike={likeReply}

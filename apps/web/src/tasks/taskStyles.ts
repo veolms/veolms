@@ -6,8 +6,9 @@ export const taskCircleClasses =
 export const taskFaceClasses =
   "flex *:bg-[color-mix(in_srgb,var(--text)_14%,var(--surface-strong))]!";
 
-export const taskFieldClasses =
-  "h-11 w-full rounded-xl border-0 bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] px-4 text-[0.95rem]! text-(--text) outline-none ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset placeholder:text-(--muted) focus-visible:ring-2 focus-visible:ring-(--accent) supports-[-webkit-touch-callout:none]:text-base!";
+export const taskFieldShape =
+  "h-11 w-full rounded-xl border-0 px-4 text-[0.95rem]! text-(--text) outline-none ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset placeholder:text-(--muted) focus-visible:ring-2 focus-visible:ring-(--accent) supports-[-webkit-touch-callout:none]:text-base!";
+export const taskFieldClasses = `${taskFieldShape} bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))]`;
 
 export const taskLabelClasses = "text-xs font-semibold text-(--text-secondary)";
 

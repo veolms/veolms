@@ -1,3 +1,4 @@
+import { isAppleTouch } from "../../lib/appleTouch";
 import {
   getChatPrefs,
   setChatPrefs,
@@ -45,10 +46,7 @@ export function webPushSupport(): WebPushSupport {
   ) {
     return "supported";
   }
-  const appleTouch =
-    /iPhone|iPad|iPod/u.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  return appleTouch ? "install-first" : "unsupported";
+  return isAppleTouch() ? "install-first" : "unsupported";
 }
 
 function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {

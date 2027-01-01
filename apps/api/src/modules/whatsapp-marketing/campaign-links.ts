@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import type { WhatsAppTemplateDraft } from "@veolms/contracts";
 
 import { config } from "../../config.ts";
+import { siteUrl } from "../marketing/marketing-render.ts";
 import { apiBaseUrl } from "../notifications/email-unsubscribe.ts";
 
 export interface LinkClaims {
@@ -88,6 +89,16 @@ export function readLinkToken(
   return { kind, id, place: payload[17]! };
 }
 
+/**
+ * WhatsApp shows the domain of a button above the message, so the address is
+ * the site's own where its Worker passes these on (whatsapp-links.js), which
+ * it does when it answers short links. Elsewhere it is the API's.
+ */
+const trackedUrl = () =>
+  config.SHORT_LINKS_RESOLVE_URL
+    ? `${siteUrl()}${PATH}{{1}}`
+    : `${apiBaseUrl()}${PATH}{{1}}`;
+
 export const hasTrackedUrl = (url: string) => url.endsWith(`${PATH}{{1}}`);
 
 /**
@@ -105,7 +116,7 @@ export function withTrackedUrls(
           ? button
           : {
               ...button,
-              url: `${apiBaseUrl()}${PATH}{{1}}`,
+              url: trackedUrl(),
               sample: "example",
             }
         : button,

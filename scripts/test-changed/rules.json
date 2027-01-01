@@ -154,7 +154,8 @@
         "apps/web/tests/journeys/84-late-answers.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
-        "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts"
+        "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts",
+        "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts"
       ]
     },
     {
@@ -193,7 +194,9 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/05-staff-area.spec.ts",
-        "apps/web/tests/journeys/09-students-search.spec.ts"
+        "apps/web/tests/journeys/09-students-search.spec.ts",
+        "apps/web/tests/journeys/104-veo-help-answers.spec.ts",
+        "apps/web/tests/journeys/107-veo-corrections.spec.ts"
       ]
     },
     {
@@ -205,7 +208,12 @@
         "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
         "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
         "apps/web/tests/journeys/87-support-remembers.spec.ts",
-        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
+        "apps/web/tests/journeys/101-support-files.spec.ts",
+        "apps/web/tests/journeys/103-veo-support-form.spec.ts",
+        "apps/web/tests/journeys/105-veo-draft-reply.spec.ts",
+        "apps/web/tests/journeys/106-veo-chats.spec.ts",
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts",
+        "apps/web/tests/journeys/109-support-developer-task.spec.ts"
       ]
     },
     {
@@ -216,6 +224,10 @@
       ],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/106-veo-chats.spec.ts",
+        "apps/web/tests/journeys/102-veo-ticket-follow-up.spec.ts",
+        "apps/web/tests/journeys/108-veo-separate-reports.spec.ts",
+        "apps/web/tests/journeys/103-veo-support-form.spec.ts",
         "apps/web/tests/journeys/15-assistant.spec.ts",
         "apps/web/tests/journeys/16-chat-mentions.spec.ts",
         "apps/web/tests/journeys/21-chat-emoji-shortcodes.spec.ts",
@@ -261,7 +273,8 @@
         "apps/web/tests/journeys/84-late-answers.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
         "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
-        "apps/web/tests/journeys/106-quiz-student-leaves-the-search.spec.ts"
+        "apps/web/tests/journeys/106-quiz-student-leaves-the-search.spec.ts",
+        "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts"
       ]
     },
     {
@@ -541,7 +554,8 @@
         "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
         "apps/web/tests/journeys/78-comment-on-its-way.spec.ts",
         "apps/web/tests/journeys/91-tasks-remember.spec.ts",
-        "apps/web/tests/journeys/96-tasks-changes.spec.ts"
+        "apps/web/tests/journeys/96-tasks-changes.spec.ts",
+        "apps/web/tests/journeys/109-support-developer-task.spec.ts"
       ]
     },
     {
@@ -782,6 +796,38 @@
       "paths": ["apps/web/src/navigation/SwipeableTabPanel*"],
       "flows": [],
       "journeys": ["apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"]
+    },
+    {
+      "name": "without internet",
+      "paths": [
+        "apps/web/src/lib/connection.ts",
+        "apps/web/src/lib/offline-data.ts",
+        "apps/web/src/lib/waitingActionsDb.ts",
+        "apps/web/src/lib/chatOutboxDb.ts",
+        "apps/web/src/components/OfflineLine.tsx",
+        "apps/web/src/components/NeedsInternet.tsx",
+        "apps/web/src/components/nothingKept.ts",
+        "apps/web/src/downloads/**",
+        "apps/web/src/lib/api-client.ts",
+        "apps/web/src/services/auth/**",
+        "apps/web/src/services/learning-interactions/**",
+        "apps/web/src/services/offlinePageCopies.ts",
+        "apps/web/src/services/unsent.ts",
+        "apps/web/src/services/waitingActions.ts",
+        "apps/web/src/settings/StorageSettingsCard.tsx",
+        "apps/web/src/shell/WaitingActions.tsx",
+        "apps/web/src/shell/useNeedsInternet.ts",
+        "apps/web/src/store/accountBrowserState.ts",
+        "packages/web-core/src/contributions.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/103-offline-is-said.spec.ts",
+        "apps/web/tests/journeys/104-done-offline-is-sent.spec.ts",
+        "apps/web/tests/journeys/105-quiz-done-offline.spec.ts",
+        "apps/web/tests/journeys/106-pages-open-offline.spec.ts",
+        "apps/web/tests/journeys/26-chat-safe-sending.spec.ts"
+      ]
     }
   ]
 }

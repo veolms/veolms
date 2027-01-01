@@ -170,6 +170,13 @@ export const taskSavedChangeSchema = z.object({
 });
 export type TaskSavedChange = z.infer<typeof taskSavedChangeSchema>;
 
+/** The support ticket a task was made from. */
+export const taskSupportTicketSchema = z.object({
+  number: z.number().int(),
+  path: z.string(),
+});
+export type TaskSupportTicket = z.infer<typeof taskSupportTicketSchema>;
+
 export const taskDetailResponseSchema = z.object({
   task: taskSummarySchema,
   description: z.string(),
@@ -184,6 +191,8 @@ export const taskDetailResponseSchema = z.object({
   canManage: z.boolean(),
   /** Only in the answer to a change or a Forward that changed something. */
   change: taskSavedChangeSchema.optional(),
+  /** Only for who may open the ticket. */
+  supportTicket: taskSupportTicketSchema.optional(),
 });
 export type TaskDetailResponse = z.infer<typeof taskDetailResponseSchema>;
 

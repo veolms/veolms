@@ -333,7 +333,7 @@ function useDiscussionPhoneVirtualFeedScrollMargin(
     // height moves the list.
     scrollport
       .querySelectorAll(
-        ".learning-workspace__player-wrap, .learning-workspace__lesson-header, [data-discussion-above-list]",
+        ".learning-workspace__player-wrap, .learning-workspace__lesson-header, [data-offline-line-room], [data-discussion-above-list]",
       )
       .forEach((above) => resizeObserver.observe(above));
     return () => {

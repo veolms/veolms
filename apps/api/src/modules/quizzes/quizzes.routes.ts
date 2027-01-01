@@ -8,11 +8,13 @@ import {
   createQuizQuestionRequestSchema,
   createQuizRequestSchema,
   createQuizWithQuestionsRequestSchema,
+  handInQuizCopyRequestSchema,
   learnerQuizAttemptSchema,
   myQuizAssignmentsResponseSchema,
   publishQuizRequestSchema,
   quizAnalyticsSchema,
   quizAnswerSyncResponseSchema,
+  quizCopySchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
   quizHistoryQuerySchema,
@@ -519,6 +521,39 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       preHandler: learner,
     },
     controller.start,
+  );
+  app.get(
+    "/quiz-assignments/:assignmentId/copy",
+    {
+      schema: {
+        operationId: "getQuizCopy",
+        tags: ["Quizzes"],
+        params: idParam("assignmentId"),
+        response: {
+          200: jsonResponse("Quiz to take without internet", quizCopySchema),
+          ...errors,
+        },
+      },
+      preHandler: learner,
+    },
+    controller.copy,
+  );
+  app.post(
+    "/quiz-assignments/:assignmentId/offline-attempts",
+    {
+      schema: {
+        operationId: "handInQuizCopy",
+        tags: ["Quizzes"],
+        params: idParam("assignmentId"),
+        body: handInQuizCopyRequestSchema,
+        response: {
+          200: jsonResponse("Quiz submitted", quizResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: learner,
+    },
+    controller.handInCopy,
   );
   app.get(
     "/quiz-attempts/:attemptId",

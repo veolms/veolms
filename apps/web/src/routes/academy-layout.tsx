@@ -34,6 +34,7 @@ import {
   useSignOut,
 } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
+import { notePage } from "../lib/pageBeforeChat";
 import { queryClient } from "../lib/query-client";
 import { takeWaitingBuild } from "../lib/chunk-reload";
 import type { LearningCourse } from "../StudentPages";
@@ -51,6 +52,7 @@ import type {
 import type { LessonPlayerMinimizeGestureState } from "../learning/player/useLessonPlayerMinimizeGesture";
 import { resetLessonPlayerHeight } from "../learning/player/LessonPlayerHeightHandle";
 import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
+import { isOffline } from "../lib/connection";
 import { requestLessonAutoplay } from "../learning/lessonAutoplayRequest";
 import {
   easeLearningPlayerMotionProgress,
@@ -644,6 +646,8 @@ export default function AcademyLayout() {
     if (destination)
       void navigate(`${destination}${location.search}`, { replace: true });
   }, [location.pathname, location.search, navigate, signOut]);
+
+  useEffect(() => notePage(location.pathname), [location.pathname]);
 
   useLayoutEffect(() => {
     const previousPath = renderedLocationPathRef.current;
@@ -1264,6 +1268,16 @@ export default function AcademyLayout() {
       }
       if (activePlayer?.courseRouteKey === courseRouteKey) {
         navigateTo(activePlayer.lessonPath, { exact: true });
+        return;
+      }
+      // Without the internet only a lesson kept here can open.
+      if (isOffline()) {
+        void import("../downloads/offlineCoursePath")
+          .then((module) =>
+            module.offlineCoursePath(courseRouteKey, options?.lessonNumber),
+          )
+          .catch(() => playerPath)
+          .then((path) => navigateTo(path));
         return;
       }
       if (options?.autoplay) requestLessonAutoplay(courseRouteKey);

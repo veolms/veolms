@@ -134,6 +134,22 @@ export function createChatAssistantBridge(
       return page.rows.map((row) => presentMessage(row));
     },
 
+    /** The newest messages, or those before one, oldest first. */
+    async messagesBefore(roomId: string, before: number | null, limit: number) {
+      const page = await repository.listMessages(
+        database,
+        null,
+        roomId,
+        before === null
+          ? { mode: "latest", limit }
+          : { mode: "before", seq: before, limit },
+      );
+      return {
+        messages: page.rows.map((row) => presentMessage(row)),
+        hasMore: page.hasMore,
+      };
+    },
+
     send(
       assistantId: string,
       roomId: string,

@@ -38,7 +38,7 @@ import {
   useWorkshopRegistrants,
 } from "../services/workshops";
 import { SmallWindow } from "../tasks/SmallWindow";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import {
   CountBadge,
   FEW_PEOPLE,

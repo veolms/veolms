@@ -222,6 +222,8 @@ await test("every provider is listed; keys are saved per provider and never sent
       ["xai", false],
       // Jev (TypeSafe): it only scores written quiz answers.
       ["typesafe", false],
+      // DeepSeek: it only writes the short texts of Veo.
+      ["deepseek", false],
     ],
   );
   for (const provider of ["openai", "gemini", "xai"])

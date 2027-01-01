@@ -437,6 +437,14 @@ async function removeMentionsInPosts(
   }
 }
 
+/** Their own chats with Veo: notices to the team point at the chat. */
+export const veoChats = (trx: DatabaseExecutor, userId: string) =>
+  ids(
+    trx,
+    sql`select room_id as id from veo_agent_conversations
+      where user_id = ${userId}`,
+  );
+
 /** Every message they sent: its id, and the link a notice has to it. */
 export async function findMessages(
   trx: DatabaseExecutor,
@@ -629,6 +637,9 @@ export async function eraseSupport(
         or (ticket_id = any(${uuids(ticketIds)}) and ticket_id <> all(${uuids(kept)}))
       returning storage_key as id`,
   );
+  // Veo's examples were made of what they reported.
+  await sql`delete from veo_agent_corrections
+    where ticket_id = any(${uuids(ticketIds)})`.execute(trx);
   if (kept.length > 0) {
     await sql`
       update support_messages

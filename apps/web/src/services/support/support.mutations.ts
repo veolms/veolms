@@ -11,6 +11,7 @@ import type {
   SupportRoutesResponse,
   SupportTicketCategory,
   SupportTicketDetail,
+  UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
   UpdateSupportTicketResponse,
 } from "@veolms/contracts";
@@ -18,6 +19,7 @@ import { useCallback } from "react";
 
 import type { ApiError } from "../../lib/api-error";
 import { useAuthStore } from "../../store/auth.store";
+import { taskKeys } from "../tasks/tasks.keys";
 import { supportKeys, type SupportAdminFilters } from "./support.keys";
 import { supportService } from "./support.service";
 
@@ -155,11 +157,43 @@ export function useSupportMessageAction(ticketId: string) {
   });
 }
 
+/** A second press, or a colleague's, answers the task that is there. */
+export function useMakeDeveloperTask(ticketId: string) {
+  const queryClient = useQueryClient();
+  const storeTicket = useStoreTicket();
+  return useMutation<SupportTicketDetail, ApiError, void>({
+    mutationFn: () => supportService.makeDeveloperTask(ticketId),
+    onSuccess: (ticket) => {
+      storeTicket(ticket);
+      void queryClient.invalidateQueries({ queryKey: taskKeys.all });
+    },
+  });
+}
+
 export function useSetSupportRoute(category: SupportTicketCategory) {
   const queryClient = useQueryClient();
-  return useMutation<SupportRoutesResponse, ApiError, string[]>({
-    mutationFn: (userIds) => supportService.setRoute(category, userIds),
+  return useMutation<
+    SupportRoutesResponse,
+    ApiError,
+    UpdateSupportRouteRequest
+  >({
+    mutationFn: (people) => supportService.setRoute(category, people),
+    // One after the other: each says what it was picked from.
+    scope: { id: `support-route-${category}` },
     // Waited for, so the picked names stay shown until the list has them.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),
+  });
+}
+
+export function useSetSupportAway() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    SupportRoutesResponse,
+    ApiError,
+    { userId: string; away: boolean }
+  >({
+    mutationFn: ({ userId, away }) => supportService.setAway(userId, away),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),
   });
