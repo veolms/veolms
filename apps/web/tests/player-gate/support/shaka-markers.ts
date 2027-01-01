@@ -99,6 +99,21 @@ export const SHAKA_PATCH_MARKERS: ShakaPatchMarker[] = [
       "u",
     ),
   },
+  {
+    id: "start-value-again-for-each-range",
+    what: "every protected range of a piece starts with the same start value (whole AV1 pictures where the page itself unlocks the video)",
+    // m = function (y, A) { var C = y; y += A; for (A = {}; C < y; A = { wd: ...
+    // The web build moves `y += A` into the head of the loop.
+    site: new RegExp(
+      String.raw`function\(${NAME},${NAME}\)\{(?:${NAME}=${NAME};)?var ${NAME}=${NAME};(?:${NAME}\+=${NAME};for\(|for\(${NAME}\+=${NAME},)${NAME}=\{\};${NAME}<${NAME};${NAME}=\{wd:`,
+      "u",
+    ),
+    // m = function (y, A) { l = b; var C = y; ...
+    patched: new RegExp(
+      String.raw`function\(${NAME},${NAME}\)\{${NAME}=${NAME};var ${NAME}=${NAME};(?:${NAME}\+=${NAME};for\(|for\(${NAME}\+=${NAME},)${NAME}=\{\};${NAME}<${NAME};${NAME}=\{wd:`,
+      "u",
+    ),
+  },
 ];
 
 export type MarkerState = "patched" | "missing" | "unknown";
