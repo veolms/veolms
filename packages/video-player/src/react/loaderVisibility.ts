@@ -11,6 +11,9 @@ import type { PlayerController } from "./PlayerController";
 interface LoaderStore {
   listeners: Set<() => void>;
   visible: boolean;
+  /** When it came up, and how long it was up before that. */
+  since: number;
+  shownMs: number;
 }
 
 const stores = new WeakMap<PlayerController, LoaderStore>();
@@ -18,7 +21,7 @@ const stores = new WeakMap<PlayerController, LoaderStore>();
 function storeOf(controller: PlayerController): LoaderStore {
   let store = stores.get(controller);
   if (!store) {
-    store = { listeners: new Set(), visible: false };
+    store = { listeners: new Set(), visible: false, since: 0, shownMs: 0 };
     stores.set(controller, store);
   }
   return store;
@@ -31,7 +34,15 @@ export function setLoaderVisible(
   const store = storeOf(controller);
   if (store.visible === visible) return;
   store.visible = visible;
+  if (visible) store.since = performance.now();
+  else store.shownMs += performance.now() - store.since;
   for (const listener of [...store.listeners]) listener();
+}
+
+/** How long the loader has been on screen in this player, all added up. */
+export function loaderShownMs(controller: PlayerController): number {
+  const store = storeOf(controller);
+  return store.shownMs + (store.visible ? performance.now() - store.since : 0);
 }
 
 export function useLoaderVisible(controller: PlayerController): boolean {

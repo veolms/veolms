@@ -53,4 +53,5 @@ export const forwardedVideoEngineEvents = [
   "streamingrecovered",
   "playbackstrain",
   "playbacknotice",
+  "syncfault",
 ] as const satisfies readonly (keyof VideoEngineEventMap)[];
