@@ -169,4 +169,22 @@ describe("playbackRate single source of truth", () => {
     assert.deepEqual(emitted, [1]);
     assert.equal(engine.getSnapshot().playbackRate, 1);
   });
+
+  it("keeps a speed set on the element itself through a buffering hold and a swap", async () => {
+    await engine.load(SOURCE);
+    video.playbackRate = 2; // a speed extension
+    video.fire("ratechange");
+
+    engine.triggerHold(true);
+    video.playbackRate = 0;
+    video.fire("ratechange");
+    video.playbackRate = 1;
+    engine.triggerHold(false);
+    assert.equal(video.playbackRate, 2);
+
+    const standby = new MockMedia();
+    engine.swapTo(standby);
+    assert.equal(standby.playbackRate, 2);
+    assert.equal(engine.getSnapshot().playbackRate, 2);
+  });
 });

@@ -45,8 +45,34 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
   // "chat.message": a new chat message, sent as a phone push only (the
   // chat itself is the in-app view). Turning it off for `push` silences
   // chat pushes everywhere; each chat can also be muted on its own.
-  chat: ["chat.mentioned", "chat.message"],
+  // "chat.task_reminder": the daily 10:00 note about open chat tasks.
+  // "chat.task_assigned": someone gave you a chat task.
+  chat: [
+    "chat.mentioned",
+    "chat.message",
+    "chat.task_reminder",
+    "chat.task_assigned",
+  ],
+  // The tasks module: given or forwarded a task, a comment on one of yours,
+  // a task you gave was finished, and the daily 10:00 note.
+  tasks: ["task.assigned", "task.commented", "task.done", "task.reminder"],
+  // The academy's own emails: offers, launches, newsletters, automations.
+  marketing: ["marketing.email"],
 } as const;
+
+/**
+ * The only notifications sent during quiet hours: someone may be in the
+ * account, or the account was shut. Everything else waits for the morning.
+ */
+export const QUIET_HOURS_URGENT_TYPES: readonly string[] = [
+  "auth.account_deactivated",
+  "auth.ai_app_connected",
+  "auth.mfa_enabled",
+  "auth.passkey_added",
+  "auth.session_revoked",
+  "drm.watch_warning",
+  "moderation.user_suspended",
+];
 
 export type OptionalNotificationGroup =
   keyof typeof OPTIONAL_NOTIFICATION_GROUPS;
@@ -110,5 +136,7 @@ export const OPTIONAL_NOTIFICATION_GROUP_LABELS: Readonly<
   achievements: "Achievements",
   purchases: "Purchase and payment emails",
   chat: "Chat",
+  tasks: "Tasks",
+  marketing: "Offers and announcements",
   workshops: "Workshop invitations and reminders",
 };

@@ -1,9 +1,11 @@
+import { productName } from "../routing/routeDescriptors";
+
 export function downloadBackupCodesTxt(
   codes: string[],
-  filename = "veolms-backup-codes.txt",
+  filename = `${productName.toLowerCase()}-backup-codes.txt`,
 ): void {
   const content = [
-    "VeoLMS - Two-Factor Authentication Backup Codes",
+    `${productName} - Two-Factor Authentication Backup Codes`,
     "============================================================",
     "Keep these backup codes in a safe place. Each code can be used once",
     "if you ever lose access to your primary authenticator device.",

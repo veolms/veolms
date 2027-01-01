@@ -14,10 +14,13 @@ import type {
   ChatSpeechOutput,
   ChatSpeechStatus,
   ChatStartDirectRequest,
+  ChatUpdateScheduledRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
 import {
+  applyScheduled,
+  chatAccount,
   applyMessages,
   applyStartedDirect,
   type ChatThread,
@@ -93,34 +96,65 @@ export function usePinMessage() {
   });
 }
 
+/** A message shown with your reaction before the answer: the server's version. */
+const beforeReaction = new WeakMap<ChatMessage, ChatMessage>();
+
 export function useReactToMessage() {
   const client = useQueryClient();
   const apply = useMessageResult();
+  const change = (
+    v: { roomId: string; seq: number },
+    to: (message: ChatMessage) => ChatMessage,
+  ) =>
+    client.setQueryData<ChatThread>(
+      chatKeys.messages(v.roomId),
+      (thread) =>
+        thread && {
+          ...thread,
+          messages: thread.messages.map((m) => (m.seq === v.seq ? to(m) : m)),
+        },
+    );
+  const shown = (v: { roomId: string; seq: number }) =>
+    client
+      .getQueryData<ChatThread>(chatKeys.messages(v.roomId))
+      ?.messages.find((m) => m.seq === v.seq);
   return useMutation({
-    mutationFn: (v: {
+    mutationFn: async (v: {
       roomId: string;
       seq: number;
       emoji: string | null;
       previous: string | null;
-    }) => chatService.react(v.roomId, v.seq, v.emoji),
+      /** Your reaction before this one on the message: they go in order. */
+      after: Promise<void>;
+      /** Who reacted: another account may be signed in once it is sent. */
+      account: string | null;
+    }) => {
+      await v.after;
+      return chatService.react(v.roomId, v.seq, v.emoji, v.account);
+    },
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
-      client.setQueryData<ChatThread>(chatKeys.messages(v.roomId), (thread) => {
-        if (!thread) return thread;
-        return {
-          ...thread,
-          messages: thread.messages.map((m) => {
-            if (m.seq !== v.seq) return m;
-            const reactions = { ...m.reactions };
-            if (v.previous) {
-              reactions[v.previous] = (reactions[v.previous] ?? 1) - 1;
-              if (reactions[v.previous]! <= 0) delete reactions[v.previous];
-            }
-            if (v.emoji) reactions[v.emoji] = (reactions[v.emoji] ?? 0) + 1;
-            return { ...m, reactions };
-          }),
-        };
+      const before = shown(v);
+      change(v, (m) => {
+        const reactions = { ...m.reactions };
+        if (v.previous) {
+          reactions[v.previous] = (reactions[v.previous] ?? 1) - 1;
+          if (reactions[v.previous]! <= 0) delete reactions[v.previous];
+        }
+        if (v.emoji) reactions[v.emoji] = (reactions[v.emoji] ?? 0) + 1;
+        return { ...m, reactions };
       });
+      const optimistic = shown(v);
+      if (before && optimistic && optimistic !== before) {
+        beforeReaction.set(optimistic, beforeReaction.get(before) ?? before);
+      }
+      return optimistic;
+    },
+    // Refused (muted, offline): it did not happen, so it must not stay. A
+    // message the server has sent again since is already right.
+    onError: (_error, v, optimistic) => {
+      const server = optimistic && beforeReaction.get(optimistic);
+      if (server) change(v, (m) => (m === optimistic ? server : m));
     },
     onSuccess: ({ message }) => {
       apply(message);
@@ -285,6 +319,48 @@ export function useStartDirect() {
     onSuccess: ({ room }) => {
       client.setQueryData(chatKeys.room(room.id), room);
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+export function useCreateTeamRoom() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: chatService.createTeamRoom,
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+    },
+  });
+}
+
+/** Group admins: add people to a team group, or take one out. */
+export function useAddTeamMembers() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userIds: string[] }) =>
+      chatService.addTeamMembers(v.roomId, v.userIds),
+    onSuccess: ({ room }) => {
+      client.setQueryData(chatKeys.room(room.id), room);
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", room.id],
+      });
+    },
+  });
+}
+
+export function useRemoveTeamMember() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { roomId: string; userId: string }) =>
+      chatService.removeTeamMember(v.roomId, v.userId),
+    onSuccess: (_d, v) => {
+      void client.invalidateQueries({ queryKey: chatKeys.room(v.roomId) });
+      void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: [...chatKeys.all, "members", v.roomId],
+      });
     },
   });
 }
@@ -500,11 +576,68 @@ export function useConvertSpeech() {
 export function useUpdateChatPlatformSettings() {
   const client = useQueryClient();
   return useMutation({
+    // One after another: the last choice is the one that stays.
+    scope: { id: "chat-platform-settings" },
     mutationFn: async (patch: ChatUpdateSettingsRequest) =>
       (await chatService.updatePlatformSettings(patch)).settings,
     onSuccess: (settings) => {
       client.setQueryData(chatKeys.platformSettings(), settings);
+      void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       void client.invalidateQueries({ queryKey: chatKeys.speech() });
     },
   });
+}
+
+/**
+ * Changes to your messages that are sent later. Each answers once the server
+ * has it, with the list already changed; a refusal asks for the list again
+ * (it may have been sent, or changed on another device).
+ */
+export function useScheduledActions() {
+  const client = useQueryClient();
+  const onError = () =>
+    client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+  const onMutate = chatAccount;
+  const apply = (
+    account: string | null,
+    change: Parameters<typeof applyScheduled>[1],
+  ) => {
+    if (account === chatAccount()) applyScheduled(client, change);
+  };
+
+  const update = useMutation({
+    mutationFn: (v: { id: string } & ChatUpdateScheduledRequest) => {
+      const { id, ...patch } = v;
+      return chatService.updateScheduled(id, patch);
+    },
+    onMutate,
+    onSuccess: ({ scheduled }, _, account) =>
+      apply(account, { put: scheduled }),
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => chatService.deleteScheduled(id),
+    onMutate,
+    onSuccess: (_, id, account) => apply(account, { gone: id }),
+    onError,
+  });
+  const restore = useMutation({
+    mutationFn: (id: string) => chatService.restoreScheduled(id),
+    onMutate,
+    onSuccess: ({ scheduled }, _, account) =>
+      apply(account, { put: scheduled }),
+    onError,
+  });
+  const sendNow = useMutation({
+    mutationFn: (id: string) => chatService.sendScheduledNow(id),
+    onMutate,
+    onSuccess: (_, id, account) => apply(account, { gone: id }),
+    onError,
+  });
+  return {
+    update: update.mutateAsync,
+    remove: remove.mutateAsync,
+    restore: restore.mutateAsync,
+    sendNow: sendNow.mutateAsync,
+  };
 }

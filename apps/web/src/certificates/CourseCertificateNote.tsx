@@ -2,6 +2,7 @@ import { CERTIFICATE_COURSE_NOTE_MAX_LENGTH } from "@veolms/contracts/certificat
 import { useId, useRef, useState } from "react";
 
 import { useReportSave } from "../courses/course-edit/useCourseSaveState";
+import { useKeptValue } from "../editing/drafts";
 import {
   useCourseCertificates,
   useUpdateCertificateSettings,
@@ -54,17 +55,27 @@ export function CourseCertificateNote({
     );
   };
 
-  if (list.error?.status === 403) return null;
-
   const loading = page === undefined;
   const value = draft ?? saved ?? "";
+  // Typed and not yet sent: kept on this computer and offered back.
+  useKeptValue<string>({
+    path: "certificate.note",
+    label: "Certificate line",
+    value,
+    server: loading ? undefined : (saved ?? ""),
+    apply: (next) => setDraft(next === (saved ?? "") ? null : next),
+    enabled: list.error?.status !== 403,
+  });
+
+  if (list.error?.status === 403) return null;
+
   const changed = draft !== null && draft.trim() !== (saved ?? "");
 
   return (
     <div className="flex flex-col gap-2">
       <label
         htmlFor={inputId}
-        className="text-[0.84rem] font-semibold text-(--text-secondary)"
+        className="text-[calc(0.84rem*var(--le-scale,1))] font-semibold text-(--text-secondary)"
       >
         Line under the course title
       </label>
@@ -99,7 +110,7 @@ export function CourseCertificateNote({
       </div>
       <p
         id={noteId}
-        className={`m-0 text-[0.78rem] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
+        className={`m-0 text-[calc(0.78rem*var(--le-scale,1))] ${save.error ? "text-rose-500" : "text-(--muted)"}`}
       >
         {save.error
           ? save.error.message

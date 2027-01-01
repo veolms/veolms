@@ -4,6 +4,8 @@ import { formatMoney } from "@veolms/contracts/commerce/money";
 import { Button } from "../../components/Button";
 import { useCheckoutPreview } from "../../services/payments";
 import { useCourseUpgradePurchase } from "./useCourseUpgradePurchase";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 
 const PhoneVerificationDialog = lazy(
   () => import("../../auth/PhoneVerificationDialog"),
@@ -79,6 +81,10 @@ export default function UpgradeCourseDialog({
     }
   }, [purchase.gatewayOpen]);
 
+  // The payment window draws in the page: it gets the scrolling back.
+  useLockPageScroll(!purchase.gatewayOpen);
+  useBackDismiss({ enabled: !purchase.busy, open: true, onDismiss: onClose });
+
   const pricing = preview.data?.pricing;
   useEffect(() => {
     if (pricing) payRef.current?.focus();
@@ -110,7 +116,7 @@ export default function UpgradeCourseDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget && !purchase.busy) onClose();
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none place-items-center overflow-y-auto border-0 bg-transparent p-4 text-(--text) open:grid backdrop:bg-black/60 backdrop:backdrop-blur-xs"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none place-items-center overflow-y-auto border-0 bg-transparent p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))] text-(--text) open:grid backdrop:bg-black/60 backdrop:backdrop-blur-xs"
     >
       <div className="w-full max-w-md rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6">
         <div className="grid size-11 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
@@ -134,7 +140,7 @@ export default function UpgradeCourseDialog({
         <div className="mt-5 rounded-xl border border-(--border) p-4 text-sm">
           {preview.isError ? (
             <div className="flex flex-col items-start gap-3">
-              <p className="m-0 text-rose-500">
+              <p className="m-0 text-(--danger)">
                 {preview.error?.message ?? "The price could not be loaded."}
               </p>
               <Button
@@ -167,7 +173,7 @@ export default function UpgradeCourseDialog({
               )}
               <div className="mt-2 flex justify-between border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] pt-2 text-base font-bold">
                 <span>To pay</span>
-                <span className="text-(--accent)">
+                <span className="text-(--accent-ink,var(--accent))">
                   {money(pricing.totalAmount)}
                 </span>
               </div>
@@ -181,7 +187,7 @@ export default function UpgradeCourseDialog({
           </p>
         )}
         {purchase.error && (
-          <p className="mt-4 text-sm text-rose-500" role="alert">
+          <p className="mt-4 text-sm text-(--danger)" role="alert">
             {purchase.error}
           </p>
         )}

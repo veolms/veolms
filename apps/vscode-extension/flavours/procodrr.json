@@ -1,0 +1,8 @@
+{
+  "name": "procodrr",
+  "publisher": "procodrr",
+  "displayName": "ProCodrr",
+  "description": "Do your ProCodrr labs, quizzes and notes in VS Code, with your code checked as you go.",
+  "fixedSite": "https://procodrr.com",
+  "signInHint": "Use the same account as on procodrr.com. Your browser opens, then brings you back here."
+}

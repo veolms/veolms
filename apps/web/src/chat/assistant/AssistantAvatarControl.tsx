@@ -1,5 +1,6 @@
 import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/ImageSquare";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import type { UseMutationResult } from "@tanstack/react-query";
 import {
   lazy,
   Suspense,
@@ -16,10 +17,6 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { getApiError } from "../../lib/api-error";
-import {
-  useRemoveAssistantAvatar,
-  useUploadAssistantAvatar,
-} from "../../services/assistant";
 import { resolveAvatarUploadContentType } from "../../services/auth/auth.service";
 
 const AssistantAvatarCropDialog = lazy(() =>
@@ -32,10 +29,13 @@ const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 
 /**
- * Shared menu + cropper + uploader for changing Claude's profile image
+ * Shared menu + cropper + uploader for changing a chat bot's profile image
  * from either Contact info or Chat Settings.
  */
 export function AssistantAvatarMenu({
+  name,
+  upload,
+  remove,
   hasPhoto,
   onToast,
   triggerAriaLabel,
@@ -43,6 +43,10 @@ export function AssistantAvatarMenu({
   align = "center",
   children,
 }: {
+  /** The bot's name, as the messages say it. */
+  name: string;
+  upload: UseMutationResult<unknown, Error, File>;
+  remove: UseMutationResult<unknown, Error, void>;
   hasPhoto: boolean;
   onToast: (message: string) => void;
   triggerAriaLabel: string;
@@ -51,8 +55,6 @@ export function AssistantAvatarMenu({
   children: (busy: boolean) => ReactNode;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const upload = useUploadAssistantAvatar();
-  const remove = useRemoveAssistantAvatar();
   const [cropSource, setCropSource] = useState<{
     url: string;
     name: string;
@@ -81,7 +83,7 @@ export function AssistantAvatarMenu({
     try {
       await upload.mutateAsync(file);
       closeCrop();
-      onToast("Claude's profile photo updated.");
+      onToast(`${name}'s profile photo updated.`);
     } catch (error) {
       onToast(getApiError(error).message);
     }
@@ -115,7 +117,7 @@ export function AssistantAvatarMenu({
   async function onRemove() {
     try {
       await remove.mutateAsync();
-      onToast("Claude's custom photo removed.");
+      onToast(`${name}'s custom photo removed.`);
     } catch (error) {
       onToast(getApiError(error).message);
     }
@@ -163,6 +165,7 @@ export function AssistantAvatarMenu({
       {cropSource ? (
         <Suspense fallback={null}>
           <AssistantAvatarCropDialog
+            name={name}
             imageUrl={cropSource.url}
             fileName={cropSource.name}
             saving={upload.isPending}

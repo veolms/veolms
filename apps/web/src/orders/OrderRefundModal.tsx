@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect } from "react";
+import { memo } from "react";
 import { createPortal } from "react-dom";
 import type { AdminOrder } from "@veolms/contracts";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -6,25 +6,18 @@ import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-ic
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { useRefundOrder } from "../services/orders";
-import { getApiError } from "../lib/api-error";
-import {
-  minorUnitsPerMajor,
-  toMajorUnits,
-} from "@veolms/contracts/commerce/money";
-import { formatCurrency, getCurrencySymbol } from "./orderHelpers";
+import { formatCurrency } from "./orderHelpers";
 import {
   OUTSIDE_REFUND_EXPLANATION,
   OUTSIDE_REFUND_REFERENCE_LABEL,
   OUTSIDE_REFUND_REFERENCE_MAX_LENGTH,
-  isPaidByManualTransfer,
-  toOutsideRefundInput,
 } from "./orderRefundHelpers";
+import { useRefundForm } from "./useRefundForm";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 // 3D design system surface tokens: 0 borders, pure tactile depth via theme-adaptive shadows & highlights
 const MODAL_FRAME_CLASS =
-  "relative flex max-h-[calc(100dvh-16px)] w-full max-w-[480px] min-w-0 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border-none bg-(--card-surface,var(--surface)) text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:max-h-[calc(100dvh-32px)]";
+  "relative flex max-h-[calc(100dvh-max(0.5rem,var(--app-inset-top))-max(0.5rem,var(--app-inset-bottom)))] w-full max-w-[480px] min-w-0 flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border-none bg-(--card-surface,var(--surface)) text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))]";
 
 const RAISED_CARD_CLASS =
   "rounded-[14px] sm:rounded-[16px] border-none bg-(--card-surface-raised,color-mix(in_srgb,var(--surface-strong,var(--surface))_85%,var(--surface))) shadow-(--card-shadow,var(--surface-depth-shadow))";
@@ -43,129 +36,43 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   onClose,
   setNotice,
 }: OrderRefundModalProps) {
-  const refundMutation = useRefundOrder();
-
-  const [refundType, setRefundType] = useState<"full" | "partial">("full");
-  const [partialAmountInr, setPartialAmountInr] = useState<string>("");
-  const [reason, setReason] = useState<string>("");
-  const [transferReference, setTransferReference] = useState<string>("");
-  const [preserveAccess, setPreserveAccess] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // One key per opened dialog. If a submit fails with an unknown outcome
-  // (timeout, dropped connection) and the admin clicks again, the retry
-  // carries the same key, so the server resumes the first refund instead of
-  // issuing a second one. Reopening the dialog starts a new refund.
-  const openOrderId = order?.id;
-  const idempotencyKey = useMemo(
-    () => (openOrderId ? crypto.randomUUID() : undefined),
-    [openOrderId],
-  );
-
-  // Lock body scroll and listen for ESC key, only while the dialog is open.
-  // This component stays mounted while closed, and locking then left the
-  // Orders page unable to scroll wherever the window is the scroller.
-  useEffect(() => {
-    if (!openOrderId) return;
-
-    // When the refund is started from the details drawer, the drawer already
-    // holds the lock and re-applies it on every render. Writing "hidden" back
-    // from here after the drawer released it made the drawer save "hidden" as
-    // the page's own value, and scrolling stayed locked after both closed.
-    const originalOverflow = document.body.style.overflow;
-    const lockedHere = originalOverflow !== "hidden";
-    if (lockedHere) document.body.style.overflow = "hidden";
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      if (lockedHere) document.body.style.overflow = originalOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onClose, openOrderId]);
+  const form = useRefundForm(order, onClose, setNotice);
 
   if (!order) return null;
-
-  // order.totalAmount is minor units; the input is typed in major units.
-  const totalPaid = toMajorUnits(order.totalAmount, order.currency);
-  // The field was labelled ₹ whatever currency the order was paid in.
-  const currencySymbol = getCurrencySymbol(order.currency);
-  // An order paid by manual transfer has no gateway payment to refund: staff
-  // send the money back themselves and this dialog only records it.
-  const paidByManualTransfer = isPaidByManualTransfer(order);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-
-    let amountPaise: number | undefined;
-    if (refundType === "partial") {
-      const parsedInr = parseFloat(partialAmountInr);
-      if (isNaN(parsedInr) || parsedInr <= 0) {
-        setErrorMessage("Please enter a valid partial refund amount.");
-        return;
-      }
-      if (parsedInr > totalPaid) {
-        setErrorMessage(
-          `Partial refund cannot exceed total paid amount (${formatCurrency(order.totalAmount, order.currency)}).`,
-        );
-        return;
-      }
-      amountPaise = Math.round(parsedInr * minorUnitsPerMajor(order.currency));
-    }
-
-    const outside = toOutsideRefundInput(
-      paidByManualTransfer,
-      transferReference,
-    );
-    if (!outside.ok) {
-      setErrorMessage(outside.message);
-      return;
-    }
-
-    try {
-      await refundMutation.mutateAsync({
-        orderId: order.id,
-        payload: {
-          amount: amountPaise,
-          reason: reason.trim() || undefined,
-          preserveAccess,
-          idempotencyKey,
-          outsideRefund: outside.outsideRefund,
-        },
-      });
-
-      setNotice?.(
-        paidByManualTransfer
-          ? `Refund recorded successfully for order ${order.orderNumber}.`
-          : `Refund processed successfully for order ${order.orderNumber}.`,
-      );
-      onClose();
-    } catch (err) {
-      setErrorMessage(
-        getApiError(err).message ||
-          (paidByManualTransfer
-            ? "Failed to record refund."
-            : "Failed to process refund."),
-      );
-    }
-  };
+  const {
+    refundType,
+    setRefundType,
+    partialAmountInr,
+    setPartialAmountInr,
+    reason,
+    setReason,
+    transferReference,
+    setTransferReference,
+    preserveAccess,
+    setPreserveAccess,
+    errorMessage,
+    handleSubmit,
+    refundedAmount,
+    remainingAmount,
+    remaining,
+    smallestAmount,
+    keepsAccess,
+    currencySymbol,
+    paidByManualTransfer,
+    isPending,
+  } = form;
 
   const content = (
     <ModalOverlay
       padding="tight"
+      onClose={onClose}
       className="z-[1200] overflow-y-auto bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="refund-modal-title"
-      onClick={onClose}
     >
       <div
         className={`${MODAL_FRAME_CLASS} animate-in zoom-in-95 duration-150`}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-6 sm:pb-3">
@@ -250,7 +157,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                     )}
                   </div>
                   <span className="block text-[0.74rem] text-(--muted) mt-1 tabular-nums font-medium">
-                    {formatCurrency(order.totalAmount, order.currency)}
+                    {formatCurrency(remainingAmount, order.currency)}
                   </span>
                 </button>
 
@@ -278,6 +185,13 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                   </span>
                 </button>
               </div>
+              {refundedAmount > 0 && (
+                <p className="m-0 mt-2 text-[0.74rem] leading-snug text-(--muted) tabular-nums">
+                  {formatCurrency(refundedAmount, order.currency)} of{" "}
+                  {formatCurrency(order.totalAmount, order.currency)} already
+                  refunded.
+                </p>
+              )}
             </div>
 
             {/* Custom Amount Field (if partial) */}
@@ -296,10 +210,10 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                   <input
                     id="refund-amount"
                     type="number"
-                    min="1"
-                    max={totalPaid}
-                    step="1"
-                    placeholder={`Max ${formatCurrency(order.totalAmount, order.currency)}`}
+                    min={smallestAmount}
+                    max={remaining}
+                    step={smallestAmount}
+                    placeholder={`Max ${formatCurrency(remainingAmount, order.currency)}`}
                     value={partialAmountInr}
                     onChange={(e) => setPartialAmountInr(e.target.value)}
                     className={`w-full rounded-[12px] border-none bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] ${
@@ -353,14 +267,21 @@ export const OrderRefundModal = memo(function OrderRefundModal({
             </div>
 
             {/* Preserve Access Checkbox */}
-            <label className="flex items-center gap-2.5 cursor-pointer select-none text-[0.78rem] sm:text-[0.82rem] text-(--text-secondary) hover:text-(--text) transition-colors">
+            <label
+              className={`flex items-center gap-2.5 select-none text-[0.78rem] sm:text-[0.82rem] text-(--text-secondary) transition-colors ${keepsAccess ? "cursor-default" : "cursor-pointer hover:text-(--text)"}`}
+            >
               <input
                 type="checkbox"
-                checked={preserveAccess}
+                checked={keepsAccess || preserveAccess}
+                disabled={keepsAccess}
                 onChange={(e) => setPreserveAccess(e.target.checked)}
-                className="h-4 w-4 rounded-[5px] border-none bg-[color-mix(in_srgb,var(--text)_15%,var(--surface))] text-(--accent) accent-(--accent) focus:ring-0 cursor-pointer"
+                className="h-4 w-4 rounded-[5px] border-none bg-[color-mix(in_srgb,var(--text)_15%,var(--surface))] text-(--accent-ink,var(--accent)) accent-(--accent) focus:ring-0 cursor-pointer"
               />
-              <span>Preserve student course access after refund</span>
+              <span>
+                {keepsAccess
+                  ? "The student keeps access after a partial refund"
+                  : "Preserve student course access after refund"}
+              </span>
             </label>
           </div>
 
@@ -369,19 +290,17 @@ export const OrderRefundModal = memo(function OrderRefundModal({
             <button
               type="button"
               onClick={onClose}
-              disabled={refundMutation.isPending}
+              disabled={isPending}
               className={SECONDARY_ACTION_CLASS}
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={refundMutation.isPending}
+              disabled={isPending}
               className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-[10px] border-none bg-rose-600 px-5 text-[0.82rem] font-bold text-white shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(225,29,72,0.35)] transition-all duration-150 hover:bg-rose-500 active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
             >
-              {refundMutation.isPending && (
-                <CircleNotch size={14} className="animate-spin" />
-              )}
+              {isPending && <CircleNotch size={14} className="animate-spin" />}
               <span>
                 {paidByManualTransfer ? "Record Refund" : "Confirm Refund"}
               </span>

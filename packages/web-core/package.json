@@ -5,7 +5,8 @@
   "exports": "./src/index.ts",
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/service-worker/*.test.js\""
   },
   "dependencies": {
     "@veolms/plugin-sdk": "workspace:*"

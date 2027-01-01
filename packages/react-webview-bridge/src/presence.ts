@@ -1,3 +1,5 @@
+import { isEditorEmbed } from "@veolms/webview-bridge";
+
 /** Default endpoint registration name (mirrors `DEFAULT_BRIDGE_NAME` of `@veolms/webview-bridge`). */
 export const DEFAULT_ENDPOINT_NAME = "NativeBridge";
 
@@ -17,7 +19,8 @@ export function normalizeEndpointName(
  * Mirrors the detection order of `createNativeEndpoint` (`endpoint/native-endpoint.ts`):
  * iOS `window.webkit.messageHandlers[name].postMessage`, then Android modern/legacy
  * `window[name].postMessage` (modern additionally has `onmessage`/`addEventListener`, legacy has
- * neither, so together they accept any object with a `postMessage` function).
+ * neither, so together they accept any object with a `postMessage` function), then the editor
+ * extension's panel framing the page (`isEditorEmbed`).
  *
  * `createNativeEndpoint` itself must NOT be used for probing: constructing an endpoint installs
  * window receive callbacks / listeners, and disposing the probe would remove the callbacks of the
@@ -41,10 +44,11 @@ export function isNativeEndpointPresent(
     const androidObject = win[name] as
       { postMessage?: unknown } | null | undefined;
     return (
-      androidObject !== null &&
-      (typeof androidObject === "object" ||
-        typeof androidObject === "function") &&
-      typeof androidObject.postMessage === "function"
+      (androidObject !== null &&
+        (typeof androidObject === "object" ||
+          typeof androidObject === "function") &&
+        typeof androidObject.postMessage === "function") ||
+      isEditorEmbed()
     );
   } catch {
     return false;

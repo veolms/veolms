@@ -96,6 +96,11 @@ interface AccountCopy {
    * oldest going first: there is one per lesson opened in the tab.
    */
   keepAtMost?: { prefix: string; count: number };
+  /**
+   * Home or Courses needs it to open without the internet, so a copy is also
+   * kept on the device (see `offlinePageCopies.ts`).
+   */
+  offline?: boolean;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -161,6 +166,7 @@ const COPIES: AccountCopy[] = [
       hashKey(queryKey) === enrolledCoursesHash
         ? `${ENROLLED_COURSES_SESSION_KEY_PREFIX}${userId}`
         : null,
+    offline: true,
     isValid: (value): value is EnrolledCoursesResponse =>
       isObject(value) && hasCourseIds(value.courses),
   },
@@ -201,6 +207,7 @@ const COPIES: AccountCopy[] = [
         ? `${RESUME_CONTEXT_SESSION_KEY_PREFIX}${userId}:${courseKey}`
         : null;
     },
+    offline: true,
     isValid: (value) =>
       isObject(value) &&
       typeof value.courseId === "string" &&
@@ -211,6 +218,7 @@ const COPIES: AccountCopy[] = [
       hashKey(queryKey) === learningSummaryHash
         ? `${LEARNING_SUMMARY_SESSION_KEY_PREFIX}${userId}`
         : null,
+    offline: true,
     isValid: (value) =>
       isObject(value) && typeof value.todaySeconds === "number",
   },
@@ -261,6 +269,13 @@ const COPIES: AccountCopy[] = [
     },
   },
 ];
+
+/** Whether this is an answer to keep on the device, and in its usual shape. */
+export function isOfflineCopy(queryKey: QueryKey, value: unknown): boolean {
+  // The account only names the copy; the kinds kept offline do not use it.
+  const found = copyOf(queryKey, "");
+  return Boolean(found?.copy.offline && found.copy.isValid(value));
+}
 
 /** The courses this tab kept a resume context for, for an account. */
 function savedResumeContextCourses(userId: string): string[] {

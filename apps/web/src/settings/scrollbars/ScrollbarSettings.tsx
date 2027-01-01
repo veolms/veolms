@@ -245,7 +245,7 @@ function ElasticScrollGesturePreview({
       aria-hidden="true"
     >
       <span
-        className={`absolute top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--accent)_42%,var(--border-strong))] bg-[color-mix(in_srgb,var(--canvas)_78%,var(--surface))] text-(--accent) shadow-[inset_0_2px_4px_color-mix(in_srgb,black_28%,transparent)] ${side === "left" ? "left-3" : "right-3"}`}
+        className={`absolute top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--accent)_42%,var(--border-strong))] bg-[color-mix(in_srgb,var(--canvas)_78%,var(--surface))] text-(--accent-ink,var(--accent)) shadow-[inset_0_2px_4px_color-mix(in_srgb,black_28%,transparent)] ${side === "left" ? "left-3" : "right-3"}`}
       >
         <StateIcon size={14} weight={action === "lock" ? "bold" : "fill"} />
       </span>

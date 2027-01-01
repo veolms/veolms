@@ -32,11 +32,17 @@ interface ActiveSession {
   mfa_verified: boolean;
   revoked_at: Date | null;
   expires_at: Date;
+  editor_token_id: string | null;
 }
 
 declare module "fastify" {
   interface FastifyRequest {
     user: AuthenticatedUser | null;
     session: ActiveSession | null;
+    /**
+     * Set by `authenticate` for `Authorization: Bearer veo_ed_...`. Not a
+     * sign-in: only `requireUserOrEditor` turns it into `request.user`.
+     */
+    editorBearer?: { user: AuthenticatedUser; tokenId: string } | null;
   }
 }

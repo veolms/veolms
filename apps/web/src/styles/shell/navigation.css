@@ -870,6 +870,15 @@
   );
 }
 
+/* In the menu the active item is raised like the active lesson row
+   (LESSON_CARD_ACTIVE_SURFACE); the global token spreads further, for cards. */
+:root[data-theme="light"][data-sidebar-menu-elevation="true"]
+  :is(.courses-sidebar, .mobile-menu-sheet__list) {
+  --sidebar-menu-active-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 96%), 0 2px 5px rgb(25 32 45 / 10%),
+    0 7px 16px rgb(25 32 45 / 14%);
+}
+
 :root[data-theme="light"] .courses-nav :is(button, a).is-active {
   color: var(--text);
   background: var(--sidebar-menu-active-background);
@@ -929,6 +938,9 @@
   box-shadow: var(--sidebar-menu-active-shadow);
 }
 
+/* Rules that depend on the sidebar's state end in a class or an attribute,
+   also inside `:where()`, never in a plain tag: the browser otherwise restyles
+   every such tag of the whole page each time the sidebar opens or closes. */
 .courses-app--collapsed .courses-sidebar {
   padding-inline: 10px;
   padding-bottom: 0;
@@ -985,7 +997,7 @@
 :root[data-collapsed-sidebar-logo="true"]
   .courses-app--collapsed
   .courses-logo-clip
-  svg {
+  svg.courses-logo {
   width: 156px;
   max-width: none;
   height: 38px;
@@ -1058,7 +1070,7 @@
   ) !important;
 }
 
-.courses-app--collapsed .courses-nav :is(button, a) {
+.courses-app--collapsed .courses-nav :is(button, a):where(.sidebar-squircle) {
   width: 100%;
   justify-content: flex-start;
   gap: 15px;
@@ -1067,7 +1079,6 @@
 }
 
 .courses-app--collapsed .courses-nav :is(button, a) > .courses-nav__text,
-.courses-app--collapsed .courses-nav :is(button, a) > b,
 .courses-app--collapsed .courses-nav :is(button, a) > .courses-nav__shortcut {
   display: none;
 }
@@ -1104,13 +1115,17 @@
   padding: 5px;
 }
 
-.courses-app--collapsed .sidebar-appearance > :is(button, a) {
+.courses-app--collapsed
+  .sidebar-appearance
+  > :is(button, a):where([data-dock-item]) {
   display: inline-flex;
   width: 42px;
   flex: 0 0 38px;
 }
 
-.courses-app--collapsed .sidebar-appearance--mobile-dock > :is(button, a) {
+.courses-app--collapsed
+  .sidebar-appearance--mobile-dock
+  > :is(button, a):where([data-dock-item]) {
   height: 44px;
   min-height: 44px;
   flex-basis: 44px;
@@ -1125,7 +1140,9 @@
    Override the structured radius locally because its global important rule
    otherwise reduces these controls to 8px. */
 .courses-app--collapsed .courses-profile > .courses-profile__button,
-.courses-app--collapsed .sidebar-appearance > :is(button, a),
+.courses-app--collapsed
+  .sidebar-appearance
+  > :is(button, a):where([data-dock-item]),
 .courses-app--collapsed .sidebar-palette-trigger,
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
@@ -1134,7 +1151,7 @@
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .sidebar-appearance
-  > button,
+  > button[data-dock-item],
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .sidebar-palette-trigger {
@@ -1154,11 +1171,11 @@
   > .courses-profile__button,
 .courses-app--resizing.courses-app--collapsed
   .sidebar-appearance
-  > :is(button, a),
+  > :is(button, a):where([data-dock-item]),
 :root[data-sidebar-state="collapsed"]
   .courses-app.courses-app--resizing:not(.courses-app--collapsed)
   .sidebar-appearance
-  > button,
+  > button[data-dock-item],
 .courses-app--resizing.courses-app--collapsed .sidebar-palette-trigger,
 :root[data-sidebar-state="collapsed"]
   .courses-app.courses-app--resizing:not(.courses-app--collapsed)
@@ -1232,7 +1249,7 @@
 :root[data-sidebar-state="collapsed"][data-collapsed-sidebar-logo="true"]
   .courses-app:not(.courses-app--collapsed)
   .courses-logo-clip
-  svg {
+  svg.courses-logo {
   width: 156px;
   max-width: none;
   height: 38px;
@@ -1266,24 +1283,6 @@
   .sidebar-collapse__asset {
   /* Keep the pre-hydration icon on the same optical axis as the settled rail. */
   transform: translateX(1.5px);
-}
-
-:root[data-sidebar-state="collapsed"]
-  .courses-app:not(.courses-app--collapsed)
-  .sidebar-collapse__asset
-  svg[data-sidebar-toggle-direction="left"]
-  > path:last-child,
-.courses-app--collapsed
-  .sidebar-collapse__asset
-  svg[data-sidebar-toggle-direction="left"]
-  > path:last-child {
-  /* The static pass still uses the expanded-side prop. Reorient only its
-     existing arrowhead; keep the shared SVG surface and icon geometry intact.
-     The second selector covers the same stale icon once the head bootstrap
-     script has added the collapsed class, until React remounts the button. */
-  transform-box: view-box;
-  transform-origin: 0 0;
-  transform: translateX(41px) scaleX(-1);
 }
 
 :root[data-sidebar-state="collapsed"][data-collapsed-sidebar-logo="true"]
@@ -1320,24 +1319,8 @@
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .courses-nav
-  button {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 15px;
-  padding: 0 0 0 12.5px;
-  overflow: visible;
-}
-
-:root[data-sidebar-state="collapsed"]
-  .courses-app:not(.courses-app--collapsed)
-  .courses-nav
   button
   > .courses-nav__text,
-:root[data-sidebar-state="collapsed"]
-  .courses-app:not(.courses-app--collapsed)
-  .courses-nav
-  button
-  > b,
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .courses-nav
@@ -1346,16 +1329,11 @@
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .courses-profile__button
-  > span,
+  > :is(span.courses-profile__avatar-wrap, span.courses-profile__copy),
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .courses-profile__button
-  > svg,
-:root[data-sidebar-state="collapsed"]
-  .courses-app:not(.courses-app--collapsed)
-  .sidebar-appearance
-  > button
-  > span {
+  > svg.courses-profile__caret {
   display: none;
 }
 
@@ -1411,7 +1389,7 @@
 :root[data-sidebar-state="collapsed"]
   .courses-app:not(.courses-app--collapsed)
   .sidebar-appearance
-  > button {
+  > button[data-dock-item] {
   display: inline-flex;
   width: 42px;
   flex: 0 0 38px;
@@ -1584,6 +1562,10 @@
   .courses-sidebar > .courses-sidebar__bokeh {
     position: absolute;
     inset: 0;
+    /* Beside a pinned sidebar the shapes run on under the Dynamic Island's
+       strip (landscape iPhone, 0 elsewhere): the layer starts at the screen
+       edge and its shapes keep their place beside the sidebar. */
+    --sidebar-bokeh-shift: 0px;
     z-index: -1;
     display: block;
     /* The setting is linear up to its default (25%) and steeper above it:
@@ -1607,19 +1589,22 @@
     inset: 0;
     background:
       radial-gradient(
-        circle var(--sidebar-bokeh-top-size) at 42px 17%,
+        circle var(--sidebar-bokeh-top-size) at
+          calc(42px + var(--sidebar-bokeh-shift)) 17%,
         color-mix(in srgb, var(--sidebar-glow-primary) 36%, transparent) 0 32%,
         color-mix(in srgb, var(--sidebar-glow-primary) 15%, transparent) 58%,
         transparent 76%
       ),
       radial-gradient(
-        circle var(--sidebar-bokeh-center-size) at 178px 50%,
+        circle var(--sidebar-bokeh-center-size) at
+          calc(178px + var(--sidebar-bokeh-shift)) 50%,
         color-mix(in srgb, var(--sidebar-glow-primary) 30%, transparent) 0 31%,
         color-mix(in srgb, var(--sidebar-glow-secondary) 18%, transparent) 57%,
         transparent 76%
       ),
       radial-gradient(
-        circle var(--sidebar-bokeh-bottom-size) at 58px 83%,
+        circle var(--sidebar-bokeh-bottom-size) at
+          calc(58px + var(--sidebar-bokeh-shift)) 83%,
         color-mix(in srgb, var(--sidebar-glow-secondary) 36%, transparent) 0 32%,
         color-mix(in srgb, var(--sidebar-glow-secondary) 15%, transparent) 58%,
         transparent 76%
@@ -1631,18 +1616,34 @@
       var(--sidebar-bokeh-mask), var(--sidebar-bokeh-mask),
       var(--sidebar-bokeh-mask);
     -webkit-mask-position:
-      calc(42px - var(--sidebar-bokeh-top-half-size))
+      calc(
+          42px + var(--sidebar-bokeh-shift) - var(--sidebar-bokeh-top-half-size)
+        )
         calc(17% - var(--sidebar-bokeh-top-half-size)),
-      calc(178px - var(--sidebar-bokeh-center-half-size))
+      calc(
+          178px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-center-half-size)
+        )
         calc(50% - var(--sidebar-bokeh-center-half-size)),
-      calc(58px - var(--sidebar-bokeh-bottom-half-size))
+      calc(
+          58px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-bottom-half-size)
+        )
         calc(83% - var(--sidebar-bokeh-bottom-half-size));
     mask-position:
-      calc(42px - var(--sidebar-bokeh-top-half-size))
+      calc(
+          42px + var(--sidebar-bokeh-shift) - var(--sidebar-bokeh-top-half-size)
+        )
         calc(17% - var(--sidebar-bokeh-top-half-size)),
-      calc(178px - var(--sidebar-bokeh-center-half-size))
+      calc(
+          178px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-center-half-size)
+        )
         calc(50% - var(--sidebar-bokeh-center-half-size)),
-      calc(58px - var(--sidebar-bokeh-bottom-half-size))
+      calc(
+          58px + var(--sidebar-bokeh-shift) -
+            var(--sidebar-bokeh-bottom-half-size)
+        )
         calc(83% - var(--sidebar-bokeh-bottom-half-size));
     -webkit-mask-repeat: no-repeat;
     mask-repeat: no-repeat;
@@ -1675,6 +1676,8 @@
   .courses-app:not(.courses-app--hidden)
     .courses-sidebar
     > .courses-sidebar__bokeh {
+    --sidebar-bokeh-shift: var(--app-inset-left);
+    left: calc(-1 * var(--app-inset-left));
     filter: blur(var(--sidebar-backdrop-blur));
   }
 
@@ -1750,15 +1753,21 @@
 
 :root .courses-app:not(.courses-app--hidden) .courses-sidebar {
   border: 0;
+  /* clear of the status bar edge to edge (--sidebar-inset-top,
+     settings/preferences-responsive.css): a transparent border, so the
+     sidebar's own top padding stays as it is */
+  border-top: var(--sidebar-inset-top, 0px) solid transparent;
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
 .courses-app--hidden .courses-sidebar {
-  top: 14px;
-  bottom: 14px;
-  left: 14px;
+  /* below the status bar where the screen has one */
+  top: max(14px, var(--app-inset-top));
+  /* above the home indicator in landscape on an iPhone */
+  bottom: max(14px, var(--app-inset-bottom));
+  left: calc(14px + var(--app-inset-left));
   width: 252px;
   height: auto;
   border-radius: 14px;
@@ -1772,10 +1781,19 @@
 
 @media (min-width: 641px) {
   :root[data-content-layout="framed"] .courses-app--hidden .courses-sidebar {
-    top: 11px;
-    bottom: 9px;
-    height: calc(100vh - 20px);
-    height: calc(100dvh - 20px);
+    /* 1px past the frame's top and bottom, which sit below the status bar
+       and above the home indicator where the screen has them
+       (--shell-frame-block-start/-end: 12px and 10px elsewhere) */
+    top: calc(var(--shell-frame-block-start, 12px) - 1px);
+    bottom: calc(var(--shell-frame-block-end, 10px) - 1px);
+    height: calc(
+      100vh + 2px - var(--shell-frame-block-start, 12px) -
+        var(--shell-frame-block-end, 10px)
+    );
+    height: calc(
+      100dvh + 2px - var(--shell-frame-block-start, 12px) -
+        var(--shell-frame-block-end, 10px)
+    );
     /* The floating card intentionally overhangs the framed surface by 1px.
        Its 3px inset combines that compensation with the shared 2px optical
        drop, keeping the card fixed while matching the pinned content axis. */

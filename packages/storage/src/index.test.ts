@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import {
@@ -170,6 +173,60 @@ describe("S3StorageService secondary bucket routing", () => {
     );
   });
 
+  describe("deleting", () => {
+    const inSecond = "private/new-1/a.m4s";
+    const inFirst = "private/old-1/a.m4s";
+    /** Both files in both buckets, unless told otherwise. */
+    const setUp = (held = [inSecond, inFirst], heldInSecond = held) => {
+      const memory = createMemoryClient();
+      for (const key of held) {
+        memory.ensureBucket("one").set(key, Buffer.from("x"));
+      }
+      for (const key of heldInSecond) {
+        memory.ensureBucket("two").set(key, Buffer.from("x"));
+      }
+      const storage = new S3StorageService({
+        bucket: "one",
+        secondaryBucket: "two",
+        secondaryBucketPrefixes: ["private/new-"],
+        client: memory.client,
+      });
+      const left = () => ({
+        one: [...memory.ensureBucket("one").keys()],
+        two: [...memory.ensureBucket("two").keys()],
+      });
+      return { storage, left };
+    };
+
+    it("takes one file from the bucket its key belongs to", async () => {
+      const { storage, left } = setUp();
+      await storage.deleteObject(inSecond);
+      assert.deepEqual(left(), { one: [inSecond, inFirst], two: [inFirst] });
+      await storage.deleteObject(inFirst);
+      assert.deepEqual(left(), { one: [inSecond], two: [inFirst] });
+    });
+
+    it("takes a folder from the bucket the folder belongs to", async () => {
+      const { storage, left } = setUp([inFirst], [inSecond]);
+      await storage.deletePrefix("private/new-1/");
+      assert.deepEqual(left(), { one: [inFirst], two: [] });
+      await storage.deletePrefix("private/old-1/");
+      assert.deepEqual(left(), { one: [], two: [] });
+    });
+
+    it("lists a folder above the second bucket's prefix in the first bucket, but takes each file from the bucket its key belongs to", async () => {
+      const { storage, left } = setUp();
+      await storage.deletePrefix("private/");
+      assert.deepEqual(left(), { one: [inSecond], two: [inFirst] });
+    });
+
+    it("leaves the second bucket alone for a folder above its prefix when the first has no file under that prefix", async () => {
+      const { storage, left } = setUp([inFirst], [inSecond]);
+      await storage.deletePrefix("private/");
+      assert.deepEqual(left(), { one: [], two: [inSecond] });
+    });
+  });
+
   it("stays single-bucket when secondaryBucket or prefixes are absent", async () => {
     const memory = createMemoryClient();
     const v2Key = "transcoded/jsv2e-123/storyboard/index.json";
@@ -184,5 +241,59 @@ describe("S3StorageService secondary bucket routing", () => {
 
     assert.equal(storage.getBucket(v2Key), "procodrr-media");
     assert.equal(await storage.getObject(v2Key), null);
+  });
+});
+
+describe("S3StorageService CDN tokens", () => {
+  const storage = new S3StorageService({
+    bucket: "media",
+    cdnSigningSecret: "test-signing-secret",
+  });
+  const key = "protected/transcoded/vid-1";
+
+  it("signs the compact token over key and expiry", () => {
+    assert.equal(
+      storage.createCdnAccessToken(key, 0x7fffffff),
+      "7fffffff29b5df130f6dd1e7de7abe2d53bcb61b",
+    );
+  });
+
+  // Same value as the cdn-worker's viewer token test: both sides must agree.
+  it("binds a viewer into the signature and appends it", () => {
+    assert.equal(
+      storage.createCdnAccessToken(key, 0x7fffffff, "user-1"),
+      "7fffffffb569617a493ce007463dd19135ad07a3.dXNlci0x",
+    );
+  });
+});
+
+describe("S3StorageService getObject signal", () => {
+  it("gives up a request that is never answered and closes its connection", async () => {
+    const server = createServer(() => undefined);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const storage = new S3StorageService({
+        bucket: "media",
+        endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        forcePathStyle: true,
+        accessKeyId: "test",
+        secretAccessKey: "test",
+      });
+      const controller = new AbortController();
+      const connected = once(server, "connection") as Promise<[Socket]>;
+      const requested = once(server, "request");
+      const read = storage.getObject("a.mpd", { signal: controller.signal });
+      const refused = assert.rejects(read, { name: "AbortError" });
+      const [socket] = await connected;
+      await requested;
+      const closed = once(socket, "close");
+      controller.abort();
+      await refused;
+      await closed;
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

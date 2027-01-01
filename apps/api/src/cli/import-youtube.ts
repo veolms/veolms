@@ -14,6 +14,10 @@ import {
 import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
 import { canonicalYoutubeWatchUrl } from "@veolms/contracts";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createServices } from "../services/index.ts";
 import { createMediaService } from "../modules/media/index.ts";
 import {
@@ -44,7 +48,11 @@ import {
   assertEnoughDiskSpace,
   resolveImportScratchRoot,
 } from "../lib/media-tools/disk.ts";
-import { readAvc1CodecString, toFfmpegPath } from "../lib/media-tools/fmp4.ts";
+import {
+  FMP4_HLS_START_IN_TIMESTAMPS_ARGS,
+  readAvc1CodecString,
+  toFfmpegPath,
+} from "../lib/media-tools/fmp4.ts";
 
 // ANSI colors
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
@@ -1129,6 +1137,7 @@ async function packageDirectHls(
         "independent_segments",
         "-hls_fmp4_init_filename",
         initSegmentName,
+        ...FMP4_HLS_START_IN_TIMESTAMPS_ARGS,
         // ffmpeg writes the init segment next to the playlist only when it
         // can split the playlist path on "/": with Windows backslashes it
         // lands in the working directory instead.
@@ -1475,6 +1484,7 @@ ${bold("Examples:")}
   }
 
   const database = createDatabase(config.DATABASE_URL);
+  await loadSavedStorage(database, stderrLogger);
   const services = createServices({
     config,
     logger: cliLogger as never,

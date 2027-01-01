@@ -1,6 +1,10 @@
 import { getActiveChapter } from "../chapters/getChapterAtTime";
 import type { Chapter } from "../chapters/chapterTypes";
-import { VideoEngineError, networkFailureKind } from "../core/errors";
+import {
+  isSoundOutputCard,
+  networkFailureKind,
+  VideoEngineError,
+} from "../core/errors";
 import type { VideoEngineEvent, VideoEngineEventMap } from "../core/events";
 import type { VideoEngineSnapshot } from "../core/snapshot";
 import type { VideoEngine } from "../core/VideoEngine";
@@ -23,6 +27,7 @@ import {
   getPageFullscreenElement,
   PAGE_FULLSCREEN_CHANGE_EVENT,
 } from "./pageFullscreen";
+import type { PlayerHapticEffect, PlayerHapticHandler } from "./playerHaptics";
 import {
   forwardedVideoEngineEvents,
   type VideoPlayerEvent,
@@ -42,6 +47,10 @@ import {
 
 type SnapshotListener = () => void;
 
+/** See `watchMediaWait`. */
+const MEDIA_WAIT_SECONDS = 10;
+/** How long closing the player waits for an attach or detach under way. */
+const DESTROY_MEDIA_WAIT_MS = 1_000;
 /**
  * How far before the end of a buffered range a drag may still seek without
  * the player having to fetch: the last fraction of a range is often a
@@ -184,14 +193,30 @@ export class PlayerController {
   #media: HTMLVideoElement | null = null;
   #requestedMedia: HTMLVideoElement | null = null;
   #mediaAttached = false;
+  #systemBrightnessHandler: ((brightness: number) => void) | null = null;
+  #hapticHandler: PlayerHapticHandler | null = null;
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
+  /** The element whose attach failed or never ended (see `reattachLostMedia`). */
+  #lostMedia: HTMLVideoElement | null = null;
+  #mediaWaitError: VideoEngineError | null = null;
+  #mediaWaitTimer: ReturnType<typeof setInterval> | null = null;
   #pendingMediaProperties: PendingMediaProperties = {};
+  #fullscreenRequestHandler: (() => void) | null = null;
   #activated = false;
   #destroyed = false;
-  /** A reload of a failed video under way (see `retryPassingFailure`). */
-  #passingFailureRetry: Promise<void> | null = null;
+  /**
+   * The video plays or was asked to, and nobody paused it since. Not the
+   * element's word: every load pauses it, also one that then fails.
+   */
+  #playWanted = false;
+  /**
+   * Where the video last stood, or was told to start: a load shows 0 until
+   * the video is in, and one that fails leaves that 0. Undefined for the
+   * source's own start.
+   */
+  #place: number | undefined;
   #loadGeneration = 0;
   #playRequestGeneration = 0;
   /** Settles once the last `stop` is done; a load waits for it. */
@@ -233,6 +258,8 @@ export class PlayerController {
   #scrubLessonTime: number | null = null;
   readonly #activeMediaListeners = new Set<ActiveMediaListener>();
   readonly #controlsRevealListeners = new Set<() => void>();
+  #systemVolumeHandler: ((level: number) => void) | null = null;
+  #userVolumeChanges = 0;
 
   constructor(engine: VideoEngine) {
     this.engine = engine;
@@ -269,10 +296,11 @@ export class PlayerController {
         // A speed chosen before the media could take it is shown as chosen
         // until it is applied (see setPlaybackRate).
         const pendingRate = this.#pendingMediaProperties.playbackRate;
-        const media =
-          pendingRate === undefined
-            ? engineMedia
-            : { ...engineMedia, playbackRate: pendingRate };
+        const media = {
+          ...engineMedia,
+          error: engineMedia.error ?? this.#mediaWaitError,
+          playbackRate: pendingRate ?? engineMedia.playbackRate,
+        };
         // Slowed down below the speed the strain notice is about: said.
         const strain = this.#snapshot.ui.strainNotice;
         const ui =
@@ -285,6 +313,15 @@ export class PlayerController {
           ui,
           activeChapterId: activeChapter?.id ?? null,
         };
+        // 0 is a place only in a video that is in: a failed load may still
+        // learn its length, standing at 0. A live stream has no length.
+        if (
+          engineMedia.lifecycle !== "loading" &&
+          (engineMedia.currentTime > 0 ||
+            (engineMedia.lifecycle === "ready" && engineMedia.duration > 0))
+        ) {
+          this.#place = engineMedia.currentTime;
+        }
         this.notify();
       }),
     );
@@ -294,6 +331,15 @@ export class PlayerController {
     }
 
     this.#engineUnsubscribers.push(
+      this.engine.on("play", () => {
+        this.#playWanted = true;
+      }),
+      this.engine.on("pause", () => {
+        // A load pauses the video it replaces: nobody's wish.
+        if (this.engine.getSnapshot().lifecycle !== "loading") {
+          this.#playWanted = false;
+        }
+      }),
       this.engine.on("playbackstrain", ({ playbackRate, cause }) =>
         this.showStrainNotice(playbackRate, cause),
       ),
@@ -382,7 +428,8 @@ export class PlayerController {
    * A video that failed on the network (the connection gone, a server
    * down) is loaded again where it was the moment the network is back, or
    * the page is looked at again: the viewer should never have to find the
-   * Try again button for a failure that has passed. A failure that will not
+   * Try again button for a failure that has passed. It plays on when it was
+   * to play, also in a tab hidden before it failed. A failure that will not
    * pass (a broken file, no access) stays, with its message.
    */
   private readonly handleOnline = (): void => {
@@ -390,20 +437,22 @@ export class PlayerController {
   };
 
   private readonly handleVisibilityChange = (): void => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      // Put away with the card up: not to start aloud when the line returns.
+      if (this.#snapshot.media.error) this.#playWanted = false;
+      return;
+    }
     this.retryPassingFailure();
   };
 
   private retryPassingFailure(): void {
-    if (this.#destroyed || this.#passingFailureRetry) return;
+    if (this.#destroyed) return;
     const { error, source } = this.#snapshot.media;
     if (!error || !source || networkFailureKind(error) !== "transient") return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    this.#passingFailureRetry = this.reload()
-      .catch(() => undefined)
-      .finally(() => {
-        this.#passingFailureRetry = null;
-      });
+    void (this.#playWanted ? this.play() : this.reload()).catch(
+      () => undefined,
+    );
   }
 
   readonly subscribe = (listener: SnapshotListener): (() => void) => {
@@ -433,6 +482,14 @@ export class PlayerController {
     this.#presentationContainerResolver = null;
   }
 
+  /**
+   * Hands full screen to the page (a viewer that fills the screen with more
+   * than the player): asked for it, the player calls this instead.
+   */
+  setFullscreenRequestHandler(handler: (() => void) | null): void {
+    this.#fullscreenRequestHandler = handler;
+  }
+
   setPresentationContainerResolver(
     resolver: (() => HTMLElement | null) | null,
   ): void {
@@ -446,6 +503,7 @@ export class PlayerController {
       return this.waitForMedia();
     }
 
+    this.forgetLostMedia();
     this.#requestedMedia = media;
     const generation = ++this.#mediaRequestGeneration;
     this.syncCapabilities();
@@ -503,6 +561,7 @@ export class PlayerController {
     }
     if (this.#requestedMedia === null) return this.#mediaTransition;
 
+    this.forgetLostMedia();
     this.#requestedMedia = null;
     const generation = ++this.#mediaRequestGeneration;
     this.syncCapabilities();
@@ -520,6 +579,7 @@ export class PlayerController {
     this.resetZoom();
     this.#clearScrubFrame();
     const generation = ++this.#loadGeneration;
+    this.#playWanted = autoPlay;
     // A pause asked for while the video loads holds: it used to be dropped
     // (nothing is ready to pause yet) and the load's autoplay started the
     // video anyway, a lesson being left among them.
@@ -527,6 +587,7 @@ export class PlayerController {
     await this.#stopping;
     await this.waitForMedia();
     if (generation !== this.#loadGeneration || this.#destroyed) return;
+    this.#place = options?.startTime;
     await this.engine.load(source, options);
     if (
       generation !== this.#loadGeneration ||
@@ -546,15 +607,33 @@ export class PlayerController {
   async stop(): Promise<void> {
     this.assertActive();
     this.#playRequestGeneration += 1;
+    // A drag of the video being left does not play the next one when it ends.
+    this.#resumeAfterScrub = false;
     this.#loadGeneration += 1;
+    this.#playWanted = false;
     this.#media?.pause();
+    // No load is wanted any more: nothing waits for the element, and
+    // nothing is said about a wait that ended.
+    if (!this.isMediaReady()) {
+      this.stopMediaWait();
+      this.showMediaWaitError(null);
+    }
     const engine = this.engine;
+    const earlier = this.#stopping;
     const stopping = (async () => {
       try {
-        engine.pause();
+        // Without its element the engine has nothing to pause, and refuses:
+        // a lesson can be left before its player has one.
+        if (this.#media) engine.pause();
       } catch {
-        // Nothing loaded to pause.
+        // The element is there, but not attached yet.
       }
+      // One stop at a time: the first one's late clean-up emptied the element
+      // the second had already given to the next video.
+      await earlier;
+      // No element attached yet means nothing to take down, and stopping the
+      // engine then cancels the attach: every later load waited for ever.
+      if (!this.isMediaReady()) return;
       await (engine.stop ? engine.stop() : engine.unload());
     })().catch(() => undefined);
     this.#stopping = stopping;
@@ -563,12 +642,15 @@ export class PlayerController {
 
   async play(): Promise<void> {
     this.assertActive();
+    const { error, source } = this.#snapshot.media;
+    if (error && !source) return;
+    const generation = ++this.#playRequestGeneration;
+    this.#playWanted = true;
     // A player that has failed has nothing to play. Asked to anyway (a press
     // on the picture, the play button, a shortcut), it used to drop the
     // failure and wait for media that was never coming, so it showed
     // loading for good. Playing a failed video means trying it again.
-    if (this.#snapshot.media.error) {
-      if (!this.#snapshot.media.source) return;
+    if (error) {
       try {
         await this.reload();
       } catch {
@@ -576,8 +658,13 @@ export class PlayerController {
       }
       this.assertActive();
       if (this.#snapshot.media.error) return;
+      // Paused, left or given another video while it loaded again.
+      if (
+        generation !== this.#playRequestGeneration ||
+        this.#snapshot.media.source?.id !== source?.id
+      )
+        return;
     }
-    const generation = ++this.#playRequestGeneration;
     if (!this.isMediaReady()) {
       await this.waitForMedia();
     }
@@ -616,6 +703,7 @@ export class PlayerController {
 
   pause(): void {
     this.#playRequestGeneration += 1;
+    this.#playWanted = false;
     if (!this.isMediaReady()) return;
     this.engine.pause();
   }
@@ -629,9 +717,20 @@ export class PlayerController {
   }
 
   async reload(): Promise<void> {
-    const { currentTime, source } = this.#snapshot.media;
+    const { error, source } = this.#snapshot.media;
     if (!source) return;
-    await this.engine.load(source, { startTime: currentTime });
+    const playRequest = this.#playRequestGeneration;
+    await this.engine.load(source, { startTime: this.#place });
+    // The card about the sound paused the video: trying again plays it, unless
+    // it was paused or another lesson opened meanwhile.
+    if (
+      isSoundOutputCard(error) &&
+      playRequest === this.#playRequestGeneration &&
+      this.#snapshot.media.source?.id === source.id &&
+      !this.#destroyed
+    ) {
+      await this.engine.play().catch(() => undefined);
+    }
   }
 
   seekTo(time: number): void {
@@ -653,6 +752,9 @@ export class PlayerController {
       this.#holdScrubFrameUntilSeeked(time);
     }
     this.engine.seek(time);
+    // Also under an error or while it loads, for the load after that.
+    const { currentTime, duration } = this.engine.getSnapshot();
+    this.#place = duration > 0 ? currentTime : Math.max(0, time);
   }
 
   /**
@@ -898,9 +1000,12 @@ export class PlayerController {
    * counts this, not the requested step.
    */
   seekBy(delta: number): number {
+    const { duration, source } = this.#snapshot.media;
+    // A load that failed shows 0, not where the video is to go on.
     const currentTime =
-      this.#pendingMediaProperties.seekTime ?? this.#snapshot.media.currentTime;
-    const { duration } = this.#snapshot.media;
+      this.#pendingMediaProperties.seekTime ??
+      (this.#snapshot.media.currentTime ||
+        (this.#place ?? source?.startTime ?? 0));
     const end = Number.isFinite(duration) && duration > 0 ? duration : null;
     const target = Math.max(
       0,
@@ -927,6 +1032,96 @@ export class PlayerController {
     }
     this.engine.setVolume(volume);
     if (volume > 0 && this.#snapshot.media.muted) this.engine.setMuted(false);
+  }
+
+  /**
+   * Gives the player the phone's media volume (`handler` sends a level to
+   * it), or takes it away (`null`). While it has one, the person's volume
+   * (`setUserVolume`, `useVolume`) is the phone's, and the element's own
+   * volume rests at 1: it multiplies on top of the phone's, so anything else
+   * would turn the sound down twice. Mute stays the element's.
+   */
+  setSystemVolumeHandler(handler: ((level: number) => void) | null): void {
+    const wasActive = this.#systemVolumeHandler !== null;
+    this.#systemVolumeHandler = handler;
+    if (handler) {
+      // Not `setVolume`: that also brings a muted video's sound back.
+      if (this.isMediaReady()) this.engine.setVolume(1);
+      else this.#pendingMediaProperties.volume = 1;
+    } else if (this.#snapshot.ui.systemVolume !== null) {
+      this.updateUi({ systemVolume: null });
+    }
+    if (wasActive !== (handler !== null)) {
+      // The page may keep a volume of its own for the element (a saved
+      // one) to apply again once the phone's is taken away.
+      this.emit({
+        type: "systemvolumechange",
+        detail: { active: handler !== null },
+      });
+    }
+  }
+
+  /**
+   * The phone's media volume as the phone says it is (read, changed outside
+   * the page, or set by `setUserVolume`), 0 to 1. Ignored while no handler
+   * is set.
+   */
+  setSystemVolumeLevel(level: number): void {
+    if (!this.#systemVolumeHandler || !Number.isFinite(level)) return;
+    const clamped = Math.min(1, Math.max(0, level));
+    if (this.#snapshot.ui.systemVolume === clamped) return;
+    this.updateUi({ systemVolume: clamped });
+  }
+
+  /**
+   * How many times the person changed the volume (`setUserVolume`); the
+   * phone's answers and changes outside the page do not count.
+   */
+  getUserVolumeChanges(): number {
+    return this.#userVolumeChanges;
+  }
+
+  /** Whether the person's volume is the phone's (see `setSystemVolumeHandler`). */
+  usesSystemVolume(): boolean {
+    return this.#systemVolumeHandler !== null;
+  }
+
+  /**
+   * The volume the person sees and changes: the phone's media volume while
+   * the player has it, otherwise the element's.
+   */
+  getUserVolume(): number {
+    return this.#snapshot.ui.systemVolume ?? this.#snapshot.media.volume;
+  }
+
+  /**
+   * Sets the volume the person chose (a slider, a swipe, the keys): the
+   * phone's media volume while the player has it, otherwise the element's
+   * (`setVolume`). A level above 0 brings a muted video's sound back, as
+   * `setVolume` does.
+   */
+  setUserVolume(volume: number): void {
+    this.#userVolumeChanges += 1;
+    const handler = this.#systemVolumeHandler;
+    if (!handler) {
+      this.setVolume(volume);
+      return;
+    }
+    if (!Number.isFinite(volume)) {
+      throw new VideoEngineError({
+        category: "PLAYER",
+        code: "INVALID_VOLUME",
+        message: "Volume must be a finite number.",
+      });
+    }
+    const level = Math.min(1, Math.max(0, volume));
+    if (this.#snapshot.ui.systemVolume !== level) {
+      this.updateUi({ systemVolume: level });
+    }
+    handler(level);
+    const muted =
+      this.#pendingMediaProperties.muted ?? this.#snapshot.media.muted;
+    if (level > 0 && muted) this.setMuted(false);
   }
 
   setMuted(muted: boolean): void {
@@ -1006,13 +1201,30 @@ export class PlayerController {
     this.notify();
   }
 
-  setControlsVisible(controlsVisible: boolean): void {
+  setControlsVisible(visible: boolean): void {
+    // Nothing brings the controls up over a locked screen.
+    const controlsVisible = visible && !this.#snapshot.ui.screenLocked;
     if (this.#snapshot.ui.controlsVisible === controlsVisible) return;
     this.updateUi({ controlsVisible });
     this.emit({
       type: "controlsvisibilitychange",
       detail: { visible: controlsVisible },
     });
+  }
+
+  /**
+   * The viewer locked the screen against stray touches: the controls go and
+   * stay away until it is unlocked. (`setControlsLocked` is the opposite: it
+   * keeps the controls up.) The page draws the lock and blocks the input.
+   */
+  setScreenLocked(screenLocked: boolean): void {
+    if (this.#snapshot.ui.screenLocked === screenLocked) return;
+    if (screenLocked) {
+      this.setSettingsView("closed");
+      this.setControlsVisible(false);
+    }
+    this.updateUi({ screenLocked });
+    if (!screenLocked) this.setControlsVisible(true);
   }
 
   /**
@@ -1042,7 +1254,66 @@ export class PlayerController {
     );
     if (this.#snapshot.ui.brightness === clamped) return;
     this.updateUi({ brightness: clamped });
+    this.#systemBrightnessHandler?.(clamped);
     this.emit({ type: "brightnesschange", detail: { brightness: clamped } });
+  }
+
+  /**
+   * Gives the player the screen's brightness (`handler` sends a level to
+   * it), or takes it away (`null`). While it has one, `setBrightness` dims
+   * the screen and the player draws no scrim (`ui.systemBrightness`).
+   */
+  setSystemBrightnessHandler(
+    handler: ((brightness: number) => void) | null,
+  ): void {
+    this.#systemBrightnessHandler = handler;
+    const systemBrightness = handler !== null;
+    if (this.#snapshot.ui.systemBrightness !== systemBrightness) {
+      this.updateUi({ systemBrightness });
+    }
+  }
+
+  /**
+   * The screen's brightness as the screen says it is, without sending it
+   * back. Ignored while no handler is set.
+   */
+  setSystemBrightnessLevel(brightness: number): void {
+    if (!this.#systemBrightnessHandler || !Number.isFinite(brightness)) return;
+    const clamped = Math.min(
+      MAX_PLAYER_BRIGHTNESS,
+      Math.max(MIN_PLAYER_BRIGHTNESS, Math.round(brightness * 100) / 100),
+    );
+    if (this.#snapshot.ui.brightness === clamped) return;
+    this.updateUi({ brightness: clamped });
+  }
+
+  /**
+   * Gives the player the page's haptic feedback (`onHaptic`), or takes it
+   * away (`null`).
+   */
+  setHapticHandler(handler: PlayerHapticHandler | null): void {
+    this.#hapticHandler = handler;
+  }
+
+  /**
+   * Plays the feedback for a gesture: the page's handler when it gave one,
+   * otherwise the browser's vibration for `fallbackMs`. Never throws, so a
+   * failing handler cannot stop the gesture that called it; an async
+   * handler's rejection is caught too.
+   */
+  haptic(effect: PlayerHapticEffect, fallbackMs: number): void {
+    if (this.#hapticHandler) {
+      const warn = (error: unknown) =>
+        console.warn("[VideoPlayer] onHaptic failed:", error);
+      try {
+        const result: unknown = this.#hapticHandler(effect, fallbackMs);
+        if (result instanceof Promise) result.catch(warn);
+      } catch (error) {
+        warn(error);
+      }
+      return;
+    }
+    if (typeof navigator !== "undefined") navigator.vibrate?.(fallbackMs);
   }
 
   setTemporarySpeedBoost(temporarySpeedBoost: boolean): void {
@@ -1112,7 +1383,8 @@ export class PlayerController {
       zoom.gestureActive === current.gestureActive &&
       zoom.feedbackVisible === current.feedbackVisible &&
       zoom.transitioning === current.transitioning &&
-      zoom.snap === current.snap
+      zoom.snap === current.snap &&
+      zoom.fillScale === current.fillScale
     ) {
       return;
     }
@@ -1188,7 +1460,20 @@ export class PlayerController {
     this.updateUi({ strainNotice: null });
   }
 
-  async enterFullscreen(): Promise<void> {
+  /**
+   * Full screen for the player. A browser's own full screen is granted only
+   * to a finger lifted or a click, so a swipe the system took over before
+   * the finger lifted (up at the phone's top edge, where the notification
+   * shade starts) is refused. `pageFallback` then covers the screen with
+   * the page's own full screen instead of doing nothing.
+   */
+  async enterFullscreen(
+    options: { pageFallback?: boolean } = {},
+  ): Promise<void> {
+    if (this.#fullscreenRequestHandler) {
+      this.#fullscreenRequestHandler();
+      return;
+    }
     const container =
       this.getPresentationContainer() as WebkitFullscreenElement | null;
     if (!container) return;
@@ -1217,19 +1502,30 @@ export class PlayerController {
           // press works.
         }
       } else {
-        this.#pageFullscreenShell = container;
-        enterPageFullscreen(container, {
-          contentLandscape: () => this.isContentLandscape(),
-          onExitRequest: () =>
-            void this.exitFullscreen().catch(() => undefined),
-        });
+        this.enterPageFullscreenShell(container);
       }
-    } else if (container.requestFullscreen) {
-      await container.requestFullscreen();
     } else {
-      await container.webkitRequestFullscreen?.();
+      try {
+        if (container.requestFullscreen) await container.requestFullscreen();
+        else await container.webkitRequestFullscreen?.();
+      } catch (error) {
+        if (!options.pageFallback) throw error;
+        this.enterPageFullscreenShell(container, true);
+      }
     }
     this.syncFullscreen();
+  }
+
+  private enterPageFullscreenShell(
+    container: HTMLElement,
+    turnWhenUpright = false,
+  ): void {
+    this.#pageFullscreenShell = container;
+    enterPageFullscreen(container, {
+      turnWhenUpright,
+      contentLandscape: () => this.isContentLandscape(),
+      onExitRequest: () => void this.exitFullscreen().catch(() => undefined),
+    });
   }
 
   async exitFullscreen(): Promise<void> {
@@ -1362,7 +1658,8 @@ export class PlayerController {
   }
 
   focus(): void {
-    this.#focusTarget?.focus();
+    // A half visible player must not move the page under the press.
+    this.#focusTarget?.focus({ preventScroll: true });
   }
 
   /**
@@ -1394,6 +1691,7 @@ export class PlayerController {
       fatal: false,
       recoverable: false,
     });
+    this.stopMediaWait();
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.reject(error);
     // A page full screen is the page's own: it does not end with the player.
     if (this.#pageFullscreenShell)
@@ -1403,7 +1701,16 @@ export class PlayerController {
     this.#listeners.clear();
     this.#eventListeners.clear();
     this.#controlsRevealListeners.clear();
-    await this.#mediaTransition;
+    // Not for good: an attach that never ends (see MEDIA_ATTACH_TIMEOUT)
+    // would keep the engine, its element and its downloads for ever.
+    let waited: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.#mediaTransition,
+      new Promise<void>((resolve) => {
+        waited = setTimeout(resolve, DESTROY_MEDIA_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(waited);
     this.unlistenMedia(this.#media);
     this.#media = null;
     this.#mediaAttached = false;
@@ -1494,6 +1801,14 @@ export class PlayerController {
       ...this.#snapshot,
       ui: { ...this.#snapshot.ui, ...update },
     };
+    // Some updates bring the controls with them (a scrub, a menu).
+    const { ui } = this.#snapshot;
+    if (ui.screenLocked && ui.controlsVisible) {
+      this.#snapshot = {
+        ...this.#snapshot,
+        ui: { ...ui, controlsVisible: false },
+      };
+    }
     this.notify();
   }
 
@@ -1512,6 +1827,7 @@ export class PlayerController {
     const active = this.isFullscreenActive();
     if (active === this.#snapshot.ui.fullscreen) return;
     this.updateUi({ fullscreen: active });
+    if (!active) this.resetZoom();
     this.emit({ type: "fullscreenchange", detail: { active } });
   }
 
@@ -1609,6 +1925,7 @@ export class PlayerController {
     } catch (error) {
       if (generation === this.#mediaRequestGeneration) {
         this.#requestedMedia = null;
+        this.#lostMedia = media;
         this.#settledMediaGeneration = 0;
         this.syncCapabilities();
         this.rejectMediaWaiters(error);
@@ -1637,6 +1954,7 @@ export class PlayerController {
     }
     this.unlistenMedia(media);
     this.listenToMedia(media);
+    this.forgetLostMedia();
     this.#settledMediaGeneration = generation;
     this.flushPendingMediaProperties();
     this.syncCapabilities();
@@ -1678,19 +1996,100 @@ export class PlayerController {
 
   private waitForMedia(): Promise<void> {
     if (this.isMediaReady()) return Promise.resolve();
+    this.reattachLostMedia();
+    this.watchMediaWait();
     return new Promise((resolve, reject) => {
       this.#mediaWaiters.push({ resolve, reject });
     });
   }
 
+  /**
+   * Attaches once more the element whose attach failed or never ended. Left
+   * as it was, every later load waited for it for good: the loader turned,
+   * or "Try again" on the error did nothing.
+   */
+  private reattachLostMedia(): void {
+    const media = this.#lostMedia;
+    if (!media) return;
+    this.forgetLostMedia();
+    if (!media.isConnected) return;
+    // An attach that never ended still holds the queue and the engine's
+    // element: both are let go of before the new one.
+    this.#requestedMedia = null;
+    this.#mediaTransition = this.engine.detach().catch(() => undefined);
+    void this.attachMedia(media).catch(() => undefined);
+  }
+
+  private forgetLostMedia(): void {
+    this.#lostMedia = null;
+    this.showMediaWaitError(null);
+  }
+
+  private showMediaWaitError(error: VideoEngineError | null): void {
+    if (this.#mediaWaitError === error) return;
+    this.#mediaWaitError = error;
+    this.#snapshot = {
+      ...this.#snapshot,
+      media: {
+        ...this.#snapshot.media,
+        error: this.engine.getSnapshot().error ?? error,
+      },
+    };
+    this.notify();
+  }
+
+  /**
+   * A load that has waited `MEDIA_WAIT_SECONDS` for an element that is in
+   * the page shows the error with "Try again" in place of a loader for
+   * good. The wait itself goes on: an attach that was only slow still plays.
+   */
+  private watchMediaWait(): void {
+    if (this.#mediaWaitTimer !== null) return;
+    let seconds = 0;
+    this.#mediaWaitTimer = setInterval(() => {
+      if (this.#destroyed || this.#mediaWaiters.length === 0) {
+        this.stopMediaWait();
+        return;
+      }
+      const media = this.#requestedMedia;
+      // A hidden page's timers are held back, and nobody is kept waiting.
+      if (
+        !media?.isConnected ||
+        (typeof document !== "undefined" &&
+          document.visibilityState === "hidden")
+      ) {
+        return;
+      }
+      seconds += 1;
+      if (seconds < MEDIA_WAIT_SECONDS) return;
+      this.stopMediaWait();
+      this.#lostMedia = media;
+      this.showMediaWaitError(
+        new VideoEngineError({
+          category: "PLAYER",
+          code: "MEDIA_ATTACH_TIMEOUT",
+          message: "The video element was not attached in time.",
+        }),
+      );
+    }, 1000);
+  }
+
+  private stopMediaWait(): void {
+    if (this.#mediaWaitTimer === null) return;
+    clearInterval(this.#mediaWaitTimer);
+    this.#mediaWaitTimer = null;
+  }
+
   /** Settles once no source is loading (it loaded, or failed). */
   private waitForSourceLoaded(): Promise<void> {
-    if (this.engine.getSnapshot().lifecycle !== "loading") {
-      return Promise.resolve();
-    }
+    // "attached" is an element without a video yet: told to play, it was
+    // paused again without a word by the load that followed.
+    const isComing = ({ lifecycle }: { lifecycle: string }) =>
+      lifecycle === "attached" || lifecycle === "loading";
+    if (!isComing(this.engine.getSnapshot())) return Promise.resolve();
     return new Promise((resolve) => {
       const stop = this.engine.on("snapshotchange", (media) => {
-        if (media.lifecycle === "loading") return;
+        if (isComing(media)) return;
         stop();
         resolve();
       });
@@ -1698,10 +2097,12 @@ export class PlayerController {
   }
 
   private resolveMediaWaiters(): void {
+    this.stopMediaWait();
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.resolve();
   }
 
   private rejectMediaWaiters(reason: unknown): void {
+    this.stopMediaWait();
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.reject(reason);
   }
 

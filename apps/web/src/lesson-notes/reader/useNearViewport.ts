@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
-/** True once the block is within about a screen of the viewport. */
+import { useEmbedMode } from "../../shell/embedMode";
+
+/**
+ * True once the block is within about a screen of the viewport. Inside the
+ * editor's panel it is true at once: the frame's viewport never reports it.
+ */
 export function useNearViewport() {
   const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
+  const [seenNear, setNear] = useState(false);
+  const embedded = useEmbedMode();
+  const near = seenNear || embedded;
   useEffect(() => {
     const element = ref.current;
     if (!element || near) return;

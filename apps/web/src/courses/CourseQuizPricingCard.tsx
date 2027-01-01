@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import {
   useCourseQuizPricing,
@@ -200,6 +200,9 @@ export function CourseQuizPricingCard({
     validationError && !validationError.startsWith("Sale price")
       ? validationError
       : null;
+  // Emptying the field of a price already on sale does not make it free.
+  const waitsForPrice =
+    !priceInput.trim() && savedPricing?.pricingType !== "paid";
   const saleError =
     validationError && validationError.startsWith("Sale price")
       ? validationError
@@ -207,18 +210,18 @@ export function CourseQuizPricingCard({
 
   return (
     <CourseEditSection
-      colour="indigo"
-      icon={ListChecks}
+      colour="yellow"
+      icon={Lightbulb}
       title="Course quiz pricing"
       purpose="Whether the course quizzes cost extra"
     >
       {!courseId ? (
-        <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
+        <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
           Save course basics before configuring quiz pricing.
         </p>
       ) : pricingQuery.isError ? (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-[0.8125rem] font-medium text-(--danger)">
+          <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--danger)">
             Unable to load quiz pricing.{" "}
             {pricingQuery.error?.message ?? "Please try again."}
           </p>
@@ -243,16 +246,15 @@ export function CourseQuizPricingCard({
                 void performSave("free", priceInput, salePriceInput);
                 return;
               }
-              const price = priceInput.trim() ? priceInput : DEFAULT_PASS_PRICE;
-              setPriceInput(price);
-              void performSave("paid", price, salePriceInput);
+              // Without a price yet, this waits: typing one saves it.
+              void performSave("paid", priceInput, salePriceInput);
             }}
             options={[
               { value: "free", label: "Free, included in the course" },
               { value: "paid", label: "Paid, course quiz pass" },
             ]}
           />
-          <p className="m-0 text-[0.8125rem] leading-normal text-(--le-text-2)">
+          <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
             {pricingType === "paid"
               ? "Learners buy one pass that opens every quiz in this course."
               : "Every quiz in this course comes with the course."}
@@ -267,7 +269,7 @@ export function CourseQuizPricingCard({
                   value={priceInput}
                   placeholder={DEFAULT_PASS_PRICE}
                   disabled={false}
-                  error={priceError}
+                  error={waitsForPrice ? null : priceError}
                   onChange={(value) => {
                     const val = value.replace(/\D/g, "");
                     setPriceInput(val);
@@ -302,9 +304,10 @@ export function CourseQuizPricingCard({
                     {discountPercent}% off
                   </span>
                 ) : null}
-                <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
-                  A new quiz pass starts at {symbol}
-                  {DEFAULT_PASS_PRICE}. Change it here.
+                <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
+                  {waitsForPrice
+                    ? "Type a price to make the quizzes paid. Until then they stay free."
+                    : "Changes to the price are saved as you type."}
                 </p>
               </div>
             </>
@@ -312,7 +315,7 @@ export function CourseQuizPricingCard({
           {errorMessage ? (
             <p
               role="alert"
-              className="m-0 text-[0.8125rem] font-medium text-(--danger)"
+              className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--danger)"
             >
               {errorMessage}
             </p>

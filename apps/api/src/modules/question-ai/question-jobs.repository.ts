@@ -159,6 +159,7 @@ export async function lessonsWithQuestions(
       .selectFrom("quiz_assignments")
       .select("lesson_id")
       .where("course_id", "=", courseId)
+      .where("deleted_at", "is", null)
       .execute(),
     database
       .selectFrom("coding_assignments as a")

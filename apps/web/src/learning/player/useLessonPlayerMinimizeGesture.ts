@@ -126,9 +126,12 @@ const isExcludedTarget = (target: EventTarget | null) => {
   if (!(target instanceof Element)) return false;
   // An open sheet and the dimmed page around it: a swipe there moves the
   // sheet (its backdrop is rendered from inside the player).
+  // An open settings menu (the popover a tablet gets, and the sheet above):
+  // a finger scrolling its list is scrolling the list, not putting the
+  // player away. At the end of the list it must not hand the swipe on.
   if (
     target.closest(
-      "[data-video-player-mobile-sheet], [data-video-player-mobile-sheet-backdrop]",
+      "[data-video-player-mobile-sheet], [data-video-player-mobile-sheet-backdrop], [data-video-player-menu-panel]",
     )
   ) {
     return true;

@@ -2,7 +2,7 @@ import type { VideoPlaybackSubtitle } from "@veolms/contracts";
 import type { ExternalTextTrack, VideoSource } from "@veolms/video-player";
 import type { CourseVideo } from "../courseContent";
 import {
-  createLearningHlsRequestFilter,
+  createLearningHlsNetworking,
   LEARNING_HLS_MIME_TYPE,
   learningHlsStreaming,
   toAbsoluteLearningMediaUrl,
@@ -43,6 +43,7 @@ export function createLearningLessonVideoSource(options: {
   protectedPlayback?: boolean;
   segmentToken?: string;
   segmentTokenExpiresAt?: number;
+  pathToken?: boolean;
   /** The master playlist from the bootstrap, served in place of fetching it. */
   inlinedMasterManifest?: string;
   /** The video's subtitle tracks from the bootstrap (WebVTT). */
@@ -50,6 +51,7 @@ export function createLearningLessonVideoSource(options: {
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
+    pathToken?: boolean;
   } | null>;
 }): VideoSource {
   const hls = isHlsUrl(options.media.src);
@@ -77,14 +79,13 @@ export function createLearningLessonVideoSource(options: {
     streaming: streaming ? learningHlsStreaming(options.media.src) : undefined,
     inlinedManifest: streaming ? options.inlinedMasterManifest : undefined,
     networking: streaming
-      ? {
-          requestFilter: createLearningHlsRequestFilter({
-            protectedPlayback: options.protectedPlayback,
-            segmentToken: options.segmentToken,
-            segmentTokenExpiresAt: options.segmentTokenExpiresAt,
-            refreshSegmentToken: options.refreshSegmentToken,
-          }),
-        }
+      ? createLearningHlsNetworking({
+          protectedPlayback: options.protectedPlayback,
+          segmentToken: options.segmentToken,
+          segmentTokenExpiresAt: options.segmentTokenExpiresAt,
+          pathToken: options.pathToken,
+          refreshSegmentToken: options.refreshSegmentToken,
+        })
       : undefined,
     textTracks: options.subtitles?.length
       ? options.subtitles.map((track): ExternalTextTrack => ({

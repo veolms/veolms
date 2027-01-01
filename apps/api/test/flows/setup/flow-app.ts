@@ -212,6 +212,8 @@ export async function startFlowApp(
   // a file that turned it on (with fake keys) does not send the next
   // file's written quiz answers to an AI. A file that needs AI turns it on.
   await sql`update ai_settings set enabled = false`.execute(database);
+  // Nor does a provider that failed on purpose in one file stay paused.
+  await sql`delete from ai_provider_health`.execute(database);
   const email = new CapturingEmailService();
   const gateway = new FakePaymentGateway();
   const storage = new FakeObjectStorage();
@@ -435,7 +437,8 @@ export function newLearner(label = "learner"): NewLearner {
   const id = `${process.pid}${learnerCounter}${Math.floor(Math.random() * 1e6)}`;
   return {
     email: `${label}.${id}@flow.test`,
-    username: `${label}_${id}`.slice(0, 30),
+    // At most 30 long. A long label is cut, never the part that makes it unique.
+    username: `${label.slice(0, 29 - id.length)}_${id}`,
     displayName: `Flow ${label} ${learnerCounter}`,
   };
 }

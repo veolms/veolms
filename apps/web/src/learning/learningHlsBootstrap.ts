@@ -130,6 +130,7 @@ export interface LearningHlsBootstrap {
   mediaKey: string;
   segmentToken?: string;
   segmentTokenExpiresAt?: number;
+  pathToken?: boolean;
   /** The master playlist, when the playback bootstrap carried it. */
   inlinedMasterManifest?: string;
 }

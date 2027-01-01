@@ -20,6 +20,7 @@ import {
   type PublicActivityLevel,
   type PublicProgressDay,
 } from "./publicProgressData";
+import { screenBox } from "../../shell/readAppInsets";
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
@@ -270,15 +271,17 @@ export function LearningActivityGraph({
     }
     const tooltip = tooltipRef.current?.getBoundingClientRect();
     if (!tooltip) return;
+    // TOOLTIP_EDGE from the window's edges and clear of the safe areas.
+    const box = screenBox(TOOLTIP_EDGE);
     const left = Math.min(
       Math.max(
-        TOOLTIP_EDGE,
+        box.left,
         hovered.rect.left + hovered.rect.width / 2 - tooltip.width / 2,
       ),
-      window.innerWidth - tooltip.width - TOOLTIP_EDGE,
+      box.right - tooltip.width,
     );
     const above = hovered.rect.top - tooltip.height - 6;
-    const top = above >= TOOLTIP_EDGE ? above : hovered.rect.bottom + 6;
+    const top = above >= box.top ? above : hovered.rect.bottom + 6;
     setTooltipPosition({ left, top });
   }, [hovered]);
 
@@ -314,7 +317,7 @@ export function LearningActivityGraph({
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <CalendarDots size={18} weight="fill" aria-hidden="true" />
             </span>
             <h3

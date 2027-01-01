@@ -89,7 +89,7 @@ export function StatusPill({ status }: { status: AdminOrder["status"] }) {
 export function CouponLine({ order }: { order: AdminOrder }) {
   if (!order.admin.coupon && order.discountAmount <= 0) return null;
   return (
-    <span className="mt-1 inline-block max-w-full truncate rounded-md bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold text-(--accent)">
+    <span className="mt-1 inline-block max-w-full truncate rounded-md bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold text-(--accent-ink,var(--accent))">
       {order.admin.coupon?.code ?? "Discount"}
       {order.discountAmount > 0 &&
         ` −${formatCurrency(order.discountAmount, order.currency)}`}
@@ -124,14 +124,12 @@ export function OrderTableRow({
     <tr
       tabIndex={0}
       aria-selected={selected}
+      // The side panel scrolls the list to the row marked this way.
+      data-open={selected ? "" : undefined}
       aria-label={`Order ${order.orderNumber} by ${learnerName(order)}`}
       onClick={open}
       onKeyDown={(event) => openOnKey(event, open)}
-      className={`h-[4.25rem] cursor-pointer border-t border-(--border) transition-colors outline-none hover:bg-(--hover) focus-visible:bg-(--hover) focus-visible:shadow-[inset_0_0_0_2px_var(--accent)] ${
-        selected
-          ? "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_0_0_0_1.5px_var(--accent)]"
-          : ""
-      }`}
+      className="item-look h-[4.25rem] cursor-pointer border-t border-(--border) outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]"
     >
       <td className="py-2.5 pr-3 pl-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -224,12 +222,9 @@ export function OrderListCard({
       <button
         type="button"
         aria-current={selected || undefined}
+        data-open={selected ? "" : undefined}
         onClick={() => onOpen(order.id)}
-        className={`flex w-full flex-col gap-2.5 px-4 py-3.5 text-left transition-colors hover:bg-(--hover) focus-visible:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${
-          selected
-            ? "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
-            : ""
-        }`}
+        className="item-look flex w-full flex-col gap-2.5 px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
       >
         <div className="flex w-full items-start gap-3">
           <StudentAvatar

@@ -1,3 +1,5 @@
+import { isOffline } from "../lib/connection";
+
 /**
  * The line under "Couldn't load …" on the lesson page. "Check your
  * connection" only when the device is offline or no answer came (status
@@ -5,7 +7,7 @@
  * in the wrong place (21 Nov 2026). With nothing known, it blames no one.
  */
 export function loadFailureMessage(status?: number): string {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+  if (isOffline()) {
     return "You're offline. Check your internet connection and try again.";
   }
   if (status === 0) return "Check your internet connection and try again.";

@@ -9,8 +9,12 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatRoomDetail } from "@veolms/contracts";
+import {
+  CHAT_TEAM_ROOM_TITLE_MAX,
+  type ChatRoomDetail,
+} from "@veolms/contracts";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -23,7 +27,18 @@ import {
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
-import { useAssistantInfo } from "../services/assistant";
+import {
+  useAssistantInfo,
+  useRemoveAssistantAvatar,
+  useRenameAssistant,
+  useUploadAssistantAvatar,
+} from "../services/assistant";
+import {
+  useRemoveVeoAgentAvatar,
+  useRenameVeoAgent,
+  useUploadVeoAgentAvatar,
+  useVeoAgentInfo,
+} from "../services/veo-agent";
 import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
 import { AssistantNameEditor } from "./assistant/AssistantNameEditor";
 import {
@@ -32,6 +47,7 @@ import {
   useChatMembers,
   useChatReports,
   useChatRestrictions,
+  useRemoveTeamMember,
   useRestrictMember,
   useSetHelper,
   storeRoomDetail,
@@ -40,6 +56,7 @@ import {
   useUpdateRoomSettings,
   type ChatThread,
 } from "../services/chat";
+import { AddPeoplePanel } from "./AddPeoplePanel";
 import { ChatAvatar } from "./ChatAvatar";
 import { roomAvatarUrl } from "./chatIcon";
 import { squareIcon } from "./groupIcon";
@@ -55,6 +72,7 @@ import { teamBadge } from "../team/teamBadge";
 import { ChatImage } from "./ChatImage";
 import { VideoThumb } from "./VideoThumb";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { askFirst } from "../shell/askFirst";
 
 const SLOW_MODES = [
   { label: "Off", seconds: 0 },
@@ -90,6 +108,23 @@ function Row({
 
 const section = "border-b-8 border-solid border-(--chat-bg)";
 
+/** On a photo you may change: a camera, or how the saving goes. */
+function PhotoEditMark({ saving }: { saving: string | null }) {
+  return saving ? (
+    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white">
+      <Camera size={24} aria-hidden="true" />
+      {saving}
+    </span>
+  ) : (
+    <span
+      aria-hidden="true"
+      className="absolute right-0 bottom-0 inline-flex size-9 items-center justify-center rounded-full border-2 border-solid border-(--chat-panel) bg-(--accent) text-(--on-accent) transition-colors group-hover/icon:bg-(--accent-hover)"
+    >
+      <Camera size={17} weight="fill" />
+    </span>
+  );
+}
+
 export function RoomInfoPanel({
   room,
   viewerId,
@@ -116,7 +151,10 @@ export function RoomInfoPanel({
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [view, setView] = useState<"info" | "reports" | "restricted">("info");
+  const [view, setView] = useState<"info" | "reports" | "restricted" | "add">(
+    "info",
+  );
+  const [editingName, setEditingName] = useState<string | null>(null);
   const [editingAbout, setEditingAbout] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [restricting, setRestricting] = useState<{
@@ -136,13 +174,40 @@ export function RoomInfoPanel({
   const fail = (error: unknown) => onToast(getApiError(error).message);
   const isGroup = room.kind !== "direct";
   const admin = room.me.canModerate && isGroup;
+  const removeMember = useRemoveTeamMember();
   const assistant = useAssistantInfo(!isGroup);
   const isAssistant =
     !isGroup &&
     Boolean(assistant.data?.assistant?.userId) &&
     room.peer?.id === assistant.data?.assistant?.userId;
-  const canEditAssistantAvatar =
-    isAssistant && Boolean(assistant.data?.canEditAvatar);
+  const agent = useVeoAgentInfo(!isGroup);
+  // Your chat with Veo: the only way anyone talks to it.
+  const isAgent = !isGroup && agent.data?.roomId === room.id;
+  const renameAssistant = useRenameAssistant();
+  const uploadAssistantAvatar = useUploadAssistantAvatar();
+  const removeAssistantAvatar = useRemoveAssistantAvatar();
+  const renameAgent = useRenameVeoAgent();
+  const uploadAgentAvatar = useUploadVeoAgentAvatar();
+  const removeAgentAvatar = useRemoveVeoAgentAvatar();
+  // The chat bot here whose name and photo you may change, if any.
+  const editableBot =
+    isAssistant && assistant.data?.canEditAvatar
+      ? {
+          photoLabel: "Change assistant profile photo",
+          nameLabel: "Assistant name",
+          rename: renameAssistant,
+          upload: uploadAssistantAvatar,
+          remove: removeAssistantAvatar,
+        }
+      : isAgent && agent.data?.canEditProfile
+        ? {
+            photoLabel: "Change bot profile photo",
+            nameLabel: "Bot name",
+            rename: renameAgent,
+            upload: uploadAgentAvatar,
+            remove: removeAgentAvatar,
+          }
+        : null;
   const thread = client.getQueryData<ChatThread>(chatKeys.messages(room.id));
   const media = (thread?.messages ?? [])
     .flatMap((m) => m.attachments)
@@ -184,6 +249,26 @@ export function RoomInfoPanel({
   const restricted = useChatRestrictions(room.id, moderator);
   const openReports = reports.data?.reports.length ?? 0;
   const restrictedCount = restricted.data?.restrictions.length ?? 0;
+
+  if (view === "add") {
+    return (
+      <AddPeoplePanel
+        room={room}
+        memberIds={
+          new Set(
+            (members.data?.pages ?? []).flatMap((page) =>
+              page.members.map((m) => m.id),
+            ),
+          )
+        }
+        onBack={() => setView("info")}
+        onAdded={(count) => {
+          setView("info");
+          onToast(count === 1 ? "1 person added." : `${count} people added.`);
+        }}
+      />
+    );
+  }
 
   if (view !== "info") {
     return (
@@ -252,17 +337,13 @@ export function RoomInfoPanel({
                   group
                   size="xl"
                 />
-                <span
-                  className={cn(
-                    "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                    iconProgress === null ? "opacity-0" : "opacity-100",
-                  )}
-                >
-                  <Camera size={24} aria-hidden="true" />
-                  {iconProgress === null
-                    ? "Change icon"
-                    : `Saving… ${Math.round(iconProgress * 100)}%`}
-                </span>
+                <PhotoEditMark
+                  saving={
+                    iconProgress === null
+                      ? null
+                      : `Saving… ${Math.round(iconProgress * 100)}%`
+                  }
+                />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" className="w-52 min-w-0">
                 <DropdownMenuItem onClick={() => iconInputRef.current?.click()}>
@@ -281,11 +362,14 @@ export function RoomInfoPanel({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : canEditAssistantAvatar ? (
+          ) : editableBot ? (
             <AssistantAvatarMenu
+              name={room.title}
+              upload={editableBot.upload}
+              remove={editableBot.remove}
               hasPhoto={Boolean(room.peer?.avatarUrl)}
               onToast={onToast}
-              triggerAriaLabel="Change assistant profile photo"
+              triggerAriaLabel={editableBot.photoLabel}
               triggerClassName="group/icon relative cursor-pointer rounded-full border-0 bg-transparent p-0"
             >
               {(busy) => (
@@ -296,15 +380,7 @@ export function RoomInfoPanel({
                     assistant
                     size="xl"
                   />
-                  <span
-                    className={cn(
-                      "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                      busy ? "opacity-100" : "opacity-0",
-                    )}
-                  >
-                    <Camera size={24} aria-hidden="true" />
-                    {busy ? "Saving…" : "Change photo"}
-                  </span>
+                  <PhotoEditMark saving={busy ? "Saving…" : null} />
                 </>
               )}
             </AssistantAvatarMenu>
@@ -313,7 +389,7 @@ export function RoomInfoPanel({
               name={room.title}
               url={roomAvatarUrl(room)}
               group={isGroup}
-              assistant={isAssistant}
+              assistant={isAssistant || isAgent}
               size="xl"
             />
           )}
@@ -328,13 +404,68 @@ export function RoomInfoPanel({
               if (file) void changeIcon(file);
             }}
           />
-          <h3 className="m-0 mt-3 text-[1.2rem] font-semibold text-(--text)">
-            {room.title}
-          </h3>
-          {canEditAssistantAvatar ? (
-            <AssistantNameEditor name={room.title} onToast={onToast} />
+          {editingName !== null ? (
+            <div className="mt-3 flex w-full items-center gap-2">
+              <input
+                autoFocus
+                value={editingName}
+                maxLength={CHAT_TEAM_ROOM_TITLE_MAX}
+                aria-label="Group name"
+                onChange={(e) => setEditingName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditingName(null);
+                  if (e.key === "Enter" && editingName.trim()) {
+                    patch({ title: editingName.trim() });
+                    setEditingName(null);
+                  }
+                }}
+                className="h-9 min-w-0 flex-1 rounded-xl border-0 bg-(--chat-input) px-3 text-[0.95rem] text-(--text) outline-none focus-visible:outline-2 focus-visible:outline-(--accent)"
+              />
+              <button
+                type="button"
+                onClick={() => setEditingName(null)}
+                className="h-8 cursor-pointer rounded-full border-0 bg-transparent px-3 text-[0.82rem] font-semibold text-(--muted)"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!editingName.trim()}
+                onClick={() => {
+                  patch({ title: editingName.trim() });
+                  setEditingName(null);
+                }}
+                className="h-8 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.82rem] font-semibold text-(--on-accent) disabled:opacity-50"
+              >
+                Save
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center gap-1">
+              <h3 className="m-0 text-[1.2rem] font-semibold text-(--text)">
+                {room.title}
+              </h3>
+              {admin && room.kind === "team" ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingName(room.title)}
+                  aria-label="Edit group name"
+                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover) hover:text-(--text)"
+                >
+                  <PencilSimple size={18} />
+                </button>
+              ) : null}
+            </div>
+          )}
+          {editableBot ? (
+            <AssistantNameEditor
+              name={room.title}
+              label={editableBot.nameLabel}
+              rename={editableBot.rename}
+              onToast={onToast}
+            />
           ) : null}
-          {!isGroup && room.peer?.username ? (
+          {!isGroup && !isAgent && room.peer?.username ? (
             <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
               @{room.peer.username}
             </p>
@@ -342,10 +473,12 @@ export function RoomInfoPanel({
           <p className="m-0 mt-1 text-[0.86rem] text-(--muted)">
             {isGroup
               ? `${room.kind === "course" ? "Course group" : "Team group"}${room.memberCount ? ` · ${room.memberCount.toLocaleString()} members` : ""}`
-              : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
-                (isAssistant ? "Assistant" : "Learner")}
+              : isAgent
+                ? "Bot"
+                : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
+                  (isAssistant ? "Assistant" : "Learner")}
           </p>
-          {!isGroup && room.peer?.username
+          {!isGroup && !isAgent && room.peer?.username
             ? (() => {
                 const profilePath = getPublicProfilePath(room.peer.username);
                 if (!profilePath) return null;
@@ -437,7 +570,8 @@ export function RoomInfoPanel({
                   {a.kind === "image" ? (
                     <ChatImage
                       src={chatService.fileUrl(a)}
-                      alt={a.name}
+                      // The button already says "Photo <name>".
+                      alt=""
                       loading="lazy"
                       className="size-full object-cover"
                     />
@@ -682,6 +816,18 @@ export function RoomInfoPanel({
                 className="min-w-0 flex-1 border-0 bg-transparent text-[0.85rem] text-(--text) outline-none placeholder:text-(--muted)"
               />
             </label>
+            {admin && room.kind === "team" ? (
+              <button
+                type="button"
+                onClick={() => setView("add")}
+                className="flex w-full cursor-pointer items-center gap-4 border-0 bg-transparent px-6 py-3 text-left text-(--text) hover:bg-(--chat-hover)"
+              >
+                <span className="inline-flex size-10 items-center justify-center rounded-full bg-(--accent) text-(--on-accent)">
+                  <UserPlus size={20} aria-hidden="true" />
+                </span>
+                <span className="text-[0.92rem] font-semibold">Add people</span>
+              </button>
+            ) : null}
             <ul className="m-0 list-none p-0">
               {(members.data?.pages ?? [])
                 .flatMap((page) => page.members)
@@ -767,7 +913,35 @@ export function RoomInfoPanel({
                                 Mute in this group…
                               </DropdownMenuItem>
                             ) : null}
-                            {canAct ? (
+                            {canAct && room.kind === "team" ? (
+                              <DropdownMenuItem
+                                className="text-red-500"
+                                onClick={() =>
+                                  askFirst(
+                                    {
+                                      title: `Remove ${member.name} from the group?`,
+                                      description:
+                                        "They stop getting its messages. You can add them again later.",
+                                      confirmLabel: "Remove",
+                                    },
+                                    () =>
+                                      removeMember.mutate(
+                                        { roomId: room.id, userId: member.id },
+                                        {
+                                          onSuccess: () =>
+                                            onToast(
+                                              `${member.name} was removed.`,
+                                            ),
+                                          onError: fail,
+                                        },
+                                      ),
+                                  )
+                                }
+                              >
+                                Remove from group
+                              </DropdownMenuItem>
+                            ) : null}
+                            {canAct && room.kind === "course" ? (
                               <DropdownMenuItem
                                 className="text-red-500"
                                 onClick={() =>

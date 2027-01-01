@@ -1,18 +1,14 @@
 import { onlineManager } from "@tanstack/react-query";
+import { isOffline } from "../connection";
 import { queryClient } from "../query-client";
 import { getAutosyncKey } from "./keys";
 import { getDirtyAutosyncDrafts } from "./registry";
 import { AutosyncSyncError } from "./types";
 import type { AutosyncKey, AutosyncRegistration } from "./types";
 
-const getOnlineState = () => {
-  if (typeof navigator === "undefined") return true;
-  const online = navigator.onLine;
-  onlineManager.setOnline(online);
-  return online;
-};
+const getOnlineState = () => !isOffline();
 
-const awaitFlushUntilSettledOrOffline = async (
+export const awaitFlushUntilSettledOrOffline = async (
   flush: () => Promise<void>,
 ): Promise<void> => {
   if (!getOnlineState()) return;
@@ -34,6 +30,8 @@ const awaitFlushUntilSettledOrOffline = async (
 
 class AutosyncManager {
   private readonly registrations = new Map<string, AutosyncRegistration>();
+
+  private leaving = 0;
 
   register(registration: AutosyncRegistration): () => void {
     const keyString = getAutosyncKey(registration.key);
@@ -61,7 +59,21 @@ class AutosyncManager {
     return getDirtyAutosyncDrafts();
   }
 
+  /** The page is being left: `flushAll` runs just before the address changes. */
+  isLeaving(): boolean {
+    return this.leaving > 0;
+  }
+
   async flushAll(): Promise<void> {
+    this.leaving += 1;
+    try {
+      await this.flushEveryEditor();
+    } finally {
+      this.leaving -= 1;
+    }
+  }
+
+  private async flushEveryEditor(): Promise<void> {
     const registrations = [...this.registrations.values()];
     await Promise.all(
       registrations.map((registration) =>

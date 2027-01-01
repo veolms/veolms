@@ -8,6 +8,8 @@ import {
 import {
   AiProviderError,
   type AiCredentials,
+  type AiDecideRequest,
+  type AiDecideResult,
   type AiJsonRequest,
   type AiJsonResult,
   type AiProvider,

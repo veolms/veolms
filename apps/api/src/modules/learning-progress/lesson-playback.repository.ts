@@ -7,7 +7,8 @@ const REPEAT_WITHIN_SECONDS = 5;
 /**
  * Notes that a learner was given a lesson's video. Time since the previous
  * request counts as playing only when it is no longer than `heldSeconds`
- * (how long a token lasts): a longer gap is the video opened again.
+ * (how long a token lasts): a longer gap is the video opened again. With 0
+ * no time is added.
  */
 export async function upsertLessonPlayback(
   database: DatabaseExecutor,

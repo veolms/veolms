@@ -38,6 +38,8 @@ export const courseKeys = {
   editor: (id: string) => [...courseKeys.all, "editor", id] as const,
   preview: (id: string) => [...courseKeys.all, "preview", id] as const,
   validation: (id: string) => [...courseKeys.all, "validation", id] as const,
+  uses: (id: string, kind: string, thingId: string) =>
+    [...courseKeys.all, "uses", id, kind, thingId] as const,
   staticPageRefresh: (id: string) =>
     [...courseKeys.all, "static-page-refresh", id] as const,
   categories: () => [...courseKeys.all, "categories"] as const,
@@ -47,6 +49,8 @@ export const courseKeys = {
     [...courseKeys.all, "linked-courses", id] as const,
   partialAccess: (id: string) =>
     [...courseKeys.all, "partial-access", id] as const,
+  forensicWatermark: (id: string) =>
+    [...courseKeys.all, "forensic-watermark", id] as const,
   partialAccessOptions: () =>
     [...courseKeys.all, "partial-access-options"] as const,
   offer: (idOrSlug: string, offerSlug: string) =>

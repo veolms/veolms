@@ -1,4 +1,5 @@
 import type { MouseEventHandler, PointerEventHandler } from "react";
+import { isModifiedLinkClick } from "../components/PageBackButton";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -22,12 +23,12 @@ export interface SidebarBrandProps {
   sidebarLogoGesture: {
     readonly isSecondPressHolding: boolean;
     readonly handlers: {
-      onClick: MouseEventHandler<HTMLSpanElement>;
-      onLostPointerCapture: PointerEventHandler<HTMLSpanElement>;
-      onPointerCancel: PointerEventHandler<HTMLSpanElement>;
-      onPointerDown: PointerEventHandler<HTMLSpanElement>;
-      onPointerMove: PointerEventHandler<HTMLSpanElement>;
-      onPointerUp: PointerEventHandler<HTMLSpanElement>;
+      onClick: MouseEventHandler<HTMLAnchorElement>;
+      onLostPointerCapture: PointerEventHandler<HTMLAnchorElement>;
+      onPointerCancel: PointerEventHandler<HTMLAnchorElement>;
+      onPointerDown: PointerEventHandler<HTMLAnchorElement>;
+      onPointerMove: PointerEventHandler<HTMLAnchorElement>;
+      onPointerUp: PointerEventHandler<HTMLAnchorElement>;
     };
   };
   sidebarControlKey: "prerender" | "client";
@@ -81,16 +82,29 @@ export function SidebarBrand({
       onMouseDown={preventSidebarBrandTextSelection}
       onPointerUp={handleSidebarBrandPress}
     >
-      <span
-        className="courses-logo-clip"
+      <a
+        href="/"
+        className="courses-logo-clip outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--accent) [-webkit-touch-callout:none]"
         data-sidebar-resize-reader=""
-        role="img"
         aria-label="ProCodrr"
         title="Home. Click, then hold to float the sidebar"
+        draggable={false}
+        // Out of the collapsed rail the logo is not seen, so Tab skips it.
+        tabIndex={sidebarVisuallyCollapsed && !compactNavigation ? -1 : undefined}
         data-second-press-holding={
           sidebarLogoGesture.isSecondPressHolding || undefined
         }
         {...sidebarLogoGesture.handlers}
+        onClick={(event) => {
+          // Ctrl or Cmd click is the browser's: Home in a new tab.
+          if (isModifiedLinkClick(event)) return;
+          event.preventDefault();
+          sidebarLogoGesture.handlers.onClick(event);
+        }}
+        onContextMenu={(event) => {
+          // A finger held on the logo floats the sidebar, not a link menu.
+          if (sidebarLogoGesture.isSecondPressHolding) event.preventDefault();
+        }}
         dangerouslySetInnerHTML={{ __html: procodrrLogoSvg }}
       />
       <button

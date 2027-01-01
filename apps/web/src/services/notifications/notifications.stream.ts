@@ -1,10 +1,18 @@
 import type { QueryClient } from "@tanstack/react-query";
+import {
+  CODING_CHECKED_EVENT,
+  SESSION_ENDED_EVENT,
+  codingCheckedEventSchema,
+} from "@veolms/contracts";
 
 import {
   chatStreamCarriesNotifications,
   onChatStreamCarriesChange,
 } from "../../lib/tabLiveStream";
+import { leaveEndedSession } from "../auth/session-ended";
+import { codingKeys } from "../coding-practice/coding-practice.keys";
 import { notificationKeys } from "./notifications.keys";
+import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
 import { notificationsService } from "./notifications.service";
 
 /**
@@ -45,6 +53,30 @@ function setLive(next: boolean) {
 function refetchNotifications() {
   void queryClient?.invalidateQueries({ queryKey: notificationKeys.summary() });
   void queryClient?.invalidateQueries({ queryKey: notificationKeys.lists() });
+  // Also says a WhatsApp chat changed; only what is on screen reloads.
+  void queryClient?.invalidateQueries({ queryKey: whatsAppChatKeys.all });
+}
+
+/** A node or function lab's check finished: its lab and submit list are read again. */
+function refetchCodingCheck(event: Event) {
+  try {
+    const parsed = codingCheckedEventSchema.safeParse(
+      JSON.parse((event as MessageEvent<string>).data),
+    );
+    if (!parsed.success) return;
+    const { assignmentId } = parsed.data;
+    void queryClient?.invalidateQueries({
+      queryKey: codingKeys.practice(assignmentId),
+    });
+    void queryClient?.invalidateQueries({
+      queryKey: codingKeys.submissions(assignmentId),
+    });
+    void queryClient?.invalidateQueries({
+      queryKey: codingKeys.attempts(assignmentId),
+    });
+  } catch {
+    // Not JSON: nothing to read again. The page also looks every 10 seconds.
+  }
 }
 
 function close() {
@@ -72,12 +104,18 @@ function open() {
     readyBefore = true;
   });
   next.addEventListener("changed", refetchNotifications);
+  next.addEventListener(SESSION_ENDED_EVENT, () => {
+    if (queryClient) void leaveEndedSession(queryClient);
+  });
+  next.addEventListener(CODING_CHECKED_EVENT, refetchCodingCheck);
   next.onerror = () => {
     setLive(false);
     // CONNECTING: the browser is reconnecting by itself (after `retry`).
     // CLOSED: the server refused (signed out, too many tabs, turned off);
     // the browser gives up, so try again later, polling meanwhile.
     if (next.readyState === EventSource.CLOSED && source === next) {
+      // Signed out while this tab was hidden, perhaps.
+      if (queryClient) void leaveEndedSession(queryClient);
       source = null;
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {

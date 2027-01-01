@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { LoadError } from "../components/LoadError";
 import { TimeAgo } from "../components/TimeAgo";
 import { CODE_TONES } from "../coding-practice/shared/ui";
 import { practicePath } from "../coding-practice/lab/practicePaths";
@@ -10,6 +11,8 @@ import {
   usePracticeCourses,
   usePracticeStats,
 } from "../services/coding-practice";
+import { challengePath } from "../coding-challenge/shared/challenge";
+import { useMyChallenges } from "../services/coding-challenge";
 import { PracticeCalendar, SolvedCard } from "./ProgressPracticeStats";
 
 /** The section's address on the page: /progress#coding-practice. */
@@ -28,13 +31,16 @@ const RETURN_PATH = `/progress#${SECTION_ID}`;
 export function ProgressPracticeCard() {
   const stats = usePracticeStats(null);
   const courses = usePracticeCourses();
+  const challenges = useMyChallenges().data?.challenges;
   const location = useLocation();
   const section = useRef<HTMLElement>(null);
   const data = stats.data;
 
   // Older /practice links and "back to practice" land on this section.
   const wanted = location.hash === `#${SECTION_ID}`;
-  const ready = Boolean(data);
+  // Stays true while a failed load is asked for again.
+  const failed = !data && stats.errorUpdateCount > 0;
+  const ready = Boolean(data) || failed;
   useEffect(() => {
     if (!wanted || !ready) return undefined;
     // After the router has restored the page's scroll (it does so after
@@ -60,6 +66,18 @@ export function ProgressPracticeCard() {
     [courses.data],
   );
 
+  if (failed) {
+    return (
+      <section id={SECTION_ID} ref={section} className="grid scroll-mt-6">
+        <LoadError
+          subject="your coding practice"
+          error={stats.error}
+          onRetry={() => void stats.refetch()}
+          retrying={stats.isFetching}
+        />
+      </section>
+    );
+  }
   if (!data) return null;
   const total =
     data.available.easy + data.available.medium + data.available.hard;
@@ -88,6 +106,44 @@ export function ProgressPracticeCard() {
         <SolvedCard stats={data} />
         <PracticeCalendar stats={data} />
       </div>
+      {challenges?.some((challenge) => challenge.started) ? (
+        <ul className="grid gap-1.5">
+          {challenges
+            .filter((challenge) => challenge.started)
+            .map((challenge) => (
+              <li key={challenge.slug}>
+                <Link
+                  to={challengePath(challenge.slug)}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[color-mix(in_srgb,var(--text)_2.5%,transparent)] px-3 py-2.5 text-sm no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                >
+                  <span className="min-w-0 flex-1 font-semibold break-words text-(--text)">
+                    {challenge.title}
+                  </span>
+                  {challenge.dayNumber > 0 ? (
+                    <span className="text-(--muted) tabular-nums">
+                      Day {challenge.dayNumber} of {challenge.days}
+                    </span>
+                  ) : null}
+                  <CaretRight
+                    size={16}
+                    weight="bold"
+                    aria-hidden="true"
+                    className="shrink-0 text-(--muted)"
+                  />
+                </Link>
+              </li>
+            ))}
+        </ul>
+      ) : null}
+      {!courses.data && courses.errorUpdateCount > 0 ? (
+        <LoadError
+          compact
+          subject="your questions by course"
+          error={courses.error}
+          onRetry={() => void courses.refetch()}
+          retrying={courses.isFetching}
+        />
+      ) : null}
       {ordered.length ? (
         <ElevatedCard padded className="grid gap-3">
           <h3 className="text-sm font-semibold text-(--text)">
@@ -115,7 +171,7 @@ export function ProgressPracticeCard() {
                         className="h-9 w-12 shrink-0 rounded-md object-cover sm:h-10 sm:w-16"
                       />
                     ) : (
-                      <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent) sm:h-10 sm:w-16">
+                      <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent)) sm:h-10 sm:w-16">
                         <CodeGlyph size={18} weight="bold" aria-hidden="true" />
                       </span>
                     )}

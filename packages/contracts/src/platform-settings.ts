@@ -37,7 +37,7 @@ export const platformAppearanceSettingsSchema = z.strictObject({
     .string()
     .regex(PLAYER_THEME_ID_PATTERN, "Choose one of the player themes")
     .default(DEFAULT_PLATFORM_APPEARANCE_SETTINGS.defaultVideoPlayerTheme)
-    .meta({ example: "youtube" }),
+    .meta({ example: "veo-player" }),
 }) satisfies z.ZodType<PlatformAppearanceSettings>;
 
 export const platformSecuritySettingsSchema = z.strictObject({
@@ -54,6 +54,7 @@ export const platformSecuritySettingsSchema = z.strictObject({
     .min(MIN_MAX_SIMULTANEOUS_STREAMS)
     .max(MAX_MAX_SIMULTANEOUS_STREAMS)
     .nullable(),
+  allowAiApps: z.boolean(),
 }) satisfies z.ZodType<PlatformSecuritySettings>;
 
 /** A GSTIN: state code, PAN, entity number, "Z", check character. */

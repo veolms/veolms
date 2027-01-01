@@ -27,6 +27,10 @@ export const errorResponseSchema = z.strictObject({
       .array(validationIssueSchema)
       .optional()
       .meta({ description: "Only present when request validation failed." }),
+    details: z.record(z.string(), z.unknown()).optional().meta({
+      description:
+        "Extra facts a client can show for this code (for MEDIA_NOT_READY: processing.percent and processing.secondsLeft).",
+    }),
   }),
 });
 

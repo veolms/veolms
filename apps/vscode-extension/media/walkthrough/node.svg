@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+<rect x="8" y="8" width="384" height="244" rx="8" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.25"/>
+<path d="M8 46h384" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.3" stroke-width="1"/>
+<g class="logo" transform="translate(22 19) scale(0.1282) translate(21.9 -23.2)"><path fill="#795CED" d="M13.778 23.2078C7.58767 23.2078 0.199219 27.4013 0.199219 36.2873C0.199219 45.1734 6.98861 49.3669 13.778 49.3669H71.4879C71.4879 49.3669 85.8654 51.7633 85.8654 66.1407C85.8654 80.5182 71.4879 82.9145 71.4879 82.9145H54.9137C46.7265 82.9145 39.9371 86.9083 39.9371 95.994C39.9371 105.08 47.725 109.074 54.9137 109.074H71.4879C87.8623 109.074 112.224 94.2968 112.224 66.1407C112.224 37.9846 87.8623 23.2078 71.4879 23.2078H13.778Z"/><path fill="#459BD5" d="M8.33206e-08 75.3264V142.422C0 148.213 6.19035 155.202 13.1794 155.202C20.1685 155.202 26.3589 150.01 26.3589 142.422V75.3264C26.3589 68.3373 20.7676 62.5464 13.1794 62.5464C5.59128 62.5464 8.33206e-08 69.5355 8.33206e-08 75.3264Z"/></g>
+<text x="50" y="32" font-size="13" fill="var(--vscode-descriptionForeground)">Terminal</text>
+<text x="30" y="92" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">&gt; node index.js</text>
+<text x="30" y="116" font-size="13" fill="var(--vscode-descriptionForeground)" font-family="var(--vscode-editor-font-family, monospace)">Hello</text>
+<path d="M296 72l39 22.5v45L296 162l-39-22.5v-45z" fill="none" stroke="var(--vscode-foreground)" stroke-width="2" stroke-linejoin="round"/>
+<text x="296" y="125" font-size="22" font-weight="600" fill="var(--vscode-foreground)" text-anchor="middle">JS</text>
+<text x="200" y="220" font-size="13" fill="var(--vscode-foreground)" text-anchor="middle">Node.js runs your code</text>
+</svg>

@@ -1,6 +1,15 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { DashboardRange, Permission } from "@veolms/contracts";
+import { ElevatedCard } from "./components/ElevatedCard";
+import { LoadError } from "./components/LoadError";
 import { NAVIGATION_PERMISSIONS } from "./shell/navigationPermissions";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
@@ -26,6 +35,7 @@ import { useDashboard } from "./services/analytics";
 import { useAuthStore } from "./store/auth.store";
 import { useCapabilities } from "./services/authorization/authorization.queries";
 import { rememberDashboardTitle } from "./store/homeHint";
+import { readApplicationScrollPosition } from "./shell/applicationScroll";
 import { PageTopWorkshopStrip } from "./home/learner/LearnerWorkshopStrip";
 import "./styles/features/creator-dashboard.css";
 import "./styles/features/dashboard-discussion-preview.css";
@@ -33,6 +43,44 @@ import "./styles/features/dashboard-discussion-preview.css";
 interface CreatorDashboardProps extends NavigateProps {
   academyTheme?: string;
   resolvedTheme?: "light" | "dark";
+}
+
+/** Home may be returned to at its old place, which has to exist at once. */
+let homeLeftScrolled = false;
+
+/**
+ * How many panels to draw. On a phone only the first is on screen: the others
+ * follow one by one after the first picture, as building all of them held the
+ * change to Home for 0.3 s.
+ */
+function usePanelsInTurn(total: number): number {
+  const [shown, setShown] = useState(() =>
+    typeof window === "undefined" ||
+    homeLeftScrolled ||
+    !window.matchMedia("(max-width: 640px)").matches
+      ? Infinity
+      : 1,
+  );
+  useEffect(() => {
+    if (shown >= total) return undefined;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() =>
+        startTransition(() => setShown(shown + 1)),
+      );
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [shown, total]);
+  useLayoutEffect(
+    () => () => {
+      if (readApplicationScrollPosition().top > 0) homeLeftScrolled = true;
+    },
+    [],
+  );
+  return shown;
 }
 
 export const CreatorDashboard = memo(function CreatorDashboard({
@@ -61,10 +109,13 @@ export const CreatorDashboard = memo(function CreatorDashboard({
   const {
     data: dashboardResponse,
     isLoading: isDashboardLoading,
-    isError: isDashboardError,
+    isError: dashboardFailed,
+    error: dashboardError,
     isFetching: isDashboardFetching,
     refetch: refetchDashboard,
   } = useDashboard(range);
+  // A failed refresh keeps the numbers that are on screen.
+  const isDashboardError = dashboardFailed && !dashboardResponse;
   const dashboardUnavailable =
     isRefreshing ||
     isDashboardLoading ||
@@ -178,6 +229,52 @@ export const CreatorDashboard = memo(function CreatorDashboard({
     },
   ].filter((card) => card.shown);
 
+  const panels = [
+    showRevenue ? (
+      <RevenuePanel
+        key="revenue"
+        range={range}
+        setRange={setRange}
+        themeKey={chartThemeKey}
+        revenueOverview={dashboardResponse?.revenueOverview ?? undefined}
+        isLoading={isDashboardLoading}
+        isError={isDashboardError}
+        isManualRefresh={isRefreshing}
+      />
+    ) : null,
+    showAcademyStats ? (
+      <LearningActivityPanel
+        key="activity"
+        themeKey={chartThemeKey}
+        learningActivity={dashboardResponse?.learningActivity ?? undefined}
+        isLoading={isDashboardLoading}
+        isError={isDashboardError}
+        isManualRefresh={isRefreshing}
+      />
+    ) : null,
+    <CoursesPanel
+      key="courses"
+      onNavigatePage={onNavigatePage}
+      courses={dashboardResponse?.yourCourses}
+      isLoading={isDashboardLoading}
+      isError={isDashboardError}
+      isFetching={isDashboardFetching}
+      isManualRefresh={isRefreshing}
+      onRetry={() => void refetchDashboard()}
+    />,
+    <DiscussionsPanel
+      key="discussions"
+      onNavigatePage={onNavigatePage}
+      isManualRefresh={isRefreshing}
+    />,
+    <EnrollmentsPanel
+      key="enrollments"
+      onNavigatePage={onNavigatePage}
+      isManualRefresh={isRefreshing}
+    />,
+  ].filter((panel) => panel !== null);
+  const shownPanels = usePanelsInTurn(panels.length);
+
   return (
     <div className="creator-dashboard">
       {/* Classes and meetings running now or coming up that this team
@@ -259,7 +356,16 @@ export const CreatorDashboard = memo(function CreatorDashboard({
         </div>
       </header>
 
-      {metricCards.length > 0 ? (
+      {metricCards.length > 0 && isDashboardError && !isRefreshing ? (
+        <ElevatedCard as="section" aria-label="Academy overview">
+          <LoadError
+            compact
+            subject="your numbers"
+            error={dashboardError}
+            onRetry={() => void refetchDashboard()}
+          />
+        </ElevatedCard>
+      ) : metricCards.length > 0 ? (
         <section className="creator-kpi-grid" aria-label="Academy overview">
           {metricCards.map(
             ({
@@ -294,43 +400,7 @@ export const CreatorDashboard = memo(function CreatorDashboard({
       ) : null}
 
       <div className="creator-dashboard-grid">
-        {showRevenue ? (
-          <RevenuePanel
-            range={range}
-            setRange={setRange}
-            themeKey={chartThemeKey}
-            revenueOverview={dashboardResponse?.revenueOverview ?? undefined}
-            isLoading={isDashboardLoading}
-            isError={isDashboardError}
-            isManualRefresh={isRefreshing}
-          />
-        ) : null}
-        {showAcademyStats ? (
-          <LearningActivityPanel
-            themeKey={chartThemeKey}
-            learningActivity={dashboardResponse?.learningActivity ?? undefined}
-            isLoading={isDashboardLoading}
-            isError={isDashboardError}
-            isManualRefresh={isRefreshing}
-          />
-        ) : null}
-        <CoursesPanel
-          onNavigatePage={onNavigatePage}
-          courses={dashboardResponse?.yourCourses}
-          isLoading={isDashboardLoading}
-          isError={isDashboardError}
-          isFetching={isDashboardFetching}
-          isManualRefresh={isRefreshing}
-          onRetry={() => void refetchDashboard()}
-        />
-        <DiscussionsPanel
-          onNavigatePage={onNavigatePage}
-          isManualRefresh={isRefreshing}
-        />
-        <EnrollmentsPanel
-          onNavigatePage={onNavigatePage}
-          isManualRefresh={isRefreshing}
-        />
+        {panels.slice(0, shownPanels)}
       </div>
     </div>
   );

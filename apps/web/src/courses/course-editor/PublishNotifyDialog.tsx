@@ -1,10 +1,9 @@
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
-import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 /**
@@ -23,39 +22,26 @@ export function PublishNotifyDialog({
   onPublish: (notifyLearners: boolean) => void;
 }) {
   const [notify, setNotify] = useState(false);
-  useBackDismiss({ open, onDismiss: onCancel });
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel, open]);
-
   if (!open) return null;
   return createPortal(
     <ModalOverlay
       tone="editor"
-      onClick={onCancel}
+      className="le-scale-text"
+      onClose={onCancel}
       role="dialog"
       aria-modal="true"
       aria-labelledby="publish-notify-title"
     >
-      <div
-        className="relative w-full max-w-[440px] rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:p-5"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <div className="relative max-h-full w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:p-5">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h3
               id="publish-notify-title"
-              className="m-0 text-[1.1rem] font-bold tracking-tight text-(--text)"
+              className="m-0 text-[calc(1.1rem*var(--le-scale,1))] font-bold tracking-tight text-(--text)"
             >
               Publish course
             </h3>
-            <p className="m-0 mt-1 text-[0.82rem] text-(--muted)">
+            <p className="m-0 mt-1 text-[calc(0.82rem*var(--le-scale,1))] text-(--muted)">
               The course goes live for learners.
             </p>
           </div>
@@ -75,7 +61,7 @@ export function PublishNotifyDialog({
             onCheckedChange={setNotify}
             label="Send notification to enrolled learners"
           />
-          <p className="m-0 mt-0.5 px-2.5 text-[0.78rem] text-(--muted)">
+          <p className="m-0 mt-0.5 px-2.5 text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
             Off: nobody is notified. You can send one later from Extras.
           </p>
         </div>

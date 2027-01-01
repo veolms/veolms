@@ -1,12 +1,13 @@
 import type { EnrolledCourse } from "@veolms/contracts";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { PrefetchPageLinks } from "react-router";
 import type { NavigateTo } from "../../routing/navigation";
 import type { CourseOpenOptions } from "../../courses/catalogue";
 import { getCoursePlayerPath } from "../../learning/coursePlayerNavigation";
 import { requestLessonAutoplay } from "../../learning/lessonAutoplayRequest";
 import { beginLessonOpening } from "../../learning/lessonOpeningState";
+import { PrefetchRoute } from "../../routing/PrefetchRoute";
 import { primeRouteStylesheets } from "../../routing/routeStylesheetPrimer";
+import { useOnlineStatus } from "../../lib/useOnlineStatus";
 import { useCurrentUser } from "../../services/auth";
 import { useCourses } from "../../services/courses";
 import { hasAdminRole } from "../../shell/workspaceRole";
@@ -166,7 +167,10 @@ export function LearnerHome({
       : null;
   useHeroLessonWarmUp(warmLesson);
 
+  // Courses to buy are not offered from a copy: their prices may be old.
+  const offline = !useOnlineStatus();
   const showExplore =
+    !offline &&
     Boolean(knownCourses) &&
     enrolledCourses.length < EXPLORE_BELOW_ENROLLED_COUNT;
   const publishedQuery = useCourses({ enabled: showExplore, keptInTab: true });
@@ -283,8 +287,9 @@ export function LearnerHome({
     <div ref={pageRef} className={learnerHomePageClasses}>
       {/* The lesson page's code and stylesheets, fetched ahead of Enter;
           React puts these links in the document's head. */}
-      <PrefetchPageLinks
+      <PrefetchRoute
         page={heroLessonPath ?? getCoursePlayerHref(heroCourse)}
+        routeId="learning"
       />
       <div className="empty:hidden">
         <LearnerWorkshopStrip
@@ -314,7 +319,8 @@ export function LearnerHome({
               // the lesson page's code are in.
               beginLessonOpening();
               if (!heroLessonPath || !resumeContext) {
-                openCourse(heroCourse);
+                // Enter means play it, also before its lesson is known.
+                openCourse(heroCourse, { autoplay: plan.intent !== "review" });
                 return;
               }
               // The lesson is ready to play (see useHeroLessonWarmUp), and

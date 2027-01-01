@@ -1,0 +1,32 @@
+/* Full screen with the lessons beside the video, while their divider is
+   dragged (fullscreenLessonsDrag.ts explains why).
+
+   Plain CSS because Tailwind cannot register a property as not inherited,
+   and the glow's rules in learning.css are unlayered. No initial values, so
+   that `var()` falls through whenever no drag has set them. */
+
+/* The same sums LessonVideoPlayer sets on the player for the width at rest. */
+[data-fullscreen-lessons-dragging] .fullscreen-lessons-sized {
+  --learning-fullscreen-video-width: min(
+    var(--fullscreen-lessons-drag-pane-width),
+    calc(var(--player-screen-height, 100dvh) * 16 / 9)
+  );
+  --learning-fullscreen-video-offset-x: calc(
+    max(
+        0px,
+        var(--fullscreen-lessons-drag-pane-width) -
+          var(--learning-fullscreen-video-width)
+      ) /
+      2
+  );
+}
+
+/* Drawing the large blurred glow again at every width is expensive: it
+   yields until the pointer is released, as beside the page's own list. */
+[data-fullscreen-lessons-dragging]
+  [data-video-player-shell-overlay-host]
+  > .ambient-canvas {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
+}

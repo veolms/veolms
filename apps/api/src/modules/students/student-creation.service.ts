@@ -151,6 +151,7 @@ export function createStudentCreationService(
             });
           }
         },
+        "staff",
       );
     } catch (error) {
       // Another account took the email, number or username between the

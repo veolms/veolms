@@ -31,9 +31,15 @@ import {
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
 import {
-  useSubmitWithRetry,
-  type SubmitOutcome,
-} from "../../coding-practice/learner/useSubmitWithRetry";
+  CHECKING_TEXT,
+  COULD_NOT_CHECK_TEXT,
+  DIFFERENT_TEXT,
+  withServerResults,
+  serverDisagrees,
+} from "../../coding-practice/learner/serverCheck";
+import { serverChecksLab } from "../../services/coding-practice";
+import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
+import { useSubmitWithRetry } from "../../coding-practice/learner/useSubmitWithRetry";
 import {
   createRunner,
   type RunReport,
@@ -50,56 +56,6 @@ interface NoteLabPanelProps {
 }
 
 const HAIRLINE = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
-
-/** The lab's word on a submit: what the server recorded, never the local run. */
-function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
-  const heading = (text: string, good: boolean, detail: ReactNode) => (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-3">
-      <h3
-        className={`text-lg font-bold ${good ? "text-(--code-pass)" : "text-(--code-fail)"}`}
-      >
-        {text}
-      </h3>
-      {detail ? (
-        <span className="text-sm text-(--text-secondary)">{detail}</span>
-      ) : null}
-    </div>
-  );
-  if (outcome.kind === "passed" || outcome.kind === "failed") {
-    const { passedCount, totalCount } = outcome.response;
-    if (outcome.kind === "passed" && totalCount === 0)
-      return heading("Done", true, "Marked as done.");
-    return heading(
-      outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
-      outcome.kind === "passed",
-      `${passedCount} / ${totalCount} passed`,
-    );
-  }
-  if (outcome.kind === "saving") {
-    return (
-      <div className="px-4 pt-3 text-sm text-(--text)">
-        <p className="font-semibold">
-          {outcome.passed ? "Passed. Saving…" : "Saving your submit…"}
-        </p>
-        <p className="mt-0.5 text-(--text-secondary)">
-          We could not reach the server. Your code is safe on this device and
-          will be sent when you are back online.
-        </p>
-      </div>
-    );
-  }
-  if (outcome.kind === "updated") {
-    return (
-      <p className="px-4 pt-3 text-sm text-(--text)">
-        This lab was just updated. Open the full lab to get the new tests; your
-        code is kept.
-      </p>
-    );
-  }
-  return (
-    <p className="px-4 pt-3 text-sm text-(--code-fail)">{outcome.message}</p>
-  );
-}
 
 /**
  * The lab inside a note: the task, one editor, Run, Submit and Reset, and
@@ -136,7 +92,7 @@ export function NoteLabPanel({
   const [confirmReset, setConfirmReset] = useState(false);
   const editor = useRef<CodeEditorHandle | null>(null);
   // The code last submitted: what the server has once it answers.
-  const submitted = useRef<CodingFile[]>([]);
+  const submitted = useRef<CodingFile[] | null>(null);
 
   const statement = useMemo(
     () => createDiscussionDraft(exercise.statement),
@@ -146,12 +102,18 @@ export function NoteLabPanel({
 
   const recorded = useCallback(
     (response: SubmitCodingResponse) => {
-      draft.markSaved(
-        editableOnly(
-          submitted.current.length ? submitted.current : draft.latestFiles(),
-        ),
-      );
-      if (response.passed) {
+      // Once, and only the submitted code: newer edits stay unsaved.
+      if (submitted.current) {
+        draft.markSaved(editableOnly(submitted.current));
+        submitted.current = null;
+      }
+      const { status } = response.check;
+      // Counts are placeholders until the server has checked.
+      if (status === "checking" || status === "error") {
+        setAnnouncement(
+          status === "checking" ? CHECKING_TEXT : COULD_NOT_CHECK_TEXT,
+        );
+      } else if (response.passed) {
         // Solved (the server's word, also for a submit sent again later).
         pauseTimer();
         setAnnouncement(
@@ -161,13 +123,15 @@ export function NoteLabPanel({
         );
       } else {
         setAnnouncement(
-          `${response.passedCount} of ${response.totalCount} tests passed.`,
+          serverDisagrees(response, lesson.exercise.serverCases)
+            ? DIFFERENT_TEXT
+            : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }
     },
-    [draft, pauseTimer],
+    [draft, pauseTimer, lesson.exercise.serverCases],
   );
-  const submitter = useSubmitWithRetry(lesson, recorded);
+  const submitter = useSubmitWithRetry(lesson, recorded, pauseTimer);
 
   // A ref, not the state: two clicks in one moment must not start two runs.
   const runningRef = useRef(false);
@@ -193,6 +157,7 @@ export function NoteLabPanel({
         runningRef.current = false;
         setRunning(null);
       }
+      if (result.cancelled) return null;
       setReport(result);
       if (scope === "visible") {
         const passed = result.tests.filter(
@@ -214,19 +179,21 @@ export function NoteLabPanel({
     if (!ran) return;
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
-    submitted.current = files;
+    // A node or function pass stops the timer once the server confirms it.
     if (
+      !serverChecksLab(exercise.kind) &&
       !result.problem &&
       result.tests.every((test) => test.status === "passed")
     )
       timer.pause();
-    submitter.submit(
+    const isSent = submitter.submit(
       submissionBody(lesson, files, result, {
         solveSeconds: timer.seconds,
         activeSeconds: activeTime.take(),
       }),
     );
-  }, [run, submitter, lesson, timer, activeTime]);
+    submitted.current = isSent ? files : null;
+  }, [run, submitter, lesson, exercise.kind, timer, activeTime]);
 
   const goToLine = useCallback((_file: string, line: number) => {
     editor.current?.goToLine(line);
@@ -236,7 +203,9 @@ export function NoteLabPanel({
   const passed =
     lesson.state.passed ||
     outcome?.kind === "passed" ||
-    (outcome?.kind === "saving" && outcome.passed);
+    (outcome?.kind === "saving" &&
+      outcome.passed &&
+      !serverChecksLab(exercise.kind));
   // The same rule as the lab page's Editorial tab: the server says the
   // solution may be opened, and the author wrote one.
   const solutionOpen =
@@ -263,7 +232,11 @@ export function NoteLabPanel({
           <SubmitVerdict outcome={outcome} />
         ) : null}
         <TestResultView
-          report={report}
+          report={
+            report && outcome?.kind === "different"
+              ? withServerResults(report, outcome.response.check.results)
+              : report
+          }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
           onGoToLine={goToLine}

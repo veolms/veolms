@@ -36,6 +36,7 @@
 ### Task 1: Lesson details version check (API)
 
 **Files:**
+
 - Create: `packages/database/migrations/20261204100000-lesson-details-version.ts`
 - Modify: `packages/database/src/schema/` (the `course_lessons` table interface: `details_version: Generated<number>`)
 - Modify: `packages/contracts/src/course/course.ts` (`courseLessonSchema`, `updateCourseLessonRequestSchema`)
@@ -45,6 +46,7 @@
 - Test: `apps/api/test/flows/54-lesson-edit-page.flow.test.ts` (new), unit test next to the curriculum service
 
 **Interfaces:**
+
 - Produces: `courseLessonSchema.detailsVersion: z.number().int().nonnegative().optional()`; `updateCourseLessonRequestSchema.expectedDetailsVersion: z.number().int().nonnegative().optional()`; `setLessonContentRequestSchema.expectedDetailsVersion` (same); both responses carry `detailsVersion: number`; error `409 { code: "LESSON_CHANGED" }`.
 
 - [ ] **Step 1: Write the failing flow test** `54-lesson-edit-page.flow.test.ts`, describe "lesson details version":
@@ -61,6 +63,7 @@
 ### Task 2: Note-only labs (API)
 
 **Files:**
+
 - Create: `packages/database/migrations/20261204110000-coding-assignment-note-only.ts`
 - Modify: `packages/database/src/schema/coding-practice.schema.ts` (`note_only: Generated<boolean>`)
 - Modify: `packages/contracts/src/coding-practice.ts` (`codingAssignmentSchema`, `courseCodingExerciseSchema.lectures[]`, `createCodingExerciseRequestSchema`, new `updateCodingAssignmentPlacementRequestSchema`)
@@ -71,6 +74,7 @@
 - Test: `apps/api/test/flows/54-lesson-edit-page.flow.test.ts` (describe "note-only labs"), unit test next to `authoring.service.ts`
 
 **Interfaces:**
+
 - Produces: `createCodingExerciseRequestSchema.noteOnly: z.boolean().optional()`; `codingAssignmentSchema.noteOnly: z.boolean()`; `courseCodingExerciseSchema.lectures[].noteOnly: z.boolean()` and `.linkedFromNote: z.boolean()` (a published or draft note of that lesson links it); `PATCH /coding-assignments/:assignmentId/placement` body `{ noteOnly: boolean }` → `codingAssignmentSchema`, `409 NOTE_ONLY_HAS_SUBMISSIONS` when turning on with submissions; link-options/links lab items gain `noteOnly: boolean`.
 
 - [ ] **Step 1: Write the failing flow test** (describe "note-only labs"):
@@ -88,11 +92,13 @@
 ### Task 3: Shared lesson save hook (web)
 
 **Files:**
+
 - Create: `apps/web/src/courses/lesson-edit/useLessonSave.ts`
 - Modify: `apps/web/src/courses/course-editor/hooks/useLessonHandlers.ts` (`persistLesson` calls the shared hook's save)
 - Modify: `apps/web/src/services/courses/` (service functions for PATCH lesson and set content pass `expectedDetailsVersion`; mutations expose `LESSON_CHANGED`)
 
 **Interfaces:**
+
 - Consumes: Task 1 contracts.
 - Produces: `useLessonSave(courseId: string): { save(lesson: LessonDraftFields, base: { detailsVersion: number | undefined }): Promise<LessonSaveResult>; isSaving: boolean }` where `LessonDraftFields = { title; description; contentType; contentMediaId; isPreview; isPublished; readingBody?: string }` and `LessonSaveResult = { ok: true; detailsVersion: number } | { ok: false; changedElsewhere: true } | { ok: false; error: ApiError }`. It does the PATCH, then the reading `PUT` (with the old-reading-out-of-description move that `persistLesson` does today), threading the returned version from the first into the second.
 
@@ -104,11 +110,13 @@
 ### Task 4: Shared lesson parts (web)
 
 **Files:**
+
 - Create: `apps/web/src/courses/lesson-edit/parts/LessonContentPart.tsx` (content-type selector, media workspace, reading editor, document preview, thumbnail, Published, Free preview)
 - Create: `apps/web/src/courses/lesson-edit/parts/LessonDescriptionPart.tsx`, `LessonResourcesPart.tsx`
 - Modify: `apps/web/src/courses/curriculum/LessonStudioEditor.tsx` and `CurriculumStepPanel.tsx` to draw these parts in today's arrangement
 
 **Interfaces:**
+
 - Produces: each part takes `{ courseId: string; lesson: CourseLesson; draft: LessonDraftFields; onDraftChange(patch: Partial<LessonDraftFields>): void; layout: "card" | "page" }` plus the callbacks `LessonStudioEditor` already receives for media (pass them through unchanged). `layout="card"` reproduces today's look exactly; `layout="page"` is the two-column full-width form of §7.3.
 
 - [ ] **Step 1: Extract** the three parts; the inline card uses `layout="card"`.
@@ -118,11 +126,13 @@
 ### Task 5: The Edit lesson page (web)
 
 **Files:**
+
 - Create: `apps/web/src/courses/lesson-edit/LessonEditPage.tsx`, `LessonEditSideList.tsx`, `LessonEditTopBar.tsx`, `useLessonEditDraft.ts`
 - Modify: `apps/web/src/routing/routeDescriptors.ts` and the route registration (route id `course-lesson-edit`, lazy)
 - Modify: `CurriculumStepPanel.tsx` (Edit lesson link on each row and in the card header), course editor queries (refetch on window focus)
 
 **Interfaces:**
+
 - Consumes: Task 3 `useLessonSave`, Task 4 parts, existing `QuizAuthoringPanel`, `LessonPracticePanelLazy`, `NotesEditorLazy`, existing course editor query for `GET /courses/:id/editor`.
 - Produces: `LessonEditPart = "content" | "description" | "resources" | "notes" | "quiz" | "practice"`; `useLessonEditDraft(courseId, lessonId, serverVersion): { draft; setDraft; outdatedDraft: { savedAt: string } | null; restore(); discard() }` with storage key `<card key>:page`.
 
@@ -136,12 +146,14 @@
 ### Task 6: Notes as a full editor, with every block's settings (web)
 
 **Files:**
+
 - Modify: `apps/web/src/lesson-notes/editor/NotesEditorSession.tsx` (`layout: "card" | "page"` prop)
 - Modify: `apps/web/src/lesson-notes/editor/NotesToolbar.tsx` (vertical rail form for `page`)
 - Modify: `apps/web/src/lesson-notes/editor/NotesLayoutPanel.tsx` (split per block into `settings/` files as it grows)
 - Create: `apps/web/src/lesson-notes/editor/settings/` one file per block family (text, idea, timeline, callout, code, table, columns, picture, embed-bookmark, math, list, quiz, lab, outline)
 
 **Interfaces:**
+
 - Consumes: existing `layoutTargets`, `setBlockAttrs`, Tiptap editor.
 - Produces: `NotesSettingsPanel({ editor, onEditQuiz(quizId), onEditLab(assignmentId), onChangeLink(kind) })`; `onEditQuiz`/`onEditLab` are wired in Task 7.
 
@@ -153,6 +165,7 @@
 ### Task 7: New quiz and lab from inside the note (web, small API part)
 
 **Files:**
+
 - Create: `apps/web/src/lesson-notes/editor/NoteBuilderPanel.tsx`
 - Modify: `apps/web/src/lesson-notes/editor/NoteLinkPicker.tsx` (New quiz / New lab at the top)
 - Modify: `apps/web/src/coding-practice/authoring/LessonPracticePanel.tsx` (create form reusable with `noteOnly`; "Only in notes" markers; "Show in the lesson's lab list" switch)
@@ -160,6 +173,7 @@
 - Test: extend file 54 (describe "quiz list in-note marker")
 
 **Interfaces:**
+
 - Consumes: Task 2 contracts and placement route; Task 6 `onEditQuiz`/`onEditLab`; `QuizAuthoringPanel` with `initialQuizId` and no lesson; the Practice question editor (`QuestionEditor` in `LessonPracticePanel.tsx`, exported).
 - Produces: `NoteBuilderPanel({ target: { kind: "quiz"; quizId } | { kind: "lab"; exerciseId; assignmentId }, onDone() })`; quiz list items gain `inNote: boolean` (true when a published note's `published_doc` links the quiz).
 
@@ -174,6 +188,7 @@
 ### Task 8: Journey and test READMEs
 
 **Files:**
+
 - Create: `apps/web/tests/journeys/27-lesson-edit-page.spec.ts`
 - Modify: `apps/api/test/flows/README.md` (row for 54), `apps/web/tests/journeys/README.md` (row for 27)
 

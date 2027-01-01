@@ -24,6 +24,16 @@
   Cache-Control: public, max-age=0, must-revalidate
   Service-Worker-Allowed: /
 
+# The editor cache's runtime and build manifest. The worker imports the
+# first and fetches the second with `cache: "no-store"`; both must still be
+# revalidated at the CDN so a new deploy's asset list reaches it.
+/sw-editor-cache.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/editor-assets.json
+  Cache-Control: public, max-age=0, must-revalidate
+  Content-Type: application/json
+
 # React Router page data for in-app navigation. Without a content type
 # Cloudflare sends these files uncompressed (120 KB for a course page).
 /*.data

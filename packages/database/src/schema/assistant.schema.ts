@@ -1,10 +1,15 @@
 import type { ColumnType, Generated } from "kysely";
 
+import { VEO_AGENT_USER_ID } from "./veo-agent.schema.ts";
+
 /** The built-in assistant ("Claude"): a chat member that can never sign in. */
 export const CLAUDE_ASSISTANT_USER_ID = "00000000-0000-4000-a000-000000000001";
 
 /** Every assistant user. Chat hides these from people search and pickers. */
-export const ASSISTANT_USER_IDS: readonly string[] = [CLAUDE_ASSISTANT_USER_ID];
+export const ASSISTANT_USER_IDS: readonly string[] = [
+  CLAUDE_ASSISTANT_USER_ID,
+  VEO_AGENT_USER_ID,
+];
 
 export function isAssistantUserId(userId: string | null | undefined): boolean {
   return Boolean(userId) && ASSISTANT_USER_IDS.includes(userId!);

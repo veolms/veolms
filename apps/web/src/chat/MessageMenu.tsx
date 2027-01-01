@@ -9,13 +9,18 @@ import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/Down
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { CHAT_EDIT_WINDOW_MINUTES, type ChatMessage } from "@veolms/contracts";
+import {
+  CHAT_EDIT_WINDOW_MINUTES,
+  type ChatMessage,
+  type ChatTaskStatus,
+} from "@veolms/contracts";
 import type { ComponentType, ReactNode } from "react";
 
 import {
@@ -53,6 +58,12 @@ export type MessageAction =
   | "unpin"
   | "star"
   | "unstar"
+  | "task"
+  | "task-open"
+  | `task-${ChatTaskStatus}`
+  | "task-forward"
+  | "task-edit"
+  | "task-unassign"
   | "report"
   | "delete"
   | "restore"
@@ -108,6 +119,7 @@ interface MessageMenuRow {
   icon?: ReactNode;
   label: ReactNode;
   onClick: () => void;
+  dismissBeforeClick?: boolean;
   className?: string;
   ariaLabel?: string;
   /** The last group holds the actions that change or remove the message. */
@@ -117,6 +129,7 @@ interface MessageMenuRow {
 type MenuRowComponent = ComponentType<{
   children?: ReactNode;
   className?: string;
+  dismissBeforeClick?: boolean;
   onClick?: () => void;
   "aria-label"?: string;
 }>;
@@ -223,6 +236,15 @@ function getMessageMenuRows(
       onClick: () => onAction(starred ? "unstar" : "star"),
     });
   }
+  if (sent && ctx.tasksEnabled && !message.deleted) {
+    rows.push({
+      id: "task",
+      icon: <ListChecks size={18} aria-hidden="true" />,
+      label: message.task ? "Open task" : "Make it a task",
+      onClick: () => onAction(message.task ? "task-open" : "task"),
+      dismissBeforeClick: Boolean(message.task),
+    });
+  }
   if (canReplyPrivately) {
     // WhatsApp's "Reply privately", for every member of the group.
     rows.push({
@@ -230,6 +252,7 @@ function getMessageMenuRows(
       icon: <ArrowBendUpLeft size={18} aria-hidden="true" />,
       label: "Reply privately",
       onClick: () => onAction("reply-privately"),
+      dismissBeforeClick: true,
     });
   }
   if (ctx.isGroup && !outgoing && message.sender) {
@@ -238,6 +261,7 @@ function getMessageMenuRows(
       icon: <ChatCircle size={18} aria-hidden="true" />,
       label: `Message ${message.sender.name.split(" ")[0]}`,
       onClick: () => onAction("message-sender"),
+      dismissBeforeClick: true,
     });
   }
   if (canActOnSender && ctx.isGroup) {
@@ -301,11 +325,13 @@ function MessageMenuBody({
     icon,
     label,
     onClick,
+    dismissBeforeClick,
     className,
     ariaLabel,
   }: MessageMenuRow) => (
     <Item
       key={id}
+      dismissBeforeClick={dismissBeforeClick}
       onClick={onClick}
       className={className}
       aria-label={ariaLabel}
@@ -329,7 +355,7 @@ function MessageMenuBody({
               onClick={() => onAction(`react:${emoji}`)}
               className={cn(
                 "size-8 justify-center rounded-full p-0 text-lg",
-                mine === emoji && "bg-(--chat-selected)",
+                mine === emoji && "bg-(--chat-selected,var(--selected))",
               )}
             >
               {emoji}

@@ -248,6 +248,8 @@ export function CourseTrailerRow({
           mediaAssetId={trailerMediaId}
           visibility="public"
           videoNoun="trailer"
+          uploadKey={courseId ? `trailer-${courseId}` : undefined}
+          uploadTitle="Course trailer"
           onPreviewFile={previewTrailerFile}
           onMediaAttached={attachTrailer}
           onProcessingComplete={onTrailerProcessed}
@@ -311,7 +313,7 @@ function TrailerVideo({
       ) : null}
       {error ? (
         <p
-          className="absolute inset-x-3 bottom-3 m-0 rounded-md bg-black/70 px-3 py-2 text-center text-[0.78rem] text-white"
+          className="absolute inset-x-3 bottom-3 m-0 rounded-md bg-black/70 px-3 py-2 text-center text-[calc(0.78rem*var(--le-scale,1))] text-white"
           role="alert"
         >
           {error}

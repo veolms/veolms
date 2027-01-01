@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import {
   defaultRangeExtractor,
+  measureElement as measureRow,
   useVirtualizer,
   useWindowVirtualizer,
   type Virtualizer,
@@ -26,10 +27,15 @@ type DiscussionVirtualItem = {
   end: number;
 };
 
-type DiscussionVirtualizer = {
-  getTotalSize: () => number;
-  getVirtualItems: () => DiscussionVirtualItem[];
-  scrollOffset: number | null;
+/**
+ * What the rows need from the virtualizer, as plain values. Never the
+ * virtualizer itself: it holds the window, and React's development logging
+ * walks changed props, which throws on the parent window when the page is
+ * framed by another origin (the VS Code panel) and freezes the page.
+ */
+type DiscussionVirtualRows = {
+  virtualItems: DiscussionVirtualItem[];
+  totalSize: number;
   measureElement: (element: HTMLDivElement | null) => void;
 };
 
@@ -137,22 +143,22 @@ function DiscussionVirtualFeedRows({
   feedRef,
   entries,
   renderEntry,
-  virtualizer,
+  virtualItems,
+  totalSize,
+  measureElement,
   scrollMargin = 0,
   stale = false,
-}: DiscussionVirtualFeedProps & {
-  feedRef?: React.Ref<HTMLDivElement>;
-  virtualizer: DiscussionVirtualizer;
-  scrollMargin?: number;
-}) {
-  const virtualItems = virtualizer.getVirtualItems();
-
+}: DiscussionVirtualFeedProps &
+  DiscussionVirtualRows & {
+    feedRef?: React.Ref<HTMLDivElement>;
+    scrollMargin?: number;
+  }) {
   return (
     <div
       data-discussion-virtual-feed
       data-entry-count={entries.length}
       ref={feedRef}
-      style={{ height: `${virtualizer.getTotalSize()}px` }}
+      style={{ height: `${totalSize}px` }}
       aria-busy={stale || undefined}
       className={`relative w-full shrink-0 transition-opacity duration-150 motion-reduce:transition-none ${stale ? "opacity-50" : ""}`}
     >
@@ -164,7 +170,7 @@ function DiscussionVirtualFeedRows({
             key={getClientEntityId(entry)}
             data-index={virtualItem.index}
             data-client-id={getClientEntityId(entry)}
-            ref={virtualizer.measureElement}
+            ref={measureElement}
             className={virtualItem.index < entries.length - 1 ? "pb-1" : ""}
             style={{
               position: "absolute",
@@ -181,6 +187,24 @@ function DiscussionVirtualFeedRows({
     </div>
   );
 }
+
+/**
+ * A row's height, only once the browser reports it (before it paints). Read
+ * the moment the row was added, it had the whole lesson page styled an extra
+ * time while the page was starting. Until then: what it was, or the guess.
+ */
+const measureRowWhenReported: typeof measureRow<Element> = (
+  element,
+  entry,
+  instance,
+) => {
+  if (entry) return measureRow(element, entry, instance);
+  const index = instance.indexFromElement(element);
+  return (
+    instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
+    instance.options.estimateSize(index)
+  );
+};
 
 function DiscussionViewportVirtualFeed({
   viewportRef,
@@ -200,9 +224,10 @@ function DiscussionViewportVirtualFeed({
     marginMeasuredRef,
   );
 
-  const virtualizer = useVirtualizer({
+  const virtualizer = useVirtualizer<HTMLElement, Element>({
     count: props.entries.length,
     getScrollElement: () => viewportRef.current,
+    measureElement: measureRowWhenReported,
     // The list can mount while the page is already scrolled (a linked
     // comment, a filter change). Without this the virtualizer assumes it
     // starts at the top and scrolls the page there.
@@ -222,7 +247,9 @@ function DiscussionViewportVirtualFeed({
       <DiscussionVirtualFeedRows
         {...props}
         feedRef={feedRef}
-        virtualizer={{ ...virtualizer, measureElement }}
+        virtualItems={virtualizer.getVirtualItems()}
+        totalSize={virtualizer.getTotalSize()}
+        measureElement={measureElement}
         scrollMargin={phoneScrollMargin}
       />
     </>
@@ -281,10 +308,7 @@ function useDiscussionPhoneVirtualFeedScrollMargin(
 
   useLayoutEffect(() => {
     const scrollport = viewportRef.current;
-    const header = scrollport?.querySelector<HTMLElement>(
-      "[data-discussion-scroll-header]",
-    );
-    if (!scrollport || !header) return undefined;
+    if (!scrollport) return undefined;
 
     const syncScrollMargin = () => {
       measuredRef.current = true;
@@ -305,13 +329,13 @@ function useDiscussionPhoneVirtualFeedScrollMargin(
     }
 
     const resizeObserver = new ResizeObserver(syncScrollMargin);
-    resizeObserver.observe(header);
-    // The video scrolls in the same column above the list, and resizing it
-    // moves the list as much as the header does.
-    const videoSlot = scrollport.querySelector<HTMLElement>(
-      ".learning-workspace__player-wrap",
-    );
-    if (videoSlot) resizeObserver.observe(videoSlot);
+    // What scrolls in the same column above the list: a change of its
+    // height moves the list.
+    scrollport
+      .querySelectorAll(
+        ".learning-workspace__player-wrap, .learning-workspace__lesson-header, [data-offline-line-room], [data-discussion-above-list]",
+      )
+      .forEach((above) => resizeObserver.observe(above));
     return () => {
       resizeObserver.disconnect();
     };
@@ -430,7 +454,9 @@ function DiscussionWindowVirtualFeed(props: DiscussionVirtualFeedProps) {
       {...props}
       feedRef={feedRef}
       scrollMargin={scrollMargin}
-      virtualizer={{ ...virtualizer, measureElement }}
+      virtualItems={virtualizer.getVirtualItems()}
+      totalSize={virtualizer.getTotalSize()}
+      measureElement={measureElement}
     />
   );
 }
@@ -472,7 +498,9 @@ function DiscussionScrollportVirtualFeed(props: DiscussionVirtualFeedProps) {
       {...props}
       feedRef={feedRef}
       scrollMargin={scrollMargin}
-      virtualizer={{ ...virtualizer, measureElement }}
+      virtualItems={virtualizer.getVirtualItems()}
+      totalSize={virtualizer.getTotalSize()}
+      measureElement={measureElement}
     />
   );
 }

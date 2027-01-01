@@ -315,7 +315,7 @@ export function DiscussionWorkspaceMobileActionSheet({
             {actions.canDelete && (
               <button
                 type="button"
-                className="flex min-h-12 w-full items-center gap-3 border-t border-(--border) px-4 text-left text-sm font-medium text-rose-400 transition-colors hover:bg-rose-500/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+                className="flex min-h-12 w-full items-center gap-3 border-t border-(--border) px-4 text-left text-sm font-medium text-(--danger) transition-colors hover:bg-rose-500/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
                 onClick={() => {
                   // The first press only asks for confirmation.
                   if (!actions.confirmingDelete) actions.deleteItem();

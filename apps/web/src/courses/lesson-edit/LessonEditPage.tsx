@@ -1,8 +1,10 @@
+import { useCallback, type ReactNode } from "react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { MotionConfig } from "motion/react";
+import { LoadError } from "../../components/LoadError";
 import { LessonEditorDepthContext } from "../../components/lesson-editor/LessonEditorDepthContext";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import type { CourseSection } from "@veolms/contracts";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
@@ -11,25 +13,33 @@ import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { useCourseEditor } from "../../services/courses";
 import { useHydrated } from "../viewerCourseState";
 import { getCourseEditorPath } from "../courseEditorRouting";
+import { EditorDraftsProvider } from "../../editing/drafts";
+import { PageSaveProvider } from "../../editing/save";
 import { LessonEditWorkspace } from "./LessonEditWorkspace";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { UploadTrayDock } from "../lesson-video-upload/UploadTray";
+import { moveLegacyLessonPageDraft } from "./useLessonEditDraft";
+import { moveLegacyCardDrafts } from "../course-editor/lessonEditorDraft";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
 
 function Message({
   children,
   backHref,
+  backLabel,
 }: {
-  children: string;
+  children: ReactNode;
   backHref: string;
+  backLabel: string;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-      <p className="max-w-md text-sm text-(--text-secondary)">{children}</p>
+      <div className="max-w-md text-sm text-(--text-secondary)">{children}</div>
       <Link
         to={backHref}
         className="inline-flex h-10 items-center gap-2 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text-secondary) no-underline hover:bg-(--hover) hover:text-(--text)"
       >
         <ArrowLeft size={16} weight="bold" aria-hidden="true" />
-        Back to the course
+        {backLabel}
       </Link>
     </div>
   );
@@ -60,6 +70,19 @@ function findLesson(
  */
 export function LessonEditPage() {
   const { courseId = "", lessonId = "" } = useParams();
+  const [, setSearchParams] = useSearchParams();
+  const goToPart = useCallback(
+    (part: string) =>
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.set("part", part);
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      ),
+    [setSearchParams],
+  );
   const editor = useCourseEditor(courseId || null);
   const hydrated = useHydrated();
 
@@ -70,13 +93,9 @@ export function LessonEditPage() {
   );
 
   // The page under this one must not scroll with it.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  // Counted with the pop-ups over it: a lock on the body as well as theirs
+  // on the root broke sticky headers.
+  useLockPageScroll();
 
   const curriculumHref = getCourseEditorPath({
     mode: "edit",
@@ -100,17 +119,24 @@ export function LessonEditPage() {
   } else if (!editor.data) {
     const error = getApiError(editor.error);
     body = (
-      <Message backHref="/courses">
-        {error.status === 403
-          ? "You may not edit this course."
-          : error.status === 404
-            ? "This course does not exist any more."
-            : error.message || "The lesson could not be opened."}
+      <Message backHref="/courses" backLabel="Back to Courses">
+        {error.status === 403 ? (
+          "You may not edit this course."
+        ) : error.status === 404 ? (
+          "This course does not exist any more."
+        ) : (
+          <LoadError
+            subject="this lesson"
+            message="What you saved is safe. Check your connection and try again."
+            error={error}
+            onRetry={() => void editor.refetch()}
+          />
+        )}
       </Message>
     );
   } else if (!located) {
     body = (
-      <Message backHref={curriculumHref}>
+      <Message backHref={curriculumHref} backLabel="Back to Edit course">
         This lesson is not in the course any more.
       </Message>
     );
@@ -136,14 +162,29 @@ export function LessonEditPage() {
             </button>
           </div>
         ) : null}
-        <LessonEditWorkspace
+        <EditorDraftsProvider
           key={lessonId}
-          course={editor.data.course}
-          lesson={located.lesson}
-          courseWideNumber={located.courseWideNumber}
-          curriculumHref={curriculumHref}
-          onRefetch={() => void editor.refetch()}
-        />
+          page="lesson"
+          courseId={courseId}
+          lessonId={lessonId}
+          legacy={(userId) =>
+            // Both old browser drafts: this page's and the curriculum card's.
+            [
+              ...moveLegacyLessonPageDraft(userId, courseId, lessonId),
+              ...moveLegacyCardDrafts(userId, courseId, lessonId),
+            ]
+          }
+        >
+          <PageSaveProvider page="lesson" goToPart={goToPart}>
+            <LessonEditWorkspace
+              course={editor.data.course}
+              lesson={located.lesson}
+              courseWideNumber={located.courseWideNumber}
+              curriculumHref={curriculumHref}
+              onRefetch={() => void editor.refetch()}
+            />
+          </PageSaveProvider>
+        </EditorDraftsProvider>
       </>
     );
   }
@@ -155,8 +196,10 @@ export function LessonEditPage() {
   return createPortal(
     <MotionConfig reducedMotion="user">
       <LessonEditorDepthContext.Provider value={true}>
-        <FullScreenLayer className="lesson-editor-depth z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
+        <FullScreenLayer className="lesson-editor-depth le-scale z-48 bg-(--canvas) pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] max-[640px]:pb-[calc(58px_+_var(--app-viewport-safe-area-bottom,0px))]">
           {body}
+          {/* The page's one leave question (PageLeaveGuard) covers uploads too. */}
+          <UploadTrayDock leaveQuestion={false} />
         </FullScreenLayer>
       </LessonEditorDepthContext.Provider>
     </MotionConfig>,

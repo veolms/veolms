@@ -12,6 +12,7 @@ import { useCodingAiWriter } from "../../services/coding-practice";
 import { ThemedSelect } from "../../ThemedSelect";
 import { FIELD, KIND_LABELS, SELECT_TRIGGER } from "../shared/ui";
 import { AiProgressLine } from "./AiAssist";
+import { usePushLabAdd } from "./labAddStep";
 
 const LABEL = "grid gap-1.5 text-xs font-semibold text-(--text-secondary)";
 
@@ -35,6 +36,7 @@ export function AiQuestionForm({
 }) {
   const ids = useId();
   const writer = useCodingAiWriter(courseId);
+  const pushLabAdd = usePushLabAdd();
   const [brief, setBrief] = useState("");
   const [kind, setKind] = useState<CodingExerciseKind | "auto">("auto");
   const [difficulty, setDifficulty] = useState<CodingDifficulty | "auto">(
@@ -58,7 +60,9 @@ export function AiQuestionForm({
             timeLimitMinutes: mode === "machine_coding" ? minutes : null,
           },
     );
-    if (exercise) onCreated(exercise.id);
+    if (!exercise) return;
+    pushLabAdd(exercise);
+    onCreated(exercise.id);
   };
 
   if (writer.running && writer.progress)

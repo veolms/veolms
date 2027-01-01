@@ -1,6 +1,6 @@
 import { readStartPosition } from "./lessonPlayerPersistence";
 import {
-  createLearningHlsRequestFilter,
+  createLearningHlsNetworking,
   LEARNING_HLS_MIME_TYPE,
   learningHlsStreaming,
   toAbsoluteLearningMediaUrl,
@@ -33,11 +33,13 @@ export function createLearningHlsPreloadSource(options: {
   protectedPlayback?: boolean;
   segmentToken?: string;
   segmentTokenExpiresAt?: number;
+  pathToken?: boolean;
   /** The master playlist from the bootstrap, served in place of fetching it. */
   inlinedMasterManifest?: string;
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
+    pathToken?: boolean;
   } | null>;
   /**
    * How many segments the preload fetches past the start; one unless the
@@ -62,13 +64,12 @@ export function createLearningHlsPreloadSource(options: {
         options.segmentPrefetchLimit ?? PRELOAD_SEGMENT_PREFETCH_LIMIT,
     },
     inlinedManifest: options.inlinedMasterManifest,
-    networking: {
-      requestFilter: createLearningHlsRequestFilter({
-        protectedPlayback: options.protectedPlayback,
-        segmentToken: options.segmentToken,
-        segmentTokenExpiresAt: options.segmentTokenExpiresAt,
-        refreshSegmentToken: options.refreshSegmentToken,
-      }),
-    },
+    networking: createLearningHlsNetworking({
+      protectedPlayback: options.protectedPlayback,
+      segmentToken: options.segmentToken,
+      segmentTokenExpiresAt: options.segmentTokenExpiresAt,
+      pathToken: options.pathToken,
+      refreshSegmentToken: options.refreshSegmentToken,
+    }),
   };
 }

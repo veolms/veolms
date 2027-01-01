@@ -1,5 +1,6 @@
 import type { VideoSource } from "@veolms/video-player";
 import { createLearningLessonVideoSource } from "../../learning/player/lessonVideoSource";
+import { notePlayerSwitchesOff } from "../../learning/player/playerSwitches";
 import { resolveVideoPlaybackCdnUrl } from "../../learning/videoPlaybackBootstrap";
 import { coursesService } from "../../services/courses";
 
@@ -14,6 +15,7 @@ export async function loadCourseTrailerSource(
   courseId: string,
 ): Promise<VideoSource> {
   const playback = await coursesService.getCourseTrailerPlayback(courseId);
+  notePlayerSwitchesOff(playback.playerSwitchesOff);
   return createLearningLessonVideoSource({
     media: {
       fileName: playback.title ?? "",

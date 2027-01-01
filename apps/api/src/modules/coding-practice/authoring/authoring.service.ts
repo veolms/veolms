@@ -7,12 +7,22 @@ import type {
   LessonNoteDoc,
   CodingAssignment,
   CreateCodingExerciseRequest,
+  RestoreCodingExerciseRequest,
   PublishCodingExerciseRequest,
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
+import type { CheckInput } from "@veolms/code-checker";
 import { noteLinkRefs } from "@veolms/lesson-notes";
+import { RESTORE_REFUSALS } from "@veolms/contracts";
+import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { getCourseForRestore } from "../../courses/shared/courses.utils.ts";
+import { buildCheckInput } from "../check/check-input.ts";
+import {
+  CheckUnavailableError,
+  getCodeCheckRunner,
+} from "../check/check-runner.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentAssignment,
@@ -25,6 +35,7 @@ import {
   suiteHash,
   templateFor,
   testsFormatFor,
+  withoutAnswers,
   type CodingContent,
 } from "../shared/coding.suite.ts";
 import {
@@ -34,6 +45,12 @@ import {
   type CodingActor,
   type CodingServiceOptions,
 } from "../shared/coding.types.ts";
+import {
+  generatedCases,
+  judgeSlowRun,
+  judgeSolutionRuns,
+  setupProblems,
+} from "./generated-cases.ts";
 
 type ExerciseRow = NonNullable<Awaited<ReturnType<typeof repo.findExercise>>>;
 
@@ -46,6 +63,7 @@ const contentKeys = [
   "hints",
   "settings",
   "editorial",
+  "slowSolutionFiles",
 ] as const;
 
 /** Everything a new question starts with (a blank one, or the AI's). */
@@ -98,7 +116,11 @@ export function publishProblems(
   if (kind === "function" && content.tests.format === "cases" && testsWritten) {
     if (!content.entry.name) problems.push("Name the function the tests call.");
     if (content.tests.cases.every((test) => test.hidden))
-      problems.push("Show at least one test case to the learner.");
+      problems.push(
+        content.tests.cases.every((test) => test.generate)
+          ? "Big tests stay hidden: add at least one normal test the learner can see."
+          : "Show at least one test case to the learner.",
+      );
     const ids = new Set(content.tests.cases.map((test) => test.id));
     if (ids.size !== content.tests.cases.length)
       problems.push("Two test cases share an id.");
@@ -110,6 +132,68 @@ export function publishProblems(
   if (kind === "node" && !/\.(js|cjs|mjs|ts)$/.test(content.entry.file))
     problems.push("A Node.js exercise starts from a .js or .ts file.");
   return problems;
+}
+
+function refuse(problems: string[]): void {
+  if (problems.length > 0)
+    throw new AppError(400, "CODING_INCOMPLETE", problems.join(" "));
+}
+
+/**
+ * A lab with generated tests is run here, on the server: its answer (twice) for
+ * each right answer, then its slow answer, which must run out of time. Answers
+ * the author sent are thrown away. The tests come back with their answers.
+ */
+export async function answerBigTests(
+  kind: CodingExerciseKind,
+  draft: CodingContent,
+): Promise<CodingContent> {
+  const content = { ...draft, tests: withoutAnswers(draft.tests) };
+  refuse(setupProblems(kind, content));
+  const runner = getCodeCheckRunner(config);
+  if (content.tests.format !== "cases" || !runner.report)
+    throw new AppError(
+      400,
+      "CODING_INCOMPLETE",
+      "This server does not run lab code, so a lab with big tests cannot be published here.",
+    );
+  const run = async (input: CheckInput) => {
+    try {
+      return await runner.report!(input);
+    } catch (error) {
+      if (!(error instanceof CheckUnavailableError)) throw error;
+      throw new AppError(
+        503,
+        "CODING_CHECK_UNAVAILABLE",
+        "The code checker did not answer. Publish again in a moment.",
+      );
+    }
+  };
+  const { cases } = content.tests;
+  const solution: CheckInput = {
+    ...buildCheckInput("function", content, content.solutionFiles),
+    capture: true,
+  };
+  const judged = judgeSolutionRuns(
+    cases,
+    await run(solution),
+    await run(solution),
+  );
+  refuse(judged.problems);
+  const answered = cases.map((test) =>
+    test.generate ? { ...test, answer: judged.answers.get(test.id)! } : test,
+  );
+  const tests = { format: "cases" as const, cases: answered };
+  const slow = buildCheckInput(
+    "function",
+    {
+      ...content,
+      tests: { ...tests, cases: generatedCases({ ...content, tests }) },
+    },
+    content.slowSolutionFiles ?? [],
+  );
+  refuse(judgeSlowRun(cases, await run(slow)));
+  return { ...content, tests };
 }
 
 export function createAuthoringService(options: CodingServiceOptions) {
@@ -339,6 +423,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
       hints: repo.toJson(content.hints),
       settings: repo.toJson(content.settings),
       editorial: content.editorial,
+      slow_solution_files: repo.toJson(content.slowSolutionFiles ?? []),
       suite_hash: suiteHash(kind, content),
       validated_at: null,
       published_at: null,
@@ -425,6 +510,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
           hints: values.hints,
           settings: values.settings,
           editorial: values.editorial,
+          slow_solution_files: values.slow_solution_files,
           suite_hash: values.suite_hash,
           validated_at: null,
           updated_at: now,
@@ -452,6 +538,8 @@ export function createAuthoringService(options: CodingServiceOptions) {
       hints: payload.hints ?? current.hints,
       settings: payload.settings ?? current.settings,
       editorial: payload.editorial ?? current.editorial,
+      slowSolutionFiles:
+        payload.slowSolutionFiles ?? current.slowSolutionFiles ?? [],
     };
   }
 
@@ -503,11 +591,22 @@ export function createAuthoringService(options: CodingServiceOptions) {
         );
       content = { ...content, tests: { ...content.tests, tests: found } };
     }
-    const problems = publishProblems(exercise.kind, content);
-    if (problems.length > 0)
-      throw new AppError(400, "CODING_INCOMPLETE", problems.join(" "));
+    refuse(publishProblems(exercise.kind, content));
+    const big = generatedCases(content).length > 0;
+    if (big) content = await answerBigTests(exercise.kind, content);
     const now = new Date();
     await database.transaction().execute(async (trx) => {
+      // The server runs above take a while: an edit saved meanwhile must not
+      // be published with the answers of what was run.
+      if (big) {
+        const current = await repo.findLatestVersion(trx, exerciseId);
+        if (current?.updated_at.getTime() !== latest.updated_at.getTime())
+          throw new AppError(
+            409,
+            "CODING_SUITE_CHANGED",
+            "The lab changed while it was being checked. Publish again.",
+          );
+      }
       await repo.updateVersion(trx, latest.id, {
         tests: repo.toJson(content.tests),
         suite_hash: suiteHash(exercise.kind, content),
@@ -525,7 +624,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
     return await present((await repo.findExercise(database, exerciseId))!);
   }
 
-  /** Deletes an exercise, unless learners have already practised it. */
+  /** Deletes an exercise, unless learners have practised it or saved work on it. */
   async function remove(actor: CodingActor, exerciseId: string) {
     await requireEditable(actor, exerciseId);
     const links = await repo.listLinksByExercise(database, exerciseId);
@@ -536,16 +635,200 @@ export function createAuthoringService(options: CodingServiceOptions) {
           "CODING_EXERCISE_PRACTISED",
           "Learners have already practised this exercise, so it can't be deleted. Detach it from its lectures instead.",
         );
+      // Deleting the placement also erases what learners saved on it.
+      if (await repo.hasLearnerWork(database, link.id))
+        throw new AppError(
+          409,
+          "CODING_HAS_LEARNER_WORK",
+          "Learners have already opened or saved work on this exercise, so it can't be deleted. Detach it from its lectures instead.",
+        );
     }
     const now = new Date();
-    await database.transaction().execute(async (trx) => {
-      for (const link of links) await repo.deleteAssignment(trx, link.id);
-      await repo.updateExercise(trx, exerciseId, {
-        deleted_at: now,
-        updated_at: now,
-      });
-    });
+    // Only `deleted_at`: nothing else on the row changes, so a restore
+    // brings it back exactly as it was. Its placements stay, hidden with it
+    // (every read skips a deleted lab), so a restore keeps their ids and the
+    // notes that show the lab by them. Nobody has worked on them (above).
+    await repo.updateExercise(database, exerciseId, { deleted_at: now });
     return { success: true as const };
+  }
+
+  /**
+   * Brings a deleted lab back, placed as the page that deleted it showed it:
+   * each link is checked (a lecture of the lab's course that is not deleted,
+   * a version of this lab). A placement `remove` kept on the same lecture
+   * comes back with its id; a new one takes the page's id when it is free,
+   * so notes that show the lab by it still do; kept placements the page did
+   * not send go. All in one transaction. A lab that is not deleted is left
+   * as it is. Learners are told nothing: no notice is sent when a lab is
+   * deleted either.
+   */
+  async function restore(
+    actor: CodingActor,
+    exerciseId: string,
+    payload: RestoreCodingExerciseRequest,
+  ) {
+    const exercise = await repo.findExerciseWithDeleted(database, exerciseId);
+    if (!exercise) throw CodingErrors.exerciseNotFound();
+    // Permission first; a deleted course answers PARENT_DELETED.
+    const course = await getCourseForRestore(
+      database,
+      exercise.course_id,
+      actor.id,
+      actor.roles,
+      "coding.manage",
+    );
+    if (!exercise.deleted_at) return { success: true as const };
+    const places = new Set<string | null>();
+    for (const link of payload.links ?? []) {
+      if (places.has(link.lessonId))
+        throw new AppError(
+          400,
+          "CODING_RESTORE_DUPLICATE_LINK",
+          "A lab is placed once on a lecture.",
+        );
+      places.add(link.lessonId);
+      if (link.lessonId) {
+        const lesson = await repo.findLessonWithDeleted(
+          database,
+          link.lessonId,
+        );
+        if (!lesson || lesson.course_id !== course.id)
+          throw new AppError(404, "LESSON_NOT_FOUND", "Lecture not found.");
+        if (lesson.deleted_at)
+          throw new AppError(
+            409,
+            RESTORE_REFUSALS.parentDeleted,
+            "A lecture of this lab was deleted, so it cannot be restored there.",
+          );
+      }
+      if (link.exerciseVersionId) {
+        const version = await repo.findVersion(
+          database,
+          link.exerciseVersionId,
+        );
+        if (version?.exercise_id !== exerciseId)
+          throw new AppError(
+            400,
+            "CODING_VERSION_MISMATCH",
+            "That version does not belong to this exercise.",
+          );
+        // Learners are served a placement's version: never a draft.
+        if (!version.published_at)
+          throw new AppError(
+            400,
+            "CODING_VERSION_NOT_PUBLISHED",
+            "Only a published version can be placed on a lecture.",
+          );
+      }
+    }
+    const now = new Date();
+    try {
+      await restoreInTransaction(exerciseId, course.id, payload, now);
+    } catch (error) {
+      // Another restore took the same placement id a moment ago.
+      if (isPlacementClash(error))
+        throw new AppError(
+          409,
+          "CODING_RESTORE_CONFLICT",
+          "This lab was put back elsewhere at the same moment. Reload the page and try again.",
+        );
+      throw error;
+    }
+    return { success: true as const };
+  }
+
+  async function restoreInTransaction(
+    exerciseId: string,
+    courseId: string,
+    payload: RestoreCodingExerciseRequest,
+    now: Date,
+  ) {
+    await database.transaction().execute(async (trx) => {
+      // False when a restore sent a moment ago already did it.
+      if (!(await repo.restoreExercise(trx, exerciseId))) return;
+      const kept = new Map(
+        (await repo.listLinksByExercise(trx, exerciseId)).map((row) => [
+          row.lesson_id,
+          row,
+        ]),
+      );
+      // Every lecture the lab will be on when this commits: the ones sent, or
+      // the ones it kept when none were sent. Each is locked, so a delete of
+      // it that is in flight is waited for, and then seen.
+      const placed = payload.links
+        ? payload.links.map((link) => link.lessonId)
+        : [...kept.keys()];
+      for (const lessonId of placed) {
+        if (lessonId && !(await repo.lockLiveLesson(trx, lessonId)))
+          throw new AppError(
+            409,
+            RESTORE_REFUSALS.parentDeleted,
+            "A lecture of this lab was deleted, so it cannot be restored there.",
+          );
+      }
+      for (const link of payload.links ?? []) {
+        const row = kept.get(link.lessonId);
+        if (row) {
+          kept.delete(link.lessonId);
+          // Turning a placement learners submitted on into notes-only would
+          // take it out of their lab lists: refused, as the Move button does.
+          if (link.noteOnly && !row.note_only) {
+            await repo.lockAssignment(trx, row.id);
+            if ((await repo.countSubmissions(trx, row.id)) > 0)
+              throw new AppError(
+                409,
+                "NOTE_ONLY_HAS_SUBMISSIONS",
+                "Learners have already submitted this lab, so it cannot move to the notes only.",
+              );
+          }
+          await repo.updateAssignment(trx, row.id, {
+            exercise_version_id: link.exerciseVersionId,
+            required: link.required,
+            note_only: link.noteOnly,
+            solution_policy: link.solutionPolicy,
+            solution_after_failed_submits: link.solutionAfterFailedSubmits,
+            updated_at: now,
+          });
+          continue;
+        }
+        const id =
+          link.id && !(await repo.assignmentIdTaken(trx, link.id))
+            ? link.id
+            : crypto.randomUUID();
+        await repo.insertAssignment(trx, {
+          id,
+          exercise_id: exerciseId,
+          exercise_version_id: link.exerciseVersionId,
+          course_id: courseId,
+          lesson_id: link.lessonId,
+          required: link.required,
+          note_only: link.noteOnly,
+          solution_policy: link.solutionPolicy,
+          solution_after_failed_submits: link.solutionAfterFailedSubmits,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+      // Placed nowhere else, as the page showed it. A restore sent without
+      // links leaves the placements as they are.
+      if (!payload.links) return;
+      for (const row of kept.values()) {
+        // Deleting a placement erases what learners saved on it. Its row is
+        // locked first, so a save that is still on its way either lands
+        // before this check or waits for the delete and is refused.
+        await repo.lockAssignment(trx, row.id);
+        if (
+          (await repo.countSubmissions(trx, row.id)) > 0 ||
+          (await repo.hasLearnerWork(trx, row.id))
+        )
+          throw new AppError(
+            409,
+            "CODING_HAS_LEARNER_WORK",
+            "Learners have opened or saved work on a placement this restore would remove, so it was not restored. Reload the page and try again.",
+          );
+        await repo.deleteAssignment(trx, row.id);
+      }
+    });
   }
 
   /**
@@ -613,8 +896,19 @@ export function createAuthoringService(options: CodingServiceOptions) {
     update,
     publish,
     remove,
+    restore,
   };
 }
 
 export type CodingAuthoringService = ReturnType<typeof createAuthoringService>;
 export type { VersionRow };
+
+/** Postgres unique_violation on a lab placement's id. */
+function isPlacementClash(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "23505" &&
+    (error as { constraint?: unknown }).constraint === "coding_assignments_pkey"
+  );
+}

@@ -91,10 +91,13 @@ export function createDirectService(
   async function newChatBlocker(
     userId: string,
     peerId: string,
+    teamToTeam = false,
   ): Promise<"blocked" | "staffFirst" | "notAllowed" | null> {
     if ((await repository.blocksBetween(database, userId, peerId)).length > 0) {
       return "blocked";
     }
+    // Two team members (a task being forwarded) need no learner rules.
+    if (teamToTeam) return null;
     // Learners don't open chats with their instructors or admins: staff
     // write first (the chat then exists and the learner can reply).
     if (
@@ -132,6 +135,36 @@ export function createDirectService(
   }
 
   return {
+    /** Whether `userId` may write to `peerId` under the private-chat rules. */
+    async mayWriteTo(userId: string, peerId: string) {
+      return (
+        peerId !== userId && (await newChatBlocker(userId, peerId)) === null
+      );
+    },
+
+    /**
+     * People matching a name, @username or e-mail whom `userId` may write
+     * to; matched as New chat matches them.
+     */
+    async reachable(userId: string, term: string) {
+      // shortcut: the closest 100 names, each checked in turn; filter in SQL
+      // if a name is ever shared by more people than that.
+      const found = await repository.searchPeople(
+        database,
+        term,
+        userId,
+        (await staffRole(userId)) !== "learner",
+        100,
+      );
+      const people: typeof found = [];
+      for (const person of found) {
+        if ((await newChatBlocker(userId, person.id)) === null) {
+          people.push(person);
+        }
+      }
+      return people;
+    },
+
     /**
      * A person's card: who they are, your chat with them, whether a new one
      * can start, and the groups you share. Only for someone you share a chat
@@ -140,7 +173,7 @@ export function createDirectService(
     async card(userId: string, peerId: string) {
       if (
         isAssistantUserId(peerId) &&
-        !(await access.canUseAssistant(database, userId))
+        !(await access.canUseAssistant(database, userId, peerId))
       ) {
         throw ChatErrors.userNotFound();
       }
@@ -231,7 +264,12 @@ export function createDirectService(
      * Opens (or returns) the private chat with `peerId`, and sends `first`
      * into it when given.
      */
-    async start(userId: string, peerId: string, first?: FirstMessage) {
+    async start(
+      userId: string,
+      peerId: string,
+      first?: FirstMessage,
+      options: { teamToTeam?: boolean } = {},
+    ) {
       if (peerId === userId) throw ChatErrors.self();
       // Assistant chats open only through the assistant's own route, which
       // checks who may use it; here the assistant does not exist.
@@ -279,7 +317,7 @@ export function createDirectService(
         };
       }
 
-      const blocker = await newChatBlocker(userId, peerId);
+      const blocker = await newChatBlocker(userId, peerId, options.teamToTeam);
       if (blocker === "blocked") throw ChatErrors.blocked();
       if (blocker === "staffFirst") throw ChatErrors.staffFirst();
       if (blocker === "notAllowed") throw ChatErrors.directNotAllowed();
@@ -288,7 +326,7 @@ export function createDirectService(
       const settings = await repository.getSettings(database);
 
       // Learner ↔ learner: a request, limited per day.
-      const isRequest = !userStaff && !peerStaff;
+      const isRequest = !options.teamToTeam && !userStaff && !peerStaff;
       if (isRequest) {
         const sent = await repository.countDirectRequestsSince(
           database,
@@ -357,12 +395,7 @@ export function createDirectService(
       const { room } = ctx;
       if (room.kind !== "direct") throw ChatErrors.wrongRoomKind();
       if (room.direct_status === "requested" && room.requested_by !== userId) {
-        const updated = await repository.updateRoom(database, roomId, {
-          direct_status: "accepted",
-        });
-        await repository.updateMember(database, roomId, userId, {
-          state: "active",
-        });
+        const updated = await repository.acceptDirectRequest(database, roomId);
         if (updated) {
           await publish({
             type: "room",
@@ -578,20 +611,24 @@ export function createDirectService(
       if (isSystemNoticesUserId(targetId)) throw ChatErrors.noticesOnly();
       const [target] = await repository.getPeople(database, [targetId]);
       if (!target) throw ChatErrors.userNotFound();
-      await repository.block(database, userId, targetId);
-      // An open request from them is declined at the same time.
-      const room = await repository.findDirectRoom(
-        database,
-        directKey(userId, targetId),
-      );
-      if (
-        room?.direct_status === "requested" &&
-        room.requested_by === targetId
-      ) {
-        await repository.updateRoom(database, room.id, {
-          direct_status: "declined",
-        });
-      }
+      const key = directKey(userId, targetId);
+      // An open request from them is declined at the same time. The chat is
+      // held meanwhile, so a forwarded task cannot accept it in between.
+      const room = await database.transaction().execute(async (trx) => {
+        const found = await repository.findDirectRoom(trx, key);
+        if (found) await repository.lockRoom(trx, found.id);
+        await repository.block(trx, userId, targetId);
+        const current = await repository.findDirectRoom(trx, key);
+        if (
+          current?.direct_status === "requested" &&
+          current.requested_by === targetId
+        ) {
+          await repository.updateRoom(trx, current.id, {
+            direct_status: "declined",
+          });
+        }
+        return current;
+      });
       if (room) {
         const updated = await repository.updateRoom(database, room.id, {});
         if (updated) {

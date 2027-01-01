@@ -80,6 +80,7 @@ export function MediaSendScreen({
   onRemove,
   onReorder,
   onClear,
+  onLeave,
   onAddMore,
   onNotice,
 }: {
@@ -95,6 +96,8 @@ export function MediaSendScreen({
   onRemove: (localId: string) => void;
   onReorder: (from: number, to: number) => void;
   onClear: () => void;
+  /** Back: out of this screen, with the files and their edits kept. */
+  onLeave: () => void;
   onAddMore: () => void;
   /** Something to tell (the chat's own toast). */
   onNotice: (message: string) => void;
@@ -223,10 +226,14 @@ export function MediaSendScreen({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  // Back: the open tool first, then the question. Never out of the chat.
+  // Back: the open tool first, then to the chat, where the files wait to be
+  // sent, as unsent text does. Close and Escape ask to discard them.
   useBackDismiss({
     open: !confirmDiscard,
-    onDismiss: () => setConfirmDiscard(true),
+    onDismiss: () => {
+      editorRef.current?.settle();
+      onLeave();
+    },
   });
   useBackDismiss({ open: tool !== null, onDismiss: () => openTool(null) });
 
@@ -425,7 +432,7 @@ export function MediaSendScreen({
             className={cn(
               "mx-auto flex w-full items-end gap-2 px-3 pt-1",
               veryLow
-                ? "pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+                ? "pb-[max(0.375rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-1.5"
                 : "max-w-3xl pb-2",
             )}
           >
@@ -438,7 +445,7 @@ export function MediaSendScreen({
             {veryLow ? <div className="self-center">{sendButton}</div> : null}
           </div>
           {veryLow ? null : (
-            <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-center gap-2 border-t border-solid border-(--chat-line) px-3 pt-1.5 pb-[max(0.375rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-1.5">
               {strip}
               {sendButton}
             </div>

@@ -1,17 +1,17 @@
 import type { ChatRoomDetail } from "@veolms/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getApiError } from "../lib/api-error";
+import { chatDrafts as drafts } from "../store/chatDrafts.store";
 import {
-  CHAT_DRAFT_MAX_LENGTH,
-  chatDrafts as drafts,
-} from "../store/chatDrafts.store";
-import {
+  loadChat,
   useChatPersonCard,
   useSendFirstDirectMessage,
   type ChatThread,
   type OutgoingMessage,
 } from "../services/chat";
+import { useOpenVeoAgent, useVeoAgentInfo } from "../services/veo-agent";
 import { lastSeenLabel } from "./chatFormat";
 import { ChatHeader } from "./ChatControls";
 import { Composer } from "./Composer";
@@ -21,6 +21,7 @@ import {
   DIRECT_BLOCKED_REASON,
   type DraftChatPerson,
 } from "./useStartDirectChat";
+import { LoadError } from "../components/LoadError";
 
 const EMPTY_THREAD: ChatThread = {
   messages: [],
@@ -136,28 +137,47 @@ export function DraftConversation({
   // The real chat opens: what is typed in the box goes with it.
   const open = useCallback(
     (roomId: string) => {
-      const draftId = `draft-${userId}`;
-      const typed = drafts.get(draftId);
-      if (typed) {
-        const there = drafts.get(roomId);
-        const joined = there ? `${there}\n${typed}` : typed;
-        // A draft holds a limited length: say so rather than cut silently.
-        if (joined.length > CHAT_DRAFT_MAX_LENGTH) {
-          onToast("Some of your unsent text was too long to keep.");
-        }
-        drafts.set(roomId, joined);
-        drafts.delete(draftId);
-      }
+      drafts.move(`draft-${userId}`, roomId);
       onOpened(roomId, userId);
     },
-    [userId, onOpened, onToast],
+    [userId, onOpened],
   );
+
+  // Veo's chat is made by the server, with its welcome in it: the pane is
+  // here at once, "typing", until that chat is ready to be shown.
+  const startingVeo = useVeoAgentInfo().data?.agent?.userId === userId;
+  const startVeo = useOpenVeoAgent().mutateAsync;
+  const client = useQueryClient();
+  const veoStartedRef = useRef(false);
+  // Left before it failed: nothing to say, and no Back to press for them.
+  const stillHereRef = useRef(true);
+  useEffect(() => {
+    stillHereRef.current = true;
+    return () => {
+      stillHereRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!startingVeo || veoStartedRef.current) return;
+    veoStartedRef.current = true;
+    void (async () => {
+      try {
+        const { roomId } = await startVeo();
+        await loadChat(client, roomId);
+        open(roomId);
+      } catch (error) {
+        if (!stillHereRef.current) return;
+        onToast(getApiError(error).message);
+        onBack();
+      }
+    })();
+  }, [startingVeo, startVeo, client, open, onToast, onBack]);
 
   // A chat with them turned out to exist: that one opens instead.
   const existingRoomId = card.data?.directRoomId ?? null;
   useEffect(() => {
-    if (existingRoomId) open(existingRoomId);
-  }, [existingRoomId, open]);
+    if (existingRoomId && !startingVeo) open(existingRoomId);
+  }, [existingRoomId, startingVeo, open]);
 
   const room = useDraftRoom(userId, known)!;
   const name = room.title;
@@ -168,9 +188,15 @@ export function DraftConversation({
     : presence?.lastSeenAt
       ? lastSeenLabel(presence.lastSeenAt)
       : "click here for contact info";
-  const blocked = card.data?.messageBlocked ?? null;
+  const blocked = startingVeo ? null : (card.data?.messageBlocked ?? null);
+  const failed = !startingVeo && card.isError && !card.data;
 
   async function send(body: string): Promise<boolean> {
+    if (startingVeo) {
+      // The text stays in the box and moves to the chat when it opens.
+      onToast(`One moment, ${name} is getting ready.`);
+      return false;
+    }
     if (firstRef.current?.body !== body) {
       firstRef.current = { body, clientId: crypto.randomUUID() };
     }
@@ -224,8 +250,8 @@ export function DraftConversation({
     >
       <ChatHeader
         title={name}
-        subtitle={subtitle}
-        active={!!presence?.online}
+        subtitle={startingVeo ? "typing…" : subtitle}
+        active={startingVeo || !!presence?.online}
         avatar={{ url: avatarUrl }}
         infoLabel="Contact info"
         onBack={onBack}
@@ -234,15 +260,22 @@ export function DraftConversation({
 
       <div className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]">
         <div className="chat-wallpaper" aria-hidden="true" />
-        {card.isError ? (
-          <div className="relative flex flex-1 items-center justify-center p-6 text-center text-(--muted)">
-            {getApiError(card.error).message}
+        {failed ? (
+          <div className="relative flex flex-1 items-center justify-center">
+            <LoadError
+              compact
+              subject="this chat"
+              error={card.error}
+              retrying={card.isFetching}
+              onRetry={() => void card.refetch()}
+            />
           </div>
         ) : (
           <MessageList
             roomId={room.id}
             thread={EMPTY_THREAD}
             outgoing={pending ? [pending] : []}
+            typing={startingVeo ? [name] : undefined}
             ctx={ctx}
             unreadAfterSeq={0}
             openedAtSeq={0}
@@ -263,7 +296,7 @@ export function DraftConversation({
         <div className="border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 py-4 text-center text-[0.88rem] text-(--muted)">
           {DIRECT_BLOCKED_REASON[blocked] || "You can't send messages here."}
         </div>
-      ) : card.isError ? null : (
+      ) : failed ? null : (
         <Composer
           room={room}
           viewerId={viewerId}

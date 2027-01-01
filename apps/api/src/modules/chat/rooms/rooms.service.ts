@@ -388,6 +388,8 @@ export function createRoomsService(runtime: ChatRuntime) {
         details: { userIds: ids },
       });
       await publish({ type: "added", roomId, userIds: ids });
+      // Everyone already in the group refreshes the member list and count.
+      await publish({ type: "room", roomId, eventSeq: 0 });
       return roomDetail(userId, roomId);
     },
 
@@ -408,6 +410,7 @@ export function createRoomsService(runtime: ChatRuntime) {
         });
       }
       await publish({ type: "removed", roomId, userIds: [memberId] });
+      await publish({ type: "room", roomId, eventSeq: 0 });
       return { ok: true as const };
     },
 
@@ -444,6 +447,7 @@ export function createRoomsService(runtime: ChatRuntime) {
         state: "left",
       });
       await publish({ type: "removed", roomId, userIds: [userId] });
+      await publish({ type: "room", roomId, eventSeq: 0 });
       return { ok: true as const };
     },
 
@@ -529,6 +533,9 @@ export function createRoomsService(runtime: ChatRuntime) {
         !ctx.room.course_id ||
         !(await access.canReadCourse(database, memberId, ctx.room.course_id))
       ) {
+        throw ChatErrors.userNotFound();
+      }
+      if (helper && (await repository.isAccountClosed(database, memberId))) {
         throw ChatErrors.userNotFound();
       }
       const member = await repository.findMember(database, roomId, memberId);

@@ -1,29 +1,33 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
+import { FloppyDiskIcon as FloppyDisk } from "@phosphor-icons/react/FloppyDisk";
 import { Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
-import { X } from "@phosphor-icons/react/X";
 import { Button, buttonClassName } from "../../components/Button";
 import { StateButton } from "../../components/StateButton";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
 import { SettingsToggle } from "../../settings/SettingsControls";
-import { QuizRichTextField } from "../QuizRichTextField";
-import { markdownToPlainText } from "../../learning/discussion-editor/types";
+import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
 import { QuizAuthoringLoadingSkeleton } from "../QuizAuthoringLoadingSkeleton";
-import { QuizAiWriter } from "../ai/QuizAiTools";
-import { AddQuestionChoices } from "../part/AddQuestionChoices";
+import { QuizAiWriterBlock } from "./QuizAiWriterBlock";
+import {
+  AddQuestionChoices,
+  QUESTION_TYPE_LABELS,
+} from "../part/AddQuestionChoices";
+import { QuizDetailsFields } from "../part/QuizDetailsFields";
 import { QuizDetailsFold, QuizDetailsToggle } from "../part/QuizDetailsFold";
 import { QuizPartHeader } from "../part/QuizPartHeader";
 import { QuizReadingSheet } from "../part/QuizReadingSheet";
 import { QuizSummaryStrip } from "../part/QuizSummaryStrip";
 import { QuizSettingsBody } from "../part/QuizSettingsBody";
+import { QuizSwitcher } from "../part/QuizSwitcher";
 import {
   NOTE_QUESTION_TYPES,
-  textareaClass,
-  stripHtml,
+  questionPlainText,
+  questionTextParts,
 } from "./quizAuthoringModel";
 import { quizQuestionProblem } from "../quizBuilderDraft";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
@@ -35,6 +39,7 @@ import {
 } from "./QuizRules";
 import { QuestionEditor } from "./QuestionEditor";
 import { QuizAlerts, QuizConfirmModals } from "./QuizAlerts";
+import { QuizPhoneLook } from "./phone/QuizPhoneLook";
 
 const VISIBILITY_OPTIONS = [
   {
@@ -56,11 +61,37 @@ const VISIBILITY_OPTIONS = [
  * reading sheet of questions, Add question row, top Quiz details fold, and
  * the settings drawn into `settingsContainer`.
  */
-export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
+export function QuizPartLook({
+  authoring,
+  phoneLayout = false,
+}: {
+  authoring: QuizAuthoring;
+  /**
+   * The Edit lesson page: under 640px the inside is drawn for a phone
+   * (QuizPhoneLook). Off in a note's builder panel, which keeps this look.
+   */
+  phoneLayout?: boolean;
+}) {
+  const onPhone = useEditorPhone();
+  const phone = phoneLayout && onPhone;
   // A local, so the visibility switch's callback keeps its narrowing.
   const quizId = authoring.quizId;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
+  // Which button started the attach, so only that one says what it is doing.
+  const [attachAs, setAttachAs] = useState<"draft" | "published">("published");
+  // A question the author asked to jump to, scrolled to once it is drawn.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!jumpTo) return;
+    const row = surfaceRef.current?.querySelector(
+      `[data-quiz-question-id="${CSS.escape(jumpTo)}"]`,
+    );
+    if (!row) return;
+    row.scrollIntoView({ block: "start" });
+    setJumpTo(null);
+  }, [jumpTo, authoring.editingQuestionId]);
 
   const ready = Boolean(
     !authoring.quizId ||
@@ -78,21 +109,46 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     authoring.assignment && authoring.assignment.quizId === authoring.quizId,
   );
   const published = authoring.quiz.data?.status === "published";
+  const onLesson =
+    !authoring.forNote &&
+    Boolean(authoring.effectiveCourseId && authoring.effectiveLessonId);
+  // New things start as a draft: on the lesson, before it is attached,
+  // "Save as draft" is the main button and "Publish" the second.
+  const draftFirst =
+    onLesson &&
+    authoring.mayPublishAndAssign &&
+    !assignedHere &&
+    !authoring.version?.publishedAt;
+  const attachPending =
+    authoring.create.isPending ||
+    authoring.publish.isPending ||
+    authoring.assign.isPending;
+  // Attached, but hidden from learners until it is shown.
+  const draftWord =
+    assignedHere && authoring.quiz.data && !published
+      ? "Draft, learners cannot see it"
+      : "Draft";
   const unpublishedChanges = Boolean(
     authoring.hasUnpublishedChanges ||
     authoring.noteQuizHasUnpublishedChanges ||
-    authoring.lessonOnOlderVersion,
+    authoring.lessonOnOlderVersion ||
+    authoring.hasUnsavedPageChanges,
   );
 
   // The one primary action: publish what waits, or "Publish" before the
   // first publish. Rests as "Published" while nothing waits. Keyed by
   // quizId so resolving a lesson's quiz after mount does not announce.
   const primaryAction = (() => {
-    const cls = authoring.settingsOpen ? "flex-1 justify-center" : "";
+    const cls = phone
+      ? "h-12! flex-1 justify-center rounded-xl! text-base!"
+      : authoring.settingsOpen
+        ? "flex-1 justify-center"
+        : "";
     const key = authoring.quizId ?? "new";
     if (authoring.forNote) {
       if (!authoring.publishesQuizzes) return null;
-      const resting = !authoring.noteQuizDraft;
+      const resting =
+        !authoring.noteQuizDraft && !authoring.hasUnsavedPageChanges;
       return (
         <StateButton
           key={key}
@@ -102,7 +158,9 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
           activeLabel={
             authoring.latestPublishedVersion ? "Publish changes" : "Publish"
           }
-          restingLabel="Published"
+          restingLabel={
+            published ? "Published" : "Draft, learners cannot see it"
+          }
           busyLabel="Publishing..."
           name="Publish changes"
           activeIcon={UploadSimple}
@@ -112,7 +170,14 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         />
       );
     }
-    if (authoring.hasUnpublishedChanges || authoring.lessonOnOlderVersion) {
+    // A draft quiz saves its edits; only a published one publishes them.
+    const savesDraft =
+      !authoring.forNote && Boolean(authoring.quiz.data) && !published;
+    if (
+      authoring.hasUnpublishedChanges ||
+      authoring.lessonOnOlderVersion ||
+      (authoring.hasUnsavedPageChanges && assignedHere)
+    ) {
       if (!authoring.mayUpdateLessonVersion) return null;
       return (
         <StateButton
@@ -120,14 +185,14 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
           resting={false}
           busy={authoring.publishingChanges}
           disabled={!authoring.editableQuestions.length}
-          activeLabel="Publish changes"
+          activeLabel={savesDraft ? "Save changes" : "Publish changes"}
           restingLabel="Published"
-          busyLabel="Publishing..."
-          name="Publish changes"
-          activeIcon={UploadSimple}
+          busyLabel={savesDraft ? "Saving…" : "Publishing..."}
+          name={savesDraft ? "Save changes" : "Publish changes"}
+          activeIcon={savesDraft ? FloppyDisk : UploadSimple}
           restingIcon={Check}
           onClick={
-            authoring.hasUnpublishedChanges
+            authoring.hasUnpublishedChanges || authoring.hasUnsavedPageChanges
               ? authoring.publishChanges
               : () =>
                   authoring.latestPublishedVersion &&
@@ -140,6 +205,31 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       );
     }
     if (assignedHere) {
+      // Not read yet: say nothing rather than the wrong thing.
+      if (!authoring.quiz.data) return null;
+      if (!published) {
+        if (!authoring.publishesQuizzes || !quizId) return null;
+        return (
+          <StateButton
+            key={key}
+            resting={false}
+            busy={authoring.setQuizStatus.isPending}
+            activeLabel="Show to learners"
+            restingLabel="Published"
+            busyLabel="Showing..."
+            name="Show to learners"
+            activeIcon={Eye}
+            restingIcon={Check}
+            onClick={() =>
+              authoring.setQuizStatus.mutate(
+                { id: quizId, status: "published" },
+                { onSuccess: () => authoring.onPublished?.() },
+              )
+            }
+            className={cls}
+          />
+        );
+      }
       return (
         <StateButton
           key={key}
@@ -155,51 +245,76 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       );
     }
     if (!authoring.mayPublishAndAssign) return null;
+    if (draftFirst) {
+      return (
+        <StateButton
+          key={key}
+          resting={false}
+          busy={attachPending && attachAs === "draft"}
+          disabled={!authoring.editableQuestions.length || attachPending}
+          activeLabel="Save as draft"
+          restingLabel="Draft, learners cannot see it"
+          busyLabel="Attaching…"
+          name="Save as draft"
+          activeIcon={FloppyDisk}
+          restingIcon={Check}
+          onClick={() => {
+            setAttachAs("draft");
+            authoring.publishAndAssign("draft");
+          }}
+          className={cls}
+        />
+      );
+    }
     return (
       <StateButton
         key={key}
         resting={false}
         busy={
-          authoring.create.isPending ||
-          authoring.publish.isPending ||
-          authoring.assign.isPending
+          (attachPending && attachAs === "published") ||
+          authoring.savingToPublish
         }
-        disabled={!authoring.editableQuestions.length}
+        disabled={!authoring.editableQuestions.length || attachPending}
         activeLabel="Publish"
         restingLabel="Published"
         busyLabel="Publishing..."
         name="Publish"
         activeIcon={UploadSimple}
         restingIcon={Check}
-        onClick={() => authoring.publishAndAssign()}
+        onClick={() => {
+          setAttachAs("published");
+          authoring.publishAndAssign();
+        }}
         className={cls}
       />
     );
   })();
 
-  const onLesson =
-    !authoring.forNote &&
-    Boolean(authoring.effectiveCourseId && authoring.effectiveLessonId);
-
   const secondaryAction = onLesson ? (
-    authoring.mayPublishAndAssign &&
-    !assignedHere &&
-    !authoring.version?.publishedAt ? (
+    draftFirst ? (
       <Button
-        variant="quiet"
+        variant="helper"
         elevation="flat"
-        onClick={() => authoring.publishAndAssign("draft")}
-        disabled={
-          !authoring.editableQuestions.length ||
-          authoring.create.isPending ||
-          authoring.publish.isPending ||
-          authoring.assign.isPending
+        onClick={() => {
+          setAttachAs("published");
+          authoring.publishAndAssign();
+        }}
+        disabled={!authoring.editableQuestions.length || attachPending}
+        className={
+          phone
+            ? "h-12! flex-1 justify-center rounded-xl! text-base!"
+            : authoring.settingsOpen
+              ? "h-10! flex-1 justify-center"
+              : "h-10!"
         }
       >
-        Attach as draft
+        <UploadSimple size={16} weight="bold" aria-hidden="true" />
+        {attachPending && attachAs === "published" ? "Publishing…" : "Publish"}
       </Button>
     ) : null
-  ) : !authoring.quizId && authoring.createsQuizzes ? (
+  ) : authoring.saveMode !== "page" &&
+    !authoring.quizId &&
+    authoring.createsQuizzes ? (
     <Button
       variant="quiet"
       elevation="flat"
@@ -216,13 +331,15 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         {published ? (
           <StatusWord tone="live">Published</StatusWord>
         ) : (
-          <StatusWord tone="draft">Draft</StatusWord>
+          <StatusWord tone="draft">{draftWord}</StatusWord>
         )}
         {unpublishedChanges ? (
           <StatusWord tone="changes">Unpublished changes</StatusWord>
         ) : null}
       </div>
-      {authoring.previewHref || primaryAction || secondaryAction ? (
+      {/* On a phone Save as draft and Publish live in the bar under the work. */}
+      {authoring.previewHref ||
+      (!phone && (primaryAction || secondaryAction)) ? (
         <div className="flex flex-wrap items-center gap-2">
           {authoring.previewHref ? (
             <a
@@ -239,8 +356,8 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
               Preview
             </a>
           ) : null}
-          {primaryAction}
-          {secondaryAction}
+          {phone ? null : primaryAction}
+          {phone ? null : secondaryAction}
         </div>
       ) : null}
     </div>
@@ -256,9 +373,29 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         onValueChange={(val) => {
           if (val !== "draft" && val !== "published") return;
           if (val === authoring.quiz.data?.status) return;
+          if (val === "published" && authoring.saveMode === "page") {
+            void authoring.saveQuizForPublish().then((ok) => {
+              if (!ok) return;
+              authoring.setQuizStatus.mutate(
+                { id: quizId, status: val },
+                {
+                  onSuccess: () => {
+                    authoring.finalizeQuizHistory();
+                    authoring.onPublished?.();
+                  },
+                },
+              );
+            });
+            return;
+          }
           authoring.setQuizStatus.mutate(
             { id: quizId, status: val },
-            { onSuccess: () => authoring.onPublished?.() },
+            {
+              onSuccess: () => {
+                if (val === "published") authoring.finalizeQuizHistory();
+                authoring.onPublished?.();
+              },
+            },
           );
         }}
         options={VISIBILITY_OPTIONS}
@@ -311,15 +448,14 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       <Button
         variant="quiet"
         elevation="flat"
-        onClick={() => authoring.setShowDetachConfirm(true)}
+        onClick={authoring.openDetachConfirm}
         disabled={
           authoring.deleteAssignmentMutation.isPending ||
           authoring.deleteQuizMutation.isPending
         }
         className="h-8.5 px-3 text-[0.8125rem]"
       >
-        <X size={14} weight="bold" aria-hidden="true" />
-        Detach from lesson
+        Take quiz off this lesson
       </Button>
     ) : null;
   const remove =
@@ -327,7 +463,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
       <Button
         variant="dangerOutline"
         elevation="flat"
-        onClick={() => authoring.setShowDeleteConfirm(true)}
+        onClick={authoring.openDeleteConfirm}
         disabled={
           authoring.deleteQuizMutation.isPending ||
           authoring.deleteAssignmentMutation.isPending
@@ -342,7 +478,8 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
   const sheetQuestions = authoring.editableQuestions.map((question, index) => ({
     id: question.id,
     number: index + 1,
-    prompt: markdownToPlainText(stripHtml(question.prompt)),
+    prompt: questionPlainText(question.prompt),
+    promptParts: questionTextParts(question.prompt),
     questionType: question.questionType,
     points: question.points,
     options: question.options.map((option, optIndex) => ({
@@ -355,12 +492,123 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
     problem: quizQuestionProblem(question),
   }));
   const needsWork = sheetQuestions.filter((q) => q.problem !== null).length;
+  const jump = (id: string) => {
+    if (authoring.editingQuestionId !== id) {
+      const question = authoring.editableQuestions.find(
+        (item) => item.id === id,
+      );
+      if (question) authoring.handleToggleExpandQuestion(question);
+    }
+    setJumpTo(id);
+  };
+  const jumpRows = sheetQuestions.map((question) => ({
+    id: question.id,
+    title: question.prompt || "Untitled question",
+    status: question.problem
+      ? { tone: "changes" as const, label: "Needs work" }
+      : { tone: "live" as const, label: "Ready" },
+    line: question.problem
+      ? question.problem.charAt(0).toUpperCase() + question.problem.slice(1)
+      : QUESTION_TYPE_LABELS[question.questionType],
+  }));
+  const firstNeedingWork = sheetQuestions.find((q) => q.problem !== null);
   const mustKnow = sheetQuestions.filter((q) => q.category === "core").length;
 
+  // One Save page: the page's own Save says it, not the quiz. It reads
+  // "Saved" also while the quiz is on no lesson, where a reload would not
+  // show it again: that is said here.
+  const saveStatus =
+    authoring.saveMode === "page" ? (
+      draftFirst && authoring.editableQuestions.length ? (
+        <span role="status" className="font-medium text-(--status-changes)">
+          Not on this lesson yet: press Save as draft to keep it
+        </span>
+      ) : null
+    ) : authoring.quizId ? (
+      <AutoSaveIndicator status={authoring.detailsSaveStatus} />
+    ) : authoring.createSaveStatus ? (
+      <AutoSaveIndicator status={authoring.createSaveStatus} />
+    ) : (
+      <span role="status">
+        {phone ? "Saved on this phone" : "Saved in this browser"}
+      </span>
+    );
+
+  // The settings drawn into their panel (a sheet on a phone), and the
+  // confirm dialogs: the same in both looks.
+  const overlays = (
+    <>
+      {authoring.settingsContainer
+        ? createPortal(
+            <QuizSettingsBody
+              required={required}
+              whereItStands={whereItStands}
+              visibility={visibility}
+              freePreview={freePreview}
+              rules={rules}
+              rulesStatus={
+                authoring.quizId && onLesson ? (
+                  <AutoSaveIndicator
+                    status={authoring.assignmentSaveStatus}
+                    saveMode={authoring.saveMode}
+                  />
+                ) : null
+              }
+              actions={
+                detach || remove ? (
+                  <>
+                    {detach}
+                    {remove}
+                  </>
+                ) : null
+              }
+            />,
+            authoring.settingsContainer,
+          )
+        : null}
+      <QuizConfirmModals authoring={authoring} />
+    </>
+  );
+
+  if (phone) {
+    return (
+      <QuizPhoneLook
+        authoring={authoring}
+        surfaceRef={surfaceRef}
+        ready={ready}
+        published={published}
+        draftLabel={draftWord}
+        unpublishedChanges={unpublishedChanges}
+        totalPoints={totalPoints}
+        saveStatus={saveStatus}
+        detailsOpen={detailsOpen}
+        onToggleDetails={() => setDetailsOpen((was) => !was)}
+        questions={sheetQuestions}
+        jumpRows={jumpRows}
+        onEdit={(questionId) => {
+          const question = authoring.editableQuestions.find(
+            (item) => item.id === questionId,
+          );
+          if (question) authoring.handleToggleExpandQuestion(question);
+        }}
+        onJump={jump}
+        openQuestion={openQuestion}
+        primaryAction={primaryAction}
+        secondaryAction={secondaryAction}
+        overlays={overlays}
+      />
+    );
+  }
+
   return (
-    <div data-quiz-surface="" className="text-(--text)">
+    <div ref={surfaceRef} data-quiz-surface="" className="text-(--text)">
       <QuizPartHeader
         title={authoring.quizTitle}
+        titleEditPath={
+          authoring.saveMode === "page" && authoring.quizId
+            ? `quiz:${authoring.quizId}.title`
+            : undefined
+        }
         titlePlaceholder={authoring.lessonTitle || "Untitled quiz"}
         titleEditable={authoring.editsDetails}
         onTitleChange={(value) => {
@@ -368,21 +616,16 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
           if (authoring.quizId) authoring.scheduleAutoSaveDetails(value);
         }}
         onTitleBlur={() => {
-          if (authoring.quizId) authoring.flushDetailsPersistence();
+          if (authoring.saveMode === "page") authoring.finishQuizTitle();
+          else if (authoring.quizId) authoring.flushDetailsPersistence();
         }}
+        onTitleEscape={authoring.escapeQuizTitle}
         published={published}
+        draftLabel={draftWord}
         questionCount={authoring.editableQuestions.length}
         points={totalPoints}
         unpublishedChanges={unpublishedChanges}
-        saveStatus={
-          authoring.quizId ? (
-            <AutoSaveIndicator status={authoring.detailsSaveStatus} />
-          ) : authoring.createSaveStatus ? (
-            <AutoSaveIndicator status={authoring.createSaveStatus} />
-          ) : (
-            <span role="status">Saved in this browser</span>
-          )
-        }
+        saveStatus={saveStatus}
         previewHref={authoring.previewHref}
         detailsToggle={
           <QuizDetailsToggle
@@ -405,57 +648,18 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         {ready ? (
           <>
             <QuizDetailsFold id={detailsId} open={detailsOpen}>
-              <div
-                inert={!authoring.editsDetails}
-                className={`grid gap-3.5 ${authoring.editsDetails ? "" : "opacity-60"}`}
-              >
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
-                    Description
-                  </span>
-                  <textarea
-                    value={authoring.description}
-                    onChange={(event) => {
-                      authoring.setDescription(event.target.value);
-                      if (authoring.quizId) {
-                        authoring.scheduleAutoSaveDetails(
-                          undefined,
-                          event.target.value,
-                        );
-                      }
-                    }}
-                    onBlur={() => {
-                      if (authoring.quizId) authoring.flushDetailsPersistence();
-                    }}
-                    rows={2}
-                    className={`${textareaClass} w-full resize-y`}
-                    placeholder="What this quiz checks, in one line"
-                  />
-                </label>
-                <div>
-                  <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
-                    Instructions
-                  </span>
-                  <QuizRichTextField
-                    label="Quiz instructions"
-                    value={authoring.instructions}
-                    onChange={(val) => {
-                      authoring.setInstructions(val);
-                      if (authoring.quizId) {
-                        authoring.scheduleAutoSaveDetails(
-                          undefined,
-                          undefined,
-                          val,
-                        );
-                      }
-                    }}
-                    documentId={`quiz-${authoring.quizId ?? "draft"}-instructions`}
-                    placeholder="How to take it, for example: choose one answer for each question"
-                    minHeight="min-h-20"
-                  />
-                </div>
-              </div>
+              <QuizDetailsFields authoring={authoring} />
             </QuizDetailsFold>
+
+            {authoring.editableQuestions.length ? (
+              <QuizSwitcher
+                triggerLabel="Jump to a question"
+                listLabel="Questions in this quiz"
+                quizzes={jumpRows}
+                currentId={authoring.editingQuestionId}
+                onSelect={jump}
+              />
+            ) : null}
 
             {authoring.editableQuestions.length ? (
               <QuizSummaryStrip
@@ -464,6 +668,9 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
                 mustKnow={mustKnow}
                 required={onLesson ? authoring.required : undefined}
                 needsWork={needsWork}
+                onNeedsWork={
+                  firstNeedingWork ? () => jump(firstNeedingWork.id) : undefined
+                }
               />
             ) : null}
 
@@ -508,18 +715,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
                 disabled={authoring.create.isPending}
                 onAdd={authoring.handleAddNewQuestion}
               >
-                {authoring.aiAvailable &&
-                authoring.effectiveCourseId &&
-                authoring.effectiveLessonId ? (
-                  <QuizAiWriter
-                    courseId={authoring.effectiveCourseId}
-                    lessonId={authoring.effectiveLessonId}
-                    existingPrompts={authoring.editableQuestions.map(
-                      (question) => question.prompt,
-                    )}
-                    onResult={(result) => void authoring.addAiQuestions(result)}
-                  />
-                ) : null}
+                <QuizAiWriterBlock authoring={authoring} />
               </AddQuestionChoices>
             ) : null}
           </>
@@ -527,32 +723,7 @@ export function QuizPartLook({ authoring }: { authoring: QuizAuthoring }) {
         <QuizAlerts authoring={authoring} />
       </div>
 
-      {authoring.settingsContainer
-        ? createPortal(
-            <QuizSettingsBody
-              required={required}
-              whereItStands={whereItStands}
-              visibility={visibility}
-              freePreview={freePreview}
-              rules={rules}
-              rulesStatus={
-                authoring.quizId && onLesson ? (
-                  <AutoSaveIndicator status={authoring.assignmentSaveStatus} />
-                ) : null
-              }
-              actions={
-                detach || remove ? (
-                  <>
-                    {detach}
-                    {remove}
-                  </>
-                ) : null
-              }
-            />,
-            authoring.settingsContainer,
-          )
-        : null}
-      <QuizConfirmModals authoring={authoring} />
+      {overlays}
     </div>
   );
 }

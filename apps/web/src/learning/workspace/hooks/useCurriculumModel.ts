@@ -74,6 +74,7 @@ export interface UseCurriculumModelResult {
         courseId: string;
         quizTitle: string;
         maxAttempts: number;
+        passPercentage: number;
         activeAttemptId: null;
         attemptCount: number;
         bestScore: null;
@@ -230,6 +231,7 @@ export function useCurriculumModel({
           courseId: foundCourse.courseId,
           quizTitle: foundCourse.quizTitle,
           maxAttempts: foundCourse.maxAttempts,
+          passPercentage: foundCourse.passPercentage,
           activeAttemptId: null,
           attemptCount: 0,
           bestScore: null,
@@ -255,7 +257,13 @@ export function useCurriculumModel({
   const hasQuizContent =
     Boolean(currentQuizAssignment) ||
     (isDedicatedQuizLesson && !currentLessonUuid);
-  const showingQuiz = activeLessonView === "quiz";
+  // A quiz lesson has no video, so it opens on its quiz (unless the notes are
+  // open). Clicking it in the list already did; a link straight to it (no
+  // `?view=quiz`) used to land on the video view and say "No video".
+  const showingQuiz =
+    activeLessonView === "quiz" ||
+    (activeLessonView !== "notes" &&
+      curriculumLessonsById.get(selectedLesson)?.[5] === "quiz");
   const showingNotes = activeLessonView === "notes";
   const isQuizLesson = showingQuiz;
 

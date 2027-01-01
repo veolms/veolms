@@ -259,6 +259,36 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: 7 * DAY,
     collapse: false,
   },
+  "chat.task_reminder": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: true,
+  },
+  "chat.task_assigned": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.assigned": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.commented": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.done": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
+  "task.reminder": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
+    collapse: true,
+  },
   "chat.platform_restriction": {
     androidChannelId: "moderation_updates",
     ttlSeconds: 7 * DAY,
@@ -284,6 +314,11 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: 7 * DAY,
     collapse: false,
   },
+  "whatsapp.message_received": {
+    androidChannelId: "support_replies",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
   "auth.mfa_enabled": {
     androidChannelId: "account_security",
     ttlSeconds: 7 * DAY,
@@ -292,6 +327,16 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
   "auth.passkey_added": {
     androidChannelId: "account_security",
     ttlSeconds: 7 * DAY,
+    collapse: false,
+  },
+  "auth.ai_app_connected": {
+    androidChannelId: "account_security",
+    ttlSeconds: 7 * DAY,
+    collapse: false,
+  },
+  "ai.confirm_asked": {
+    androidChannelId: "study_reminders",
+    ttlSeconds: DAY,
     collapse: false,
   },
   "auth.session_revoked": {

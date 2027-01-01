@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
+import { getOfflineDataProvider } from "@veolms/web-core";
 import { getApiError } from "../lib/api-error";
-import { startFileDownload } from "../lib/save-file";
+import { isNetworkFailure } from "../lib/offline-data";
+import { saveBlob, startFileDownload } from "../lib/save-file";
 import { coursesService } from "../services/courses";
 
 /**
@@ -10,7 +12,12 @@ import { coursesService } from "../services/courses";
  * apart from "failed".
  */
 export type LessonResourceDownloadStatus =
-  "downloading" | "done" | "failed" | "signInRequired" | "accessRequired";
+  | "downloading"
+  | "done"
+  | "failed"
+  | "needsInternet"
+  | "signInRequired"
+  | "accessRequired";
 
 export interface DownloadableLessonResource {
   id: string;
@@ -53,6 +60,14 @@ export function useLessonResourceDownloads({
         setStatus("done");
         return true;
       } catch (error: unknown) {
+        if (isNetworkFailure(error)) {
+          const kept = await getOfflineDataProvider()
+            ?.lessonResource?.(courseKey, lessonNumber, resource.id)
+            .catch(() => null);
+          if (kept) saveBlob(kept.blob, kept.fileName);
+          setStatus(kept ? "done" : "needsInternet");
+          return Boolean(kept);
+        }
         // Only the two refusals that mean "this is not yours yet"; any
         // other 403 (a two-factor step, say) is not an enrolment matter.
         const { status, code } = getApiError(error);

@@ -9,6 +9,8 @@ import type {
   NoteQuiz,
   NoteQuizCheckRequest,
   NoteQuizCheckResponse,
+  RestoreNotesRequest,
+  RestoreResult,
   SaveLessonNoteRequest,
 } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
@@ -57,8 +59,24 @@ export const lessonNotesService = {
     ),
 
   /** Deletes the notes: the draft and the published copy. */
-  deleteNotes: (courseId: string, lessonId: string): Promise<unknown> =>
-    api.delete(`${ownerNotesPath(courseId, lessonId)}/draft`),
+  deleteNotes: (
+    courseId: string,
+    lessonId: string,
+  ): Promise<{ success: true; deletedAt: string | null }> =>
+    api.delete<{ success: true; deletedAt: string | null }>(
+      `${ownerNotesPath(courseId, lessonId)}/draft`,
+    ),
+
+  /** Restores previously deleted notes at `deletedAt`. */
+  restoreNotes: (
+    courseId: string,
+    lessonId: string,
+    body: RestoreNotesRequest,
+  ): Promise<RestoreResult> =>
+    api.post<RestoreResult>(
+      `${ownerNotesPath(courseId, lessonId)}/restore`,
+      body,
+    ),
 
   /**
    * Brings one picture of a Notion paste over: the server fetches it from

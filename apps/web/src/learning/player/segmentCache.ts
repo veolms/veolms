@@ -1,3 +1,7 @@
+import {
+  pathTokenCacheKey,
+  replacedFolders,
+} from "@veolms/video-player/hls-inline-manifest";
 import { onShakaRuntimeLoaded } from "@veolms/video-player/shaka-runtime-hooks";
 import {
   bytesShortForSegment,
@@ -8,6 +12,7 @@ import {
 } from "./segmentCacheBudget";
 import {
   clearSegmentIndex,
+  lessonManifests,
   listLessonSegments,
   listLessons,
   openSegmentIndex,
@@ -43,7 +48,8 @@ import {
  * same for everyone, so they are not tied to an account. Which are kept is
  * listed in IndexedDB by lesson (segmentCacheIndex.ts); past the device's
  * budget (segmentCacheBudget.ts) whole lessons go, least recently opened
- * first, never one in use.
+ * first, never one in use. A lesson published again plays from a new
+ * folder; what was kept of its old one goes soon after it is opened.
  */
 
 const CACHE_NAME = "veolms-video-segments-v1";
@@ -64,10 +70,11 @@ const available = () =>
 let cachePromise: Promise<Cache> | null = null;
 const openCache = () => (cachePromise ??= window.caches.open(CACHE_NAME));
 
-/** A segment's address without its token, or null when it is not one. */
+/** A segment's address without its token's expiry, or null when it is not one. */
 function segmentCacheKey(uri: string): string | null {
   try {
-    const url = new URL(uri);
+    // A Veo Media token sits in the path (`/t/<token>/`).
+    const url = new URL(pathTokenCacheKey(uri));
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     for (const name of TOKEN_PARAMETERS) url.searchParams.delete(name);
     url.hash = "";
@@ -129,7 +136,34 @@ function noteLessonUsed(lessonKey: string) {
   notePlaying(lessonKey);
   if (touchedLessons.has(lessonKey)) return;
   touchedLessons.add(lessonKey);
-  void touchLesson(lessonKey);
+  const lesson = lessonOf(lessonKey);
+  void touchLesson(lessonKey, lesson?.lessonId);
+  if (lesson) {
+    scheduleReplacedRemoval(lesson.lessonId, lessonKey, lesson.askedAt);
+  }
+}
+
+/**
+ * The lesson the server said plays from this folder, and when it was asked;
+ * of two that share it, the one it answered for last.
+ */
+function lessonOf(
+  lessonKey: string,
+): { lessonId: string; askedAt: number } | undefined {
+  let found: { lessonId: string; askedAt: number } | undefined;
+  try {
+    for (const [lessonId, { manifestUrl, askedAt }] of lessonManifests) {
+      // Any file beside the manifest: a segment's address names the folder.
+      const beside = new URL("_/_", new URL(manifestUrl, location.href));
+      const key = segmentCacheKey(beside.href);
+      if (key && parseSegmentAddress(key)?.lessonKey === lessonKey) {
+        found = { lessonId, askedAt };
+      }
+    }
+  } catch {
+    // An address no segment sits beside.
+  }
+  return found;
 }
 
 let channel: BroadcastChannel | null = null;
@@ -151,6 +185,11 @@ function openChannel(): BroadcastChannel | null {
       typeof (data as { playing?: unknown }).playing === "string"
     ) {
       activeLessons.set((data as { playing: string }).playing, Date.now());
+    } else if (data && typeof data === "object" && "inUse" in data) {
+      const asked = data.inUse;
+      if (typeof asked === "string" && touchedLessons.has(asked)) {
+        channel?.postMessage({ playing: asked });
+      }
     }
   };
   return channel;
@@ -166,6 +205,72 @@ const totalBytes = (lessons: readonly LessonRow[]) =>
 
 /** A picture rendition (`360`, `stream_720p`, `h264/e01/1080`); audio is kept. */
 const isVideoRendition = (name: string) => renditionHeight(name) !== null;
+
+/**
+ * Removes a replaced folder: from the cache first, then from the list, so
+ * that after a tab closed half-way the next opening does it again. The cache
+ * itself says what it holds: a tab closed between keeping a piece and
+ * listing it left one that is on no list.
+ */
+async function dropReplaced(
+  lesson: LessonRow,
+  cache: Cache,
+  cachedUrls: readonly string[],
+): Promise<void> {
+  const deleteAll = (urls: readonly string[]) =>
+    Promise.all(urls.map((url) => cache.delete(url)));
+  const held = cachedUrls.filter((url) => url.startsWith(lesson.lessonKey));
+  await deleteAll(held);
+  const removed = await removeLesson(lesson.lessonKey);
+  await deleteAll(removed.filter((url) => !held.includes(url)));
+  noteBytesFreed(lesson.bytes || 0);
+}
+
+/** After a lesson's first segment: its picture and start come first. */
+const REPLACED_REMOVAL_DELAY_MS = 10_000;
+/** Other tabs have this long to say they have a folder open. */
+const IN_USE_ANSWER_MS = 1_000;
+
+/**
+ * Removes what is kept of the folders a lesson had before `current`. One
+ * open in any tab, however long ago it was played, stays: it goes the next
+ * time the lesson is opened.
+ */
+async function removeReplaced(
+  lessonId: string,
+  current: string,
+  askedAt: number,
+): Promise<void> {
+  const lessons = await listLessons();
+  const names = replacedFolders(lessons, lessonId, current, askedAt);
+  if (!names.length) return;
+  for (const name of names) openChannel()?.postMessage({ inUse: name });
+  await new Promise((resolve) => setTimeout(resolve, IN_USE_ANSWER_MS));
+  const cache = await openCache();
+  const cachedUrls = (await cache.keys()).map((request) => request.url);
+  for (const lesson of lessons) {
+    const { lessonKey } = lesson;
+    if (!names.includes(lessonKey)) continue;
+    if (inUse(lessonKey) || touchedLessons.has(lessonKey)) continue;
+    await dropReplaced(lesson, cache, cachedUrls);
+  }
+}
+
+function scheduleReplacedRemoval(
+  lessonId: string,
+  current: string,
+  askedAt: number,
+) {
+  setTimeout(() => {
+    const run = () =>
+      void removeReplaced(lessonId, current, askedAt).catch(() => undefined);
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(run, { timeout: 10_000 });
+    } else {
+      run();
+    }
+  }, REPLACED_REMOVAL_DELAY_MS);
+}
 
 /**
  * Brings the cache down to at most `limit` bytes; returns the bytes let go.
@@ -355,9 +460,91 @@ function withinLookupLimit<T>(promise: Promise<T>): Promise<T | null> {
   });
 }
 
+/** Segments being fetched and kept before a player asks, by cache key. */
+const preparing = new Map<
+  string,
+  { segment: Promise<ArrayBuffer | null>; stop: AbortController }
+>();
+/** Segments players are asking for or keeping now: how many, by cache key. */
+const playerHas = new Map<string, number>();
+
+/** Counts a segment in `playerHas`; returns what takes it out again. */
+function holdForPlayer(key: string): () => void {
+  playerHas.set(key, (playerHas.get(key) ?? 0) + 1);
+  return () => {
+    const left = (playerHas.get(key) ?? 1) - 1;
+    if (left > 0) playerHas.set(key, left);
+    else playerHas.delete(key);
+  };
+}
+
+/**
+ * Keeps a segment of a lesson about to be opened (prepareLessonStart.ts),
+ * unless it is kept already or a player is fetching it. A player that asks
+ * meanwhile waits for `download` rather than fetch the segment a second time;
+ * `stop` ends it when the player turns out to want another one.
+ */
+export async function prepareSegment(
+  uri: string,
+  stop: AbortController,
+  download: () => Promise<ArrayBuffer | null>,
+): Promise<void> {
+  const key = segmentCacheKey(uri);
+  if (!available() || !key || !parseSegmentAddress(key)) return;
+  if (!(await withinLookupLimit(openSegmentIndex()))) return;
+  const cache = await withinLookupLimit(openCache());
+  if (!cache) return;
+  // Undefined: not kept. Null: no answer in time, so nothing could be kept.
+  const hit = await withinLookupLimit(cache.match(key));
+  if (hit !== undefined || preparing.has(key) || playerHas.has(key)) return;
+  const segment = download().catch(() => null);
+  preparing.set(key, { segment, stop });
+  try {
+    const data = await segment;
+    if (data) await keepSegment(key, data);
+  } finally {
+    preparing.delete(key);
+  }
+}
+
+/**
+ * A player fetches `key` from the network: what is being prepared of that
+ * lesson in another quality is not what it plays, and would share its line.
+ * An earlier piece stays: the player may be about to ask for it again.
+ */
+function stopUnneeded(key: string) {
+  const wanted = parseSegmentAddress(key);
+  if (!wanted) return;
+  for (const [other, { stop }] of preparing) {
+    if (playerHas.has(other)) continue;
+    const address = parseSegmentAddress(other);
+    if (
+      address?.lessonKey === wanted.lessonKey &&
+      isVideoRendition(address.rendition) ===
+        isVideoRendition(wanted.rendition) &&
+      address.rendition !== wanted.rendition
+    ) {
+      stop.abort();
+    }
+  }
+}
+
 /** A kept segment's body, or null. */
 async function readSegment(key: string): Promise<ArrayBuffer | null> {
   try {
+    const underWay = preparing.get(key);
+    if (underWay) {
+      const prepared = await underWay.segment;
+      // Stopped: not kept either, so straight to the network.
+      if (!prepared) {
+        stats.misses += 1;
+        return null;
+      }
+      stats.hits += 1;
+      stats.bytesFromCache += prepared.byteLength;
+      // A copy: the player may hand its own over to a worker.
+      return prepared.slice(0);
+    }
     // Without the list, what is kept could not be kept in check.
     if (!(await withinLookupLimit(openSegmentIndex()))) return null;
     const hit = await withinLookupLimit(
@@ -414,7 +601,10 @@ async function putSegment(
 }
 
 /** Keeps a segment just received from the network. */
-function keepSegment(key: string, data: ArrayBuffer | ArrayBufferView) {
+async function keepSegment(
+  key: string,
+  data: ArrayBuffer | ArrayBufferView,
+): Promise<void> {
   const bytes = data.byteLength;
   if (!bytes) return;
   stats.bytesFromNetwork += bytes;
@@ -427,7 +617,7 @@ function keepSegment(key: string, data: ArrayBuffer | ArrayBufferView) {
   const body = new Blob([data as BlobPart], {
     type: "application/octet-stream",
   });
-  void (async () => {
+  await (async () => {
     if (!(await openSegmentIndex())) return;
     if (!(await makeRoomFor(bytes))) {
       stats.skippedForReserve += 1;
@@ -461,6 +651,7 @@ interface ShakaResponseLike {
 }
 
 interface AbortableOperationLike {
+  finally: (onFinal: () => void) => AbortableOperationLike;
   chain: (
     onSuccess: (value: unknown) => unknown,
     onError?: (error: unknown) => unknown,
@@ -491,9 +682,10 @@ interface ShakaNamespaceLike {
     };
   };
   util?: {
-    AbortableOperation?: {
-      notAbortable?: (promise: Promise<unknown>) => AbortableOperationLike;
-    };
+    AbortableOperation?: new (
+      promise: Promise<unknown>,
+      onAbort: () => Promise<void>,
+    ) => AbortableOperationLike;
   };
 }
 
@@ -501,14 +693,14 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
   const fetchPlugin = shaka.net?.HttpFetchPlugin;
   const base = fetchPlugin?.parse;
   const AbortableOperation = shaka.util?.AbortableOperation;
-  const notAbortable = AbortableOperation?.notAbortable;
-  if (!fetchPlugin || !base || base.__veoSegmentCache || !notAbortable) {
+  if (!fetchPlugin || !base || base.__veoSegmentCache || !AbortableOperation) {
     return;
   }
   const fetchAndKeep = (
     key: string | null,
     args: Parameters<SchemePlugin>,
   ): AbortableOperationLike => {
+    if (key) stopUnneeded(key);
     const operation = base(...args);
     if (!key) return operation;
     return operation.chain((value) => {
@@ -517,7 +709,7 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
         !response.fromCache &&
         (response.status === undefined || response.status === 200)
       ) {
-        keepSegment(key, response.data);
+        void keepSegment(key, response.data).finally(holdForPlayer(key));
       }
       return response;
     });
@@ -531,9 +723,10 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
     const key = isSegment ? segmentCacheKey(uri) : null;
     if (!key) return base(...args);
     // Looked up first; a segment that is not there, or cannot be read, is
-    // fetched as before. Only the network request can be aborted.
-    return notAbortable
-      .call(AbortableOperation, readSegment(key))
+    // fetched as before. Aborting waits for nothing: Shaka leaves a lesson
+    // only once its requests have ended.
+    const release = holdForPlayer(key);
+    return new AbortableOperation(readSegment(key), () => Promise.resolve())
       .chain((data) =>
         data
           ? {
@@ -547,7 +740,8 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
               timeMs: 0,
             }
           : fetchAndKeep(key, args),
-      );
+      )
+      .finally(release);
   };
   plugin.__veoSegmentCache = true;
   fetchPlugin.parse = plugin;

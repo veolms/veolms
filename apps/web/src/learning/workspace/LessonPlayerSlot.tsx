@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { CSSProperties } from "react";
+import { LoadError } from "../../components/LoadError";
+import { getApiError } from "../../lib/api-error";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { LessonVideoPlayer } from "../player/LessonVideoPlayer";
 import { LessonPlayerChromePlaceholder } from "../player/LessonPlayerChromePlaceholder";
@@ -54,6 +56,7 @@ export interface LessonPlayerSlotProps {
         courseId: string;
         quizTitle: string;
         maxAttempts: number;
+        passPercentage: number;
         activeAttemptId: null;
         attemptCount: number;
         bestScore: null;
@@ -69,6 +72,10 @@ export interface LessonPlayerSlotProps {
   nextLessonId: number | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
   quizAssignmentLoading: boolean;
+  /** The learner's own quiz list has answered: attempts are known. */
+  quizAssignmentsAnswered: boolean;
+  quizAssignmentsFailed: boolean;
+  onRetryQuizAssignments: (() => void) | undefined;
   courseQuizAssignments: ReturnType<typeof useCourseQuizAssignments>;
   isDedicatedQuizLesson: boolean;
   hasLessonQuiz: (lessonNumber: number) => boolean;
@@ -106,6 +113,9 @@ export function LessonPlayerSlot({
   nextLessonId,
   onSelectLesson,
   quizAssignmentLoading,
+  quizAssignmentsAnswered,
+  quizAssignmentsFailed,
+  onRetryQuizAssignments,
   courseQuizAssignments,
   isDedicatedQuizLesson,
   hasLessonQuiz,
@@ -130,6 +140,18 @@ export function LessonPlayerSlot({
       .getElementById(LESSON_TITLE_TRIGGER_ID)
       ?.focus({ preventScroll: true });
   }, [showingNotes]);
+  // Not a refusal (4xx): the quiz may be theirs, it could not be asked for.
+  const quizFailed =
+    courseQuizAssignments.isError &&
+    !courseQuizAssignments.data &&
+    getApiError(courseQuizAssignments.error).status >= 500;
+  // The quiz is drawn only once the learner's own attempts are known. The
+  // course's list carries none, and the panel starts an attempt by itself
+  // when it is told there are none.
+  const quizLoading =
+    quizAssignmentLoading ||
+    courseQuizAssignments.isLoading ||
+    Boolean(currentQuizAssignment);
   // prettier-ignore
   return (
     <div
@@ -145,20 +167,26 @@ export function LessonPlayerSlot({
       // covered. It never shrinks: on a phone its column scrolls, and the
       // overflow a minimize swipe puts on it would otherwise let it shrink
       // to nothing, hiding the player positioned on it mid-swipe.
-      className={`learning-workspace__player-wrap shrink-0 ${stickyPlayer ? "z-40 has-[[data-learning-player-shortened]]:sticky! has-[[data-learning-player-shortened]]:top-0" : ""}`}
+      // In the iOS app the phone's status bar sits over the top of the
+      // slot: a black band of that height (a border, as the slot's own
+      // background is kept transparent) puts the video and its controls
+      // below it, and the band stays above the video when it sticks.
+      className={`learning-workspace__player-wrap shrink-0 max-[640px]:border-t-(length:--app-inset-top) max-[640px]:border-t-black ${stickyPlayer ? "z-40 has-[[data-learning-player-shortened]]:sticky! has-[[data-learning-player-shortened]]:top-0 has-[[data-learning-player-held]]:sticky! has-[[data-learning-player-held]]:top-0" : ""}`}
       data-learning-player-motion-target=""
     >
       {showingQuiz ? (
         // The quiz takes the video's place edge to edge, as the video
         // does. It used to sit in a padded box holding a second card.
         <div className="w-full min-w-0">
-          {currentQuizAssignment ? (
+          {currentQuizAssignment && quizAssignmentsAnswered ? (
             <Suspense
               // The screen the quiz shows first, so nothing loads twice.
               fallback={
                 <QuizStageMessage
                   lessonBadge={`Lesson ${selectedLesson} Quiz`}
-                  onBackToVideo={resumeLessonVideoPlayback}
+                  onBackToVideo={
+                    isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+                  }
                   role="status"
                   label="Loading quiz"
                   visual={
@@ -178,8 +206,12 @@ export function LessonPlayerSlot({
                 maxAttempts={currentQuizAssignment.maxAttempts}
                 attemptCount={currentQuizAssignment.attemptCount}
                 bestScore={currentQuizAssignment.bestScore}
+                passPercentage={currentQuizAssignment.passPercentage}
                 latestPassed={currentQuizAssignment.latestPassed}
-                onBackToVideo={resumeLessonVideoPlayback}
+                onBackToVideo={
+                  isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+                }
+                onQuizRemoved={resumeLessonVideoPlayback}
                 onPassed={() => updateSelectedLessonProgress(100)}
                 lessonBadge={`Lesson ${selectedLesson} Quiz`}
                 onContinueCourse={
@@ -192,35 +224,44 @@ export function LessonPlayerSlot({
                 }
               />
             </Suspense>
+          ) : quizAssignmentsFailed ||
+            (quizFailed && !quizAssignmentLoading) ? (
+            <QuizStageMessage
+              lessonBadge={`Lesson ${selectedLesson} Quiz`}
+              onBackToVideo={
+                isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
+              }
+            >
+              <LoadError
+                subject="this quiz"
+                message="Your answers and scores are safe. Check your connection and try again."
+                onRetry={() => {
+                  if (quizAssignmentsFailed) onRetryQuizAssignments?.();
+                  if (courseQuizAssignments.isError)
+                    void courseQuizAssignments.refetch();
+                }}
+              />
+            </QuizStageMessage>
           ) : (
             <QuizStageMessage
               lessonBadge={`Lesson ${selectedLesson} Quiz`}
-              onBackToVideo={resumeLessonVideoPlayback}
-              role={
-                quizAssignmentLoading || courseQuizAssignments.isLoading
-                  ? "status"
-                  : "alert"
+              onBackToVideo={
+                isDedicatedQuizLesson ? undefined : resumeLessonVideoPlayback
               }
-              label={
-                quizAssignmentLoading || courseQuizAssignments.isLoading
-                  ? "Loading quiz assignment"
-                  : undefined
-              }
+              role={quizLoading ? "status" : "alert"}
+              label={quizLoading ? "Loading quiz assignment" : undefined}
               visual={
-                quizAssignmentLoading ||
-                courseQuizAssignments.isLoading ? (
+                quizLoading ? (
                   <span className="text-(--muted)">
                     <LoadingSpinnerIcon size={26} />
                   </span>
                 ) : undefined
               }
               title={
-                quizAssignmentLoading || courseQuizAssignments.isLoading
-                  ? undefined
-                  : "This quiz is not available to you"
+                quizLoading ? undefined : "This quiz is not available to you"
               }
             >
-              {quizAssignmentLoading || courseQuizAssignments.isLoading
+              {quizLoading
                 ? null
                 : "It is not currently assigned to your course access."}
             </QuizStageMessage>
@@ -246,7 +287,7 @@ export function LessonPlayerSlot({
         </div>
       ) : isDedicatedQuizLesson && !hasLessonQuiz(selectedLesson) ? (
         <div className="w-full max-w-4xl mx-auto p-8 sm:p-12 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
             <Exam size={28} weight="duotone" />
           </div>
           <h2 className="text-base font-semibold text-(--text)">

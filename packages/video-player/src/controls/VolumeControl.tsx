@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  type CSSProperties,
-  type PointerEvent,
-} from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { usePlayerController } from "../react/context";
 import { useVolume } from "../react/usePlayerState";
 import { usePlayerTheme } from "../themes/PlayerThemeContext";
@@ -29,17 +24,11 @@ export function VolumeControl({
   const showPercent = Boolean(usePlayerTheme().chrome?.volumePercent);
   const groupRef = useRef<HTMLDivElement>(null);
   // Whatever changes the volume here, the player says it at the top
-  // (controller.showVolume), as it does for the Up and Down keys.
+  // (controller.showVolume), as it does for the Up and Down keys. It is the
+  // person's volume: the phone's media volume when the player has it.
   const changeVolume = (next: number) => {
-    controller.setVolume(next);
+    controller.setUserVolume(next);
     controller.showVolume(next);
-  };
-  const setVolumeFromPointer = (event: PointerEvent<HTMLInputElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (bounds.width <= 0) return;
-    changeVolume(
-      Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
-    );
   };
 
   useEffect(() => {
@@ -61,7 +50,7 @@ export function VolumeControl({
           ) * 100,
         ) / 100;
       if (nextVolume === displayedVolume) return;
-      controller.setVolume(nextVolume);
+      controller.setUserVolume(nextVolume);
       controller.showVolume(nextVolume, direction);
     };
 
@@ -92,7 +81,7 @@ export function VolumeControl({
         className={classNames(
           "player-volume-slider h-9 cursor-pointer accent-(--video-player-control-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text)",
           collapsible
-            ? "m-0 w-0 p-0 opacity-0 transition-[width,margin,opacity] duration-200 ease-out group-hover/volume:ml-1 group-hover/volume:mr-2 group-hover/volume:w-18 group-hover/volume:opacity-100 group-focus-within/volume:ml-1 group-focus-within/volume:mr-2 group-focus-within/volume:w-18 group-focus-within/volume:opacity-100"
+            ? "m-0 w-0 p-0 opacity-0 transition-[width,padding,opacity] duration-200 ease-out group-hover/volume:w-21 group-hover/volume:pr-2 group-hover/volume:pl-1 group-hover/volume:opacity-100 group-focus-within/volume:w-21 group-focus-within/volume:pr-2 group-focus-within/volume:pl-1 group-focus-within/volume:opacity-100"
             : "w-18",
         )}
         style={
@@ -101,7 +90,6 @@ export function VolumeControl({
           } as CSSProperties
         }
         onChange={(event) => changeVolume(event.currentTarget.valueAsNumber)}
-        onPointerDown={setVolumeFromPointer}
       />
       {showPercent ? (
         <span

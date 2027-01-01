@@ -100,10 +100,11 @@ function HeroLaptop({
 
 /**
  * The switch as a phone's hero corner: a target over the top right corner,
- * above the date's line, wherever the lamp's measurement would put it.
+ * above the date's line, wherever the lamp's measurement would put it. It
+ * starts below the status bar where the app draws edge to edge.
  */
 const phoneCornerSwitchClasses =
-  "max-sm:inset-auto! max-sm:top-0! max-sm:right-0! max-sm:block! max-sm:h-16! max-sm:w-24! max-sm:rounded-none! max-sm:rounded-bl-[2rem]!";
+  "max-sm:inset-auto! max-sm:top-(--app-inset-top)! max-sm:right-0! max-sm:block! max-sm:h-16! max-sm:w-24! max-sm:rounded-none! max-sm:rounded-bl-[2rem]!";
 
 /**
  * The lamp's switch, held over the lamp in the picture, and the mute button

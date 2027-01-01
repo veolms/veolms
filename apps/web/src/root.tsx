@@ -1,5 +1,12 @@
 import { OctopusIllustration } from "./components/OctopusIllustration";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   isRouteErrorResponse,
   Links,
@@ -34,18 +41,30 @@ import {
   installChunkReloadHandler,
   isChunkLoadError,
   reloadOnceForNewBuild,
+  takeWaitingBuild,
 } from "./lib/chunk-reload";
+import { onBackOnline } from "./lib/connection";
+import { useOnlineStatus } from "./lib/useOnlineStatus";
 import { QueryProvider } from "./providers/query-provider";
+import { KeptSubmits } from "./coding-practice/learner/KeptSubmits";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
+import {
+  hasActiveLessonVideoUpload,
+  subscribeLessonVideoUploads,
+} from "./store/lessonVideoUploads";
 import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadStart";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
+import { EditorTheme } from "./shell/EditorTheme";
+import { WaitingActions } from "./shell/WaitingActions";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
 import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
 import { getOutdatedBrowserScript } from "./shell/outdatedBrowser";
 import { getTrailingDotHostRedirectScript } from "./shell/trailingDotHost";
+import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
+import { opensLessonPlayer } from "./routing/routeAccess";
 import { getLessonMenuSectionBootstrapScript } from "./shell/lessonMenuEarlyState";
 import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEarlyState";
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
@@ -61,6 +80,7 @@ import { getCurriculumEarlyScrollScript } from "./learning/curriculumEarlyScroll
 import { getLessonPageEarlyStateScript } from "./learning/lessonPageEarlyState";
 import { getApiBaseUrl } from "./lib/api-client";
 import { markLessonPlaying } from "./lib/lesson-playing";
+import { markPageScrolling } from "./lib/page-scrolling";
 import { markSoftwareRendering } from "./lib/software-rendering";
 import { getReadingModeBootstrapScript } from "./reading-mode/readingModePreferences";
 import {
@@ -83,6 +103,7 @@ import {
 import { AuthPageFrame } from "./auth/AuthPageFrame";
 import { GlobalGoogleOneTap } from "./auth/GoogleOneTap";
 import { AnalyticsPageViews } from "./lib/AnalyticsPageViews";
+import { VisitCapture } from "./campaign/VisitCapture";
 import { AnalyticsIdentity } from "./lib/AnalyticsIdentity";
 import { NotificationTapHandler } from "./notifications/NotificationTapHandler";
 import { SystemBarsSync } from "./system-bars/SystemBarsSync";
@@ -95,6 +116,9 @@ import { getLoginDialogSnapshotScript } from "./auth/loginDialogSnapshot";
 import { getOauthPopupHandoffScript } from "./auth/oauthPopup";
 import { AppLoadingScreen } from "./bootstrap/AppLoadingScreen";
 import { getAppearanceBootstrapScript } from "./store/appearanceDefaults";
+import { getCustomThemeBootstrapScript } from "./custom-themes/customThemeBootstrap";
+import { getAppFontBootstrapScript } from "./settings/appFont";
+import { APP_FONT_FILES } from "./settings/appFontFiles";
 import {
   ACADEMY_THEME_VERSION,
   DEFAULT_ACADEMY_THEME,
@@ -133,6 +157,7 @@ const appearanceBootstrapScript = getAppearanceBootstrapScript({
   firstThemeId: DEFAULT_ACADEMY_THEME,
   themeVersion: ACADEMY_THEME_VERSION,
 });
+const customThemeBootstrapScript = getCustomThemeBootstrapScript();
 
 const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   lang: "en",
@@ -166,6 +191,14 @@ const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   "data-tab-navigation": "false",
 };
 
+// Marks a mounted page puts on the root and takes off as it closes. No head
+// script sets them, so the snapshot never takes them: after a crash on such a
+// page, the new Layout would otherwise write the mark back for good.
+const PAGE_OWNED_ATTRIBUTES = new Set([
+  "data-chat-page",
+  "data-course-wizard-active",
+]);
+
 type InitialLayoutDomState = {
   rootAttributes: Record<string, string>;
   rootStyle: Record<string, string>;
@@ -198,6 +231,7 @@ const getInitialLayoutDomState = (): InitialLayoutDomState => {
       }
       continue;
     }
+    if (PAGE_OWNED_ATTRIBUTES.has(attribute.name)) continue;
     rootAttributes[attribute.name === "class" ? "className" : attribute.name] =
       attribute.value;
   }
@@ -233,7 +267,13 @@ export function Layout({ children }: LayoutProps) {
   // The preference scripts run before hydration so they can prevent visual
   // flashes. Snapshot the already-mutated document into React's first render;
   // the server uses the deterministic defaults above.
-  const initialLayoutDomState = getInitialLayoutDomState();
+  //
+  // Once, never again. Pages mark the root while they are open (Chats takes
+  // the page's padding off with `data-chat-page`). Read again in the render
+  // that leaves such a page, the mark was still there, and React wrote it
+  // back after the page had removed it: Home and Discussions then had no
+  // space at their edges until a reload.
+  const [initialLayoutDomState] = useState(getInitialLayoutDomState);
 
   return (
     <html
@@ -347,11 +387,20 @@ export function Layout({ children }: LayoutProps) {
           dangerouslySetInnerHTML={{ __html: appearanceBootstrapScript }}
         />
         <script
+          dangerouslySetInnerHTML={{ __html: customThemeBootstrapScript }}
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: getAppFontBootstrapScript(APP_FONT_FILES),
+          }}
+        />
+        <script
           dangerouslySetInnerHTML={{ __html: getReadingModeBootstrapScript() }}
         />
         <script
           dangerouslySetInnerHTML={{ __html: getSurfaceDepthBootstrapScript() }}
         />
+        <script dangerouslySetInnerHTML={{ __html: getCutoutSideScript() }} />
         <script
           dangerouslySetInnerHTML={{ __html: getScrollbarBootstrapScript() }}
         />
@@ -503,11 +552,13 @@ function HydrationMarker() {
     registerSegmentCacheReclaimer();
     const cancelRenderingCheck = markSoftwareRendering(root);
     const stopMarkingLessonPlaying = markLessonPlaying(root);
+    const stopMarkingPageScrolling = markPageScrolling(root);
     // What "the app opens as it was left" kept on this device: no more.
     forgetDeviceCopies();
 
     return () => {
       stopMarkingLessonPlaying();
+      stopMarkingPageScrolling();
       cancelRenderingCheck();
       removeChunkReloadHandler();
       removeTabFocusListeners();
@@ -527,21 +578,44 @@ export function ErrorBoundary() {
   const error = useRouteError();
   const isStaleBuild = isChunkLoadError(error);
 
+  // Video uploads keep running behind this screen; reloading would lose them.
+  const uploading = useSyncExternalStore(
+    subscribeLessonVideoUploads,
+    () => hasActiveLessonVideoUpload(),
+    () => false,
+  );
+
+  // Without a connection no file loads: that is not an update.
+  const online = useOnlineStatus();
+  const offline = isStaleBuild && !online;
+
   useEffect(() => {
-    if (isStaleBuild) reloadOnceForNewBuild();
-  }, [isStaleBuild]);
+    if (!isStaleBuild || uploading) return undefined;
+    // Does nothing while offline: then it waits for the connection.
+    const reload = () => void reloadOnceForNewBuild();
+    reload();
+    return onBackOnline(reload);
+  }, [isStaleBuild, uploading]);
 
   const isNotFound = isRouteErrorResponse(error) && error.status === 404;
   const title = isNotFound
     ? "Page not found"
-    : isStaleBuild
-      ? "A new version is available"
-      : "Something went wrong";
+    : offline
+      ? "You're offline"
+      : isStaleBuild
+        ? "A new version is available"
+        : "Something went wrong";
   const message = isNotFound
     ? "The page you were looking for does not exist or has moved."
-    : isStaleBuild
-      ? "This tab was open during an update. Reload to continue."
-      : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
+    : offline
+      ? uploading
+        ? "This page needs a connection to open. Your video uploads are still running; this page reloads when they finish."
+        : "This page needs a connection to open. Reload once you're back online."
+      : isStaleBuild
+        ? uploading
+          ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
+          : "This tab was open during an update. Reload to continue."
+        : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
 
   return (
     <main className="grid min-h-dvh place-items-center bg-(--canvas) px-6 text-(--text)">
@@ -574,6 +648,25 @@ export function ErrorBoundary() {
   );
 }
 
+/**
+ * A new build that waited (see chunk-reload.ts) is loaded right after a
+ * change of page, when nothing would be lost by it.
+ */
+function NewBuildOnPageChange() {
+  const { pathname } = useLocation();
+  const shownRef = useRef(pathname);
+  useEffect(() => {
+    if (shownRef.current === pathname) return undefined;
+    shownRef.current = pathname;
+    // Not on the way into a lesson: its video is not there yet to be seen.
+    if (opensLessonPlayer(pathname)) return undefined;
+    // After the new page has taken over (a lesson leaves for its mini player).
+    const timer = window.setTimeout(takeWaitingBuild, 0);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+  return null;
+}
+
 export default function Root() {
   // Whatever the app cuts off with an ellipsis shows in full on hover.
   useTruncatedTextTitles();
@@ -581,13 +674,18 @@ export default function Root() {
   return (
     <QueryProvider>
       <HydrationMarker />
+      <NewBuildOnPageChange />
       <SessionInitializer>
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />
         <AnalyticsIdentity />
+        <VisitCapture />
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />
+        <EditorTheme />
+        <WaitingActions />
+        <KeptSubmits />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

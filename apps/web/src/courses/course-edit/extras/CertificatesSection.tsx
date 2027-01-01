@@ -45,11 +45,11 @@ export function CertificatesSection({
     >
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="m-0 flex items-center gap-2 text-[0.875rem] leading-snug font-semibold text-(--text)">
+          <p className="m-0 flex items-center gap-2 text-[calc(0.875rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)">
             Enable certificate
             {failedMark}
           </p>
-          <p className="m-0 mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+          <p className="m-0 mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
             Learners get a certificate when they finish enough lessons.
           </p>
         </div>
@@ -74,7 +74,7 @@ export function CertificatesSection({
               <CourseCertificateNote courseId={courseId} disabled={false} />
             </>
           ) : (
-            <p className="m-0 text-[0.8125rem] text-(--le-text-2)">
+            <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-2)">
               Save the course to set what learners must finish.
             </p>
           )}

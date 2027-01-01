@@ -544,6 +544,36 @@ await test("old answers scored by the rule are scored again; a total below the p
   assert.equal(after.length, before.length, "no notice is sent");
 });
 
+await test("a re-score keeps the pass mark the try was graded by, even after the teacher raises it", async () => {
+  await aiOff();
+  const { client, attempt, assignmentId } = await learnerOnQuiz(60);
+  const { result, writtenId } = await answerAndSubmit(client, attempt, RIGHT);
+  assert.equal(result.passed, true, "passed by the old rule at a mark of 60");
+  const raised = await admin.patch(`/v1/quiz-assignments/${assignmentId}`, {
+    passPercentage: 90,
+  });
+  assert.equal(raised.status, 200, JSON.stringify(raised.body));
+  await aiOn();
+  jevReplies = [{ score: 3, confidence: 0.97 }]; // 75%: 4.75 of 6 is 79%
+  const rescored = await grading().scoreAttempt(attempt.id, {
+    notify: false,
+    rescore: true,
+  });
+  assert.ok(rescored, "the attempt was scored again");
+  const read = await client.get<Result>(
+    `/v1/quiz-attempts/${attempt.id}/result`,
+  );
+  assert.equal(writtenOf(read.body.data!, writtenId).pointsAwarded, 3.75);
+  assert.equal(read.body.data!.passed, true, "79% still passes the mark of 60");
+  const row = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["is_passed", "pass_percentage"])
+    .where("id", "=", attempt.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(row.is_passed, true);
+  assert.equal(Number(row.pass_percentage), 60, "its own mark is kept");
+});
+
 await test("an attempt closed long after its deadline is still scored by AI, not by the old rule", async () => {
   await aiOn();
   const { client, attempt } = await learnerOnQuiz();

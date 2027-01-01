@@ -6,13 +6,17 @@ import {
   type QuizQuestionType,
 } from "@veolms/contracts";
 import { NumberTile } from "../../components/lesson-editor/NumberTile";
+import type { QuestionTextPart } from "../authoring/quizAuthoringModel";
 import { QUESTION_TYPE_LABELS } from "./AddQuestionChoices";
 import { CATEGORY_LOOK, CategoryBars } from "../categoryLook";
 
 export type SheetQuestion = {
   id: string;
   number: number;
+  /** The question as plain text. */
   prompt: string;
+  /** The same in pieces, so that code is drawn on its own lines. */
+  promptParts: QuestionTextPart[];
   questionType: QuizQuestionType;
   points: number;
   options: { id: string; text: string; isCorrect: boolean }[];
@@ -24,7 +28,8 @@ export type SheetQuestion = {
 
 // A click on one of these leaves the open question open.
 // `data-keeps-question-open`: the "Edit quiz" panel's "Close panel" and the
-// tab that reopens it (the question is still open when it comes back).
+// tab that reopens it (the question is still open when it comes back), and
+// the page's Undo and Redo (the value they put back shows in the open question).
 const FLOATING_PORTAL_SELECTOR =
   "[data-quiz-sheet-question], [data-quiz-add-question], [data-keeps-question-open], [role='listbox'], [role='menu'], [role='option'], [role='menuitem'], .cm-tooltip";
 
@@ -90,7 +95,7 @@ export function QuizReadingSheet({
   if (!questions.length) return null;
 
   return (
-    <ol className="m-0 grid list-none gap-2.5 p-0">
+    <ol className="m-0 grid list-none grid-cols-1 gap-2.5 p-0">
       {questions.map((question) => {
         const isEditing = question.id === editingId;
         const pointsLabel = `${question.points} ${question.points === 1 ? "pt" : "pts"}`;
@@ -102,7 +107,8 @@ export function QuizReadingSheet({
             <li
               key={key}
               ref={editingItemRef}
-              className="le-card rounded-xl bg-(--le-card) ring-[1.5px] ring-inset ring-(--accent)"
+              data-quiz-question-id={question.id}
+              className="le-card scroll-mt-24 rounded-xl bg-(--le-card) ring-[1.5px] ring-inset ring-(--accent)"
             >
               <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
                 <div className="flex items-center gap-2.5">
@@ -136,7 +142,11 @@ export function QuizReadingSheet({
         const title = question.prompt || "Untitled question";
 
         return (
-          <li key={key} className="le-card rounded-xl bg-(--le-card)">
+          <li
+            key={key}
+            data-quiz-question-id={question.id}
+            className="le-card scroll-mt-24 rounded-xl bg-(--le-card)"
+          >
             <button
               type="button"
               data-quiz-sheet-question=""
@@ -149,7 +159,22 @@ export function QuizReadingSheet({
               <div className="flex items-start gap-2.5">
                 <NumberTile n={question.number} size="sm" />
                 <span className="min-w-0 flex-1 pt-0.5 text-[0.90625rem] leading-snug font-semibold text-(--text)">
-                  {title}
+                  {question.promptParts.length
+                    ? question.promptParts.map((part, at) =>
+                        part.code ? (
+                          <code
+                            key={at}
+                            className="my-1.5 block font-mono text-[0.8125rem] font-normal wrap-break-word whitespace-pre-wrap"
+                          >
+                            {part.text}
+                          </code>
+                        ) : (
+                          <span key={at} className="block">
+                            {part.text}
+                          </span>
+                        ),
+                      )
+                    : title}
                 </span>
                 <span className="ml-auto flex shrink-0 items-center gap-2 pt-0.5 text-xs text-(--le-text-4)">
                   <span className="rounded-md bg-(--surface-strong) px-1.75 py-0.5 text-[0.71875rem] font-semibold text-(--le-text-2)">

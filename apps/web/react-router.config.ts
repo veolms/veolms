@@ -9,12 +9,16 @@ import {
 } from "./src/learning/prerenderLearningPaths";
 import { fetchStaticBuildApi } from "./src/routes/staticBuildApi";
 
+// Never list /editor/frame (or the other /editor pages) here: the Worker adds
+// the headers the VS Code panel needs only to pages it serves itself, and
+// prerendered pages bypass it (cloudflare/spa-fallback-worker.js).
 const staticApplicationPages = [
   "/",
   // Auth routes need to be prerendered as well. In the static production
   // build, an unprerendered auth URL falls back to `/` and therefore omits the
   // route-critical auth stylesheet from the document head.
   "/login",
+  "/setup",
   "/mfa-setup",
   "/register",
   "/auth/callback",

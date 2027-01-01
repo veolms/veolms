@@ -325,7 +325,14 @@ export function LiveStage({
             track={shareTrack}
             label={`${presenter.name || "Someone"} is presenting`}
             ratio={shareRatio}
-            onShape={(ratio) => setShareShape({ sid: shareSid, ratio })}
+            onShape={(ratio) =>
+              // The same shape again is no change, so nothing renders for it.
+              setShareShape((old) =>
+                old?.sid === shareSid && old.ratio === ratio
+                  ? old
+                  : { sid: shareSid, ratio },
+              )
+            }
           />
         )
       ) : speaker ? (
@@ -387,7 +394,9 @@ export function LiveStage({
             className={`grid shrink-0 gap-2 ${
               phone
                 ? "h-24 auto-cols-[minmax(0,1fr)] grid-flow-col"
-                : "w-62 auto-rows-[minmax(0,1fr)] content-center"
+                : // No row taller than its 16:9 tile, so the tiles sit together
+                  // in the middle of the column; many tiles shrink to fit.
+                  "w-62 auto-rows-[minmax(0,calc(var(--spacing)*62*9/16))] content-center"
             }`}
           >
             {side.map((participant) => cell(participant, true))}

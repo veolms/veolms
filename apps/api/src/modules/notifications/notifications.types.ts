@@ -14,6 +14,8 @@ export type NotificationTemplateKey =
   | "video.processing_failed"
   | "auth.mfa_enabled"
   | "auth.passkey_added"
+  | "auth.ai_app_connected"
+  | "ai.confirm_asked"
   | "auth.session_revoked"
   | "auth.account_deactivated"
   | "user.mentioned"
@@ -26,10 +28,23 @@ export type NotificationTemplateKey =
   | "moderation.report_resolved"
   | "support.reply_posted"
   | "support.ticket_created"
+  | "support.learner_replied"
+  | "whatsapp.message_received"
+  | "webhook.held"
+  | "veo_agent.failing"
+  | "veo_agent.takeover"
   | "access.validity_extended"
   | "support.assigned"
+  | "support.task_done"
   | "chat.mentioned"
   | "chat.platform_restriction"
+  | "chat.task_reminder"
+  | "chat.task_assigned"
+  | "task.assigned"
+  | "task.commented"
+  | "task.done"
+  | "task.reminder"
+  | "task.unassigned"
   | "quiz.attempt_passed"
   | "quiz.attempt_failed_final"
   | "quiz.assigned"
@@ -41,7 +56,8 @@ export type NotificationTemplateKey =
   | "workshop.recording_ready"
   | "workshop.updated"
   | "workshop.announced"
-  | "email.unsubscribed";
+  | "email.unsubscribed"
+  | "drm.watch_warning";
 
 export type NotificationTemplateData = Record<
   string,
@@ -125,14 +141,42 @@ export interface NotificationHandlerDependencies {
    * the certificates module.
    */
   autoIssueCertificate?(userId: string, courseId: string): Promise<void>;
+  /**
+   * Notes that a learner finished the whole course, if they now have. From
+   * the learning progress module.
+   */
+  noteCourseCompletion?(userId: string, courseId: string): Promise<void>;
   /** False keeps course-wide notifications off phones. */
   courseWidePush?: boolean;
   /** Everyone registered for a workshop, for its reminders. */
-  listWorkshopRegistrantUserIds?(workshopId: string): Promise<string[]>;
+  listWorkshopRegistrantUserIds?(
+    workshopId: string,
+    before?: { courseId: string | null; priceMinor: number | null },
+  ): Promise<string[]>;
+  /** False once a session was moved, cancelled or taken off the site. */
+  isWorkshopReminderCurrent?(reminder: {
+    workshopId: string;
+    sessionId: string;
+    startsAt: string;
+  }): Promise<boolean>;
+  /** The queued event being handled, as this worker claimed it. */
+  claim?: { eventId: string; lockedUntil: Date };
+  /**
+   * Lets a reminder that was not sent be queued again for the same start.
+   * False when it was not this worker's to drop, or is true again.
+   */
+  forgetWorkshopReminder?(claim: {
+    eventId: string;
+    lockedUntil: Date;
+  }): Promise<boolean>;
+  /** True once a meeting was called off: nobody is invited to it any more. */
+  isCancelledMeeting?(workshopId: string): Promise<boolean>;
   /** Every learner on the platform, for a workshop announced to everyone. */
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */
   listPermissionHolderUserIds?(permissionKey: string): Promise<string[]>;
+  /** False once the team has read a WhatsApp chat: no notice is needed. */
+  isWhatsAppChatUnread?(chatId: string): Promise<boolean>;
 }
 
 /** A chat message to push, with who should get it (from the chat module). */
@@ -172,6 +216,25 @@ export interface ChatMessagePush {
  */
 export interface ChatPushSource {
   resolveMessagePush(payload: unknown): Promise<ChatMessagePush | null>;
+  /**
+   * Of one chat's pushes held through a person's quiet hours, the one still
+   * worth sending: the newest they have not read and may still see, or null.
+   */
+  pickHeldPush(input: {
+    userId: string;
+    roomId: string;
+    pushes: readonly {
+      deliveryId: string;
+      messageId: string;
+      senderId: string;
+    }[];
+  }): Promise<HeldChatPick | null>;
+}
+
+export interface HeldChatPick {
+  deliveryId: string;
+  /** The message as it is now, for this one person. */
+  message: ChatMessagePush;
 }
 
 export const CHAT_MESSAGE_SENT_EVENT = "chat.message_sent";

@@ -4,12 +4,17 @@ import { hydrateRoot } from "react-dom/client";
 import { HydratedRouter } from "react-router/dom";
 import { prepareDocumentForHydration } from "./bootstrap/documentHydration";
 import { clearOversizedCookies } from "./bootstrap/oversizedCookies";
+import { seedCustomThemeFromBootstrap } from "./custom-themes/customThemeBootstrap";
+import "./shell/embedMode";
 import { markAppStarted } from "./bootstrap/bootWatchdog";
+import { installScreenLockGuard } from "./components/video/screenLockGuard";
+import { handAddressDownFromLayers } from "./navigation/useBackDismiss";
 import {
   loginDialogBody,
   preloadPrerenderedBodies,
 } from "./routing/prerenderedBodies";
 import { warmPageOpenedByAddress } from "./routing/staffPageBodies";
+import { holdShortcutsWhileTyping } from "./typingQuietTime";
 
 // Every file the app starts with is in: the head's watchdog stands down
 // (bootstrap/bootWatchdog.ts).
@@ -18,6 +23,19 @@ markAppStarted();
 // Before the first API call: an overgrown cookie jar made every call fail
 // (see bootstrap/oversizedCookies.ts).
 clearOversizedCookies();
+
+// Ahead of every listener on the window (see components/video/screenLockGuard.ts).
+installScreenLockGuard();
+
+// Before anything listens for shortcuts (see typingQuietTime.ts).
+holdShortcutsWhileTyping();
+
+// Before the router listens to Back (see navigation/useBackDismiss.ts).
+handAddressDownFromLayers();
+
+// The head painted the account's custom theme before React started; seed the
+// store with that validated handoff before hydration so the shell sees it.
+seedCustomThemeFromBootstrap();
 
 const hydrateApplication = () => {
   // Extensions such as Dark Mode mutate the SSR document at document_start

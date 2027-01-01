@@ -15,7 +15,7 @@ import { CodeIcon } from "@phosphor-icons/react/Code";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { FunctionIcon } from "@phosphor-icons/react/Function";
 import { KeyIcon } from "@phosphor-icons/react/Key";
-import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
+import { SignpostIcon } from "@phosphor-icons/react/Signpost";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { RocketIcon as Rocket } from "@phosphor-icons/react/Rocket";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
@@ -52,8 +52,8 @@ import { AiAssist } from "./AiAssist";
 import { checkHasProblems, describeCheck } from "./aiCheckReport";
 import { hasAnswer, runInputFor } from "./answer";
 import { LabSettingsTab } from "./LabSettingsTab";
-import { AnswerTab } from "./AnswerTab";
-import { CasesTable } from "./CasesTable";
+import { AnswerTab, SlowAnswer } from "./AnswerTab";
+import { CasesTable, type SwitchedTests } from "./CasesTable";
 import { CheckSummary } from "./CheckSummary";
 import { HintsEditor } from "./ExtrasEditors";
 import { EditorialTab } from "./EditorialTab";
@@ -75,7 +75,7 @@ const TAB_TILES: Record<EditorTab, { colour: TileColour; icon: Icon }> = {
   starter: { colour: "teal", icon: CodeIcon },
   answer: { colour: "green", icon: KeyIcon },
   tests: { colour: "violet", icon: TestTubeIcon },
-  hints: { colour: "amber", icon: LightbulbIcon },
+  hints: { colour: "teal", icon: SignpostIcon },
   editorial: { colour: "indigo", icon: BookOpenTextIcon },
   details: { colour: "slate", icon: SlidersHorizontalIcon },
 };
@@ -301,8 +301,23 @@ export function ExerciseWorkbench({
   onAiReplaced,
 }: ExerciseWorkbenchProps) {
   const ids = useId();
-  const { form, change, saveState, saveError, saveNow } =
-    useExerciseForm(exercise);
+  const [switchedTests] = useState<SwitchedTests>(() => new Map());
+  const {
+    form,
+    change,
+    saveState: ownSaveState,
+    saveError,
+    saveNow,
+    finalizeHistory,
+    clearPending,
+    titleBox,
+  } = useExerciseForm(exercise);
+  // This lab's own state: the header speaks for the rest of the page.
+  const saveState = ownSaveState;
+  // The page's Save answers a restore notice as Keep, so a save that did not
+  // go is a failed one.
+  const notSavedWords =
+    "Your changes could not be saved. Check the connection and try again.";
   const courseId = exercise.assignments[0]?.courseId ?? "";
   const previewAssignment = exercise.assignments[0]?.id ?? null;
   /**
@@ -312,15 +327,26 @@ export function ExerciseWorkbench({
    */
   const tryAsStudent = async () => {
     if (!previewAssignment) return;
+    setSaveNote(null);
+    setPublishError(null);
     const tab = window.open("about:blank", "_blank");
-    const saved = await saveNow();
+    const result = await saveNow();
+    const saved = result === "cancelled" ? null : result;
     const url = `/practice/${encodeURIComponent(courseId)}/${encodeURIComponent(previewAssignment)}?preview=1`;
-    if (!tab) {
-      if (saved) window.location.assign(url);
+    if (!saved) {
+      tab?.close();
+      // A Cancel is the person's own choice: said calmly, not as an error.
+      if (result === "cancelled") {
+        setSaveNote("Not saved, so the student view did not open.");
+      } else {
+        setPublishError(
+          "Your changes could not be saved, so the student view did not open.",
+        );
+      }
       return;
     }
-    if (!saved) {
-      tab.close();
+    if (!tab) {
+      window.location.assign(url);
       return;
     }
     tab.opener = null;
@@ -347,6 +373,8 @@ export function ExerciseWorkbench({
   const [checkReport, setCheckReport] = useState<RunReport | null>(null);
   const [answerReport, setAnswerReport] = useState<RunReport | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
+  /** A calm line: Save's question was answered with Cancel. */
+  const [saveNote, setSaveNote] = useState<string | null>(null);
 
   const editable = exercise.editable;
   const isDraft = !editable.publishedAt;
@@ -367,13 +395,14 @@ export function ExerciseWorkbench({
   const check = async (andPublish: boolean, anyway = false) => {
     setChecking(true);
     setPublishError(null);
+    setSaveNote(null);
     setHeldBack(false);
     try {
       const saved = await saveNow();
+      // Cancel on Save's question: nothing is checked, nothing is wrong.
+      if (saved === "cancelled") return;
       if (!saved) {
-        setPublishError(
-          "Your changes could not be saved. Check the connection and try again.",
-        );
+        setPublishError(notSavedWords);
         return;
       }
       // Without tests there is nothing to check: learners run their code
@@ -390,6 +419,7 @@ export function ExerciseWorkbench({
             starterFailed: false,
           },
         });
+        finalizeHistory();
         onPublished?.();
         return;
       }
@@ -441,6 +471,7 @@ export function ExerciseWorkbench({
           scriptTests,
         },
       });
+      finalizeHistory();
       onPublished?.();
     } catch (error) {
       setPublishError(getApiError(error).message);
@@ -461,11 +492,11 @@ export function ExerciseWorkbench({
   }, [autoCheck]);
 
   const reviseWithAi = async (instruction: string | null) => {
+    setSaveNote(null);
     const saved = await saveNow();
+    if (saved === "cancelled") return;
     if (!saved) {
-      setPublishError(
-        "Your changes could not be saved. Check the connection and try again.",
-      );
+      setPublishError(notSavedWords);
       return;
     }
     const report = describeCheck(checkReport, answerReport);
@@ -588,6 +619,14 @@ export function ExerciseWorkbench({
           code checked.
         </p>
       ) : null}
+      {saveNote ? (
+        <p
+          role="status"
+          className="rounded-xl bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-4 py-3 text-sm text-(--text-secondary)"
+        >
+          {saveNote}
+        </p>
+      ) : null}
       {publishError ? (
         <p
           role="alert"
@@ -662,23 +701,27 @@ export function ExerciseWorkbench({
               )}
               {tab === "details" ? (
                 <LabSettingsTab
-                  exerciseId={exercise.id}
+                  exercise={exercise}
                   form={form}
                   change={change}
+                  titleBox={titleBox}
                   onDeleted={onDeleted}
+                  onClearPending={clearPending}
                 />
               ) : (
                 <div className="grid gap-4 p-4.5">
                   {tab === "statement" ? (
-                    <LessonDescriptionEditor
-                      id={`practice-statement-${exercise.id}`}
-                      label="Problem statement"
-                      placeholder="Describe the task like a README: what to build, the rules, and examples. Headings, lists and code blocks work."
-                      value={form.statement}
-                      onChange={(statement) => change({ statement })}
-                      maxLength={CODING_LIMITS.maxStatementChars}
-                      toolsOnTop
-                    />
+                    <div data-edit-path={`lab:${exercise.id}.statement`}>
+                      <LessonDescriptionEditor
+                        id={`practice-statement-${exercise.id}`}
+                        label="Problem statement"
+                        placeholder="Describe the task like a README: what to build, the rules, and examples. Headings, lists and code blocks work."
+                        value={form.statement}
+                        onChange={(statement) => change({ statement })}
+                        maxLength={CODING_LIMITS.maxStatementChars}
+                        toolsOnTop
+                      />
+                    </div>
                   ) : null}
                   {tab === "starter" ? (
                     <>
@@ -687,7 +730,10 @@ export function ExerciseWorkbench({
                           CSS and JS files are added to the page for you.
                         </p>
                       ) : null}
-                      <div className="grid gap-3.5 sm:grid-cols-2">
+                      <div
+                        className="grid gap-3.5 sm:grid-cols-2"
+                        data-edit-path={`lab:${exercise.id}.entry`}
+                      >
                         <label className={LAB_LABEL}>
                           {exercise.kind === "web"
                             ? "Page (HTML file)"
@@ -712,7 +758,7 @@ export function ExerciseWorkbench({
                               <FunctionIcon
                                 size={15}
                                 aria-hidden="true"
-                                className="shrink-0 text-(--accent)"
+                                className="shrink-0 text-(--accent-ink,var(--accent))"
                               />
                               <input
                                 value={form.entry.name ?? ""}
@@ -732,29 +778,63 @@ export function ExerciseWorkbench({
                           </label>
                         ) : null}
                       </div>
-                      <FilesEditor
-                        files={form.starterFiles}
-                        onChange={(starterFiles) => change({ starterFiles })}
-                        withFlags
-                        label="Starter code"
-                        accent="teal"
-                      />
+                      <div
+                        className="contents"
+                        data-edit-path={`lab:${exercise.id}.starterFiles`}
+                      >
+                        <FilesEditor
+                          files={form.starterFiles}
+                          onChange={(starterFiles) => change({ starterFiles })}
+                          withFlags
+                          label="Starter code"
+                          accent="teal"
+                        />
+                      </div>
                     </>
                   ) : null}
                   {tab === "answer" ? (
-                    <AnswerTab
-                      form={form}
-                      onChange={(solutionFiles) => change({ solutionFiles })}
-                    />
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.solutionFiles`}
+                    >
+                      <AnswerTab
+                        form={form}
+                        onChange={(solutionFiles) => change({ solutionFiles })}
+                      />
+                    </div>
+                  ) : null}
+                  {tab === "answer" &&
+                  form.tests.format === "cases" &&
+                  form.tests.cases.some((item) => item.generate) ? (
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.slowSolutionFiles`}
+                    >
+                      <SlowAnswer
+                        form={form}
+                        onChange={(slowSolutionFiles) =>
+                          change({ slowSolutionFiles })
+                        }
+                      />
+                    </div>
                   ) : null}
                   {tab === "tests" ? (
                     form.tests.format === "cases" ? (
-                      <CasesTable
-                        cases={form.tests.cases}
-                        onChange={(cases) =>
-                          change({ tests: { format: "cases", cases } })
-                        }
-                      />
+                      <div
+                        className="contents"
+                        data-edit-path={`lab:${exercise.id}.tests`}
+                      >
+                        <CasesTable
+                          switchedTests={switchedTests}
+                          cases={form.tests.cases}
+                          hiddenFiles={form.starterFiles
+                            .filter((file) => file.hidden)
+                            .map((file) => file.path)}
+                          onChange={(cases) =>
+                            change({ tests: { format: "cases", cases } })
+                          }
+                        />
+                      </div>
                     ) : (
                       <>
                         <pre
@@ -766,6 +846,7 @@ export function ExerciseWorkbench({
                         </pre>
                         <div
                           className={`h-96 overflow-hidden rounded-xl border ${HAIRLINE}`}
+                          data-edit-path={`lab:${exercise.id}.tests`}
                         >
                           <CodeEditor
                             value={form.tests.source}
@@ -790,24 +871,34 @@ export function ExerciseWorkbench({
                     )
                   ) : null}
                   {tab === "hints" ? (
-                    <HintsEditor
-                      hints={form.hints}
-                      onChange={(hints) => change({ hints })}
-                    />
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.hints`}
+                    >
+                      <HintsEditor
+                        hints={form.hints}
+                        onChange={(hints) => change({ hints })}
+                      />
+                    </div>
                   ) : null}
                   {tab === "editorial" ? (
-                    <EditorialTab
-                      exerciseId={exercise.id}
-                      form={form}
-                      change={change}
-                      onOpenSettings={() => {
-                        setTabChanged(true);
-                        setTab("details");
-                        document
-                          .getElementById(`${ids}-editor-tab-details`)
-                          ?.focus();
-                      }}
-                    />
+                    <div
+                      className="contents"
+                      data-edit-path={`lab:${exercise.id}.editorial`}
+                    >
+                      <EditorialTab
+                        exerciseId={exercise.id}
+                        form={form}
+                        change={change}
+                        onOpenSettings={() => {
+                          setTabChanged(true);
+                          setTab("details");
+                          document
+                            .getElementById(`${ids}-editor-tab-details`)
+                            ?.focus();
+                        }}
+                      />
+                    </div>
                   ) : null}
                 </div>
               )}

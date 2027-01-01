@@ -53,7 +53,12 @@ export interface PushSendResult {
 export interface PushSender {
   /** Browsers are sent to too (web push is on and has its keys). */
   readonly sendsToBrowsers: boolean;
-  process(): Promise<PushSendResult>;
+  process(options?: {
+    /** Hold originals for enabled schedules fail-closed (opening incomplete). */
+    holdEnabledSchedules?: boolean;
+    /** Narrow the fail-closed hold to these affected accounts when known. */
+    holdScheduleUserIds?: readonly string[];
+  }): Promise<PushSendResult>;
   /** Hourly upkeep: stale and signed-out installs, old queue rows. */
   maintain(
     retentionDays: number,
@@ -257,7 +262,12 @@ export function createPushSender({
     );
   }
 
-  async function process(): Promise<PushSendResult> {
+  async function process(
+    options: {
+      holdEnabledSchedules?: boolean;
+      holdScheduleUserIds?: readonly string[];
+    } = {},
+  ): Promise<PushSendResult> {
     const result: PushSendResult = {
       sent: 0,
       retried: 0,
@@ -274,6 +284,8 @@ export function createPushSender({
       now: claimTime,
       leaseUntil,
       maxAttempts: config.maxAttempts,
+      holdEnabledSchedules: options.holdEnabledSchedules === true,
+      holdScheduleUserIds: options.holdScheduleUserIds ?? [],
     });
     if (claimed.length === 0) return result;
 

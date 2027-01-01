@@ -1,11 +1,21 @@
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import type { HomePageSettings } from "@veolms/contracts";
-import { DEFAULT_HOME_PAGE_SETTINGS } from "@veolms/contracts/home-page-defaults";
-import { useState, type FormEvent } from "react";
+import type {
+  HomePageFestiveTheme,
+  HomePageSettings,
+  HomePageSettingsResponse,
+} from "@veolms/contracts";
+import {
+  DEFAULT_HOME_PAGE_SETTINGS,
+  HOME_PAGE_FESTIVE_MAX_YEAR,
+  HOME_PAGE_FESTIVE_MIN_YEAR,
+} from "@veolms/contracts/home-page-defaults";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
-import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
+import { getFestiveTheme } from "../festive/festiveThemes";
+import { comingYear } from "../festive/newYear";
+import { useUnsavedOnPage } from "../editing/PageUnsaved";
 import { getApiError } from "../lib/api-error";
 import {
   useHomePageSettings,
@@ -21,6 +31,30 @@ import {
   TextField,
   surfaceClass,
 } from "./homePageSettingsControls";
+
+const isFestiveYear = (year: number | null) =>
+  year === null ||
+  (year >= HOME_PAGE_FESTIVE_MIN_YEAR && year <= HOME_PAGE_FESTIVE_MAX_YEAR);
+
+/**
+ * Choosing a festival brings its greeting along, unless the admin has
+ * written one of their own. A year left half typed goes: its field is only
+ * there for New Year.
+ */
+function withFestival(
+  festive: HomePageSettings["festive"],
+  theme: HomePageFestiveTheme,
+): HomePageSettings["festive"] {
+  const written = festive.greeting.trim();
+  const isTheirs =
+    written !== "" && written !== getFestiveTheme(festive).greeting;
+  return {
+    ...festive,
+    theme,
+    year: isFestiveYear(festive.year) ? festive.year : null,
+    greeting: isTheirs ? festive.greeting : getFestiveTheme({ theme }).greeting,
+  };
+}
 
 /** Why the settings cannot be saved yet, or null when they can. */
 function getBlockingProblem(settings: HomePageSettings): string | null {
@@ -40,6 +74,10 @@ function getBlockingProblem(settings: HomePageSettings): string | null {
   }
   const missing = required.find(([, value]) => value.trim().length === 0);
   if (missing) return `${missing[0]} is required.`;
+
+  if (!isFestiveYear(settings.festive.year)) {
+    return `The year must be between ${HOME_PAGE_FESTIVE_MIN_YEAR} and ${HOME_PAGE_FESTIVE_MAX_YEAR}.`;
+  }
 
   for (const [name, section] of [
     ["Popular courses", settings.popularCourses],
@@ -65,19 +103,31 @@ function formatSavedAt(value: string) {
 function HomePageSettingsForm({
   saved,
   savedAt,
+  readFailed,
+  reload,
   setNotice,
 }: {
   saved: HomePageSettings;
   savedAt: string | null;
+  /** The last read failed: `saved` can be out of date. */
+  readFailed: boolean;
+  /** Reads what is saved now. */
+  reload: () => Promise<HomePageSettingsResponse | undefined>;
   setNotice?: (message: string) => void;
 }) {
   const [draft, setDraft] = useState(saved);
   // A newer saved copy (saved in another tab, say) replaces a draft with no
   // edits of its own; a draft with edits is kept, and shows as unsaved.
   const [draftBase, setDraftBase] = useState(saved);
+  // When the copy the draft started from was saved: a save of an older one is
+  // refused.
+  const [draftAt, setDraftAt] = useState(savedAt);
   if (draftBase !== saved) {
     setDraftBase(saved);
     if (JSON.stringify(draft) === JSON.stringify(draftBase)) setDraft(saved);
+  }
+  if (draftAt !== savedAt && JSON.stringify(draft) === JSON.stringify(saved)) {
+    setDraftAt(savedAt);
   }
   const optionsQuery = useHomePageSettingsOptions();
   const updateSettings = useUpdateHomePageSettings();
@@ -87,32 +137,52 @@ function HomePageSettingsForm({
   const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const problem = getBlockingProblem(draft);
   const saving = updateSettings.isPending || saveHeroVideo.isPending;
+  useUnsavedOnPage(isDirty || saving);
   const saveError = updateSettings.isError
-    ? getApiError(updateSettings.error).message
+    ? getApiError(updateSettings.error).code === "HOME_PAGE_CHANGED"
+      ? `${getApiError(updateSettings.error).message} Copy what you need, then press Discard to see the saved page.`
+      : getApiError(updateSettings.error).message
     : saveHeroVideo.isError
       ? `The laptop video could not be saved: ${getApiError(saveHeroVideo.error).message} Save changes to try again.`
-      : null;
+      : readFailed
+        ? "The home page settings could not be loaded."
+        : null;
 
-  useBeforeUnloadWarning(isDirty || saving);
+  // Only a refusal is cleared: resetting a save still running would lose its
+  // answer, and the next save would be refused as out of date.
+  const clearSaveErrors = () => {
+    if (updateSettings.isError) updateSettings.reset();
+    if (saveHeroVideo.isError) saveHeroVideo.reset();
+  };
 
+  // Which laptop video was chosen last: an earlier one still waiting to be
+  // saved on its own is no longer wanted.
+  const videoChoice = useRef(0);
   const update = <Key extends keyof HomePageSettings>(
     key: Key,
     value: HomePageSettings[Key],
   ) => {
-    updateSettings.reset();
-    saveHeroVideo.reset();
+    clearSaveErrors();
+    if (key === "heroVideo") videoChoice.current += 1;
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (problem || saving) return;
-    updateSettings.mutate(draft, {
-      onSuccess: (result) => {
-        setDraft(result.settings);
-        setNotice?.("Home page saved.");
+    updateSettings.mutate(
+      { ...draft, expectedUpdatedAt: draftAt },
+      {
+        onSuccess: (result) => {
+          // What was typed while it saved stays, unsaved.
+          setDraft((current) =>
+            current === draft ? result.settings : current,
+          );
+          setDraftAt(result.updatedAt);
+          setNotice?.("Home page saved.");
+        },
       },
-    });
+    );
   };
 
   // A video uploaded or imported for the laptop is saved as soon as it has
@@ -120,18 +190,28 @@ function HomePageSettingsForm({
   // processed, and leaving before "Save changes" would lose it. The other
   // edits stay in the draft, unsaved. Until it is ready, visitors see the
   // default lesson.
-  const chooseUploadedHeroVideo = (
+  // It goes on top of what is saved now, so nothing saved since this tab read
+  // the page is undone.
+  const chooseUploadedHeroVideo = async (
     heroVideo: HomePageSettings["heroVideo"],
   ) => {
     update("heroVideo", heroVideo);
+    const choice = videoChoice.current;
+    const latest = (await reload()) ?? { settings: saved, updatedAt: savedAt };
+    if (videoChoice.current !== choice) return;
     saveHeroVideo.mutate(
-      { ...saved, heroVideo },
+      { ...latest.settings, heroVideo, expectedUpdatedAt: latest.updatedAt },
       {
         onSuccess: (result) => {
-          setDraft((current) => ({
-            ...current,
-            heroVideo: result.settings.heroVideo,
-          }));
+          // With no other edits, the draft becomes what is now saved.
+          setDraft((current) =>
+            JSON.stringify(current) === JSON.stringify({ ...saved, heroVideo })
+              ? result.settings
+              : videoChoice.current === choice
+                ? { ...current, heroVideo: result.settings.heroVideo }
+                : current,
+          );
+          setDraftAt((at) => (at === latest.updatedAt ? result.updatedAt : at));
           setNotice?.(
             "Laptop video saved. Visitors see it once it has been processed.",
           );
@@ -219,6 +299,42 @@ function HomePageSettingsForm({
           update("festive", { ...draft.festive, enabled })
         }
       >
+        <ChoiceCards
+          name="home-page-festive-theme"
+          legend="Festival"
+          options={[
+            ["diwali", "Diwali", "Lit diyas and a fountain under fireworks."],
+            ["christmas", "Christmas", "A lit tree and a snowman in the snow."],
+            [
+              "new-year",
+              "New Year",
+              "The new year in gold, with a clock at midnight.",
+            ],
+          ]}
+          value={draft.festive.theme}
+          onChange={(theme) =>
+            update("festive", withFestival(draft.festive, theme))
+          }
+        />
+        {draft.festive.theme === "new-year" ? (
+          <TextField
+            id="home-page-festive-year"
+            label="Year"
+            value={
+              draft.festive.year === null ? "" : String(draft.festive.year)
+            }
+            onChange={(text) => {
+              const digits = text.replace(/\D/gu, "");
+              update("festive", {
+                ...draft.festive,
+                year: digits === "" ? null : Number(digits),
+              });
+            }}
+            maxLength={4}
+            placeholder={String(comingYear())}
+            hint="Shown in gold over the coupon. Leave empty to follow the calendar."
+          />
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             id="home-page-festive-greeting"
@@ -229,8 +345,8 @@ function HomePageSettingsForm({
             }
             maxLength={30}
             required={draft.festive.enabled}
-            placeholder="Happy Diwali"
-            hint="Shown large, in gold script, beside a lit diya."
+            placeholder={getFestiveTheme(draft.festive).greeting}
+            hint="Shown large, in gold script, on the home page."
           />
           <TextField
             id="home-page-festive-coupon"
@@ -245,7 +361,7 @@ function HomePageSettingsForm({
               })
             }
             maxLength={40}
-            placeholder="DIWALI26"
+            placeholder="FESTIVE26"
             hint="Shown in the sidebar, copied with a press. Create it under Coupons first. Leave empty for no code."
           />
         </div>
@@ -407,16 +523,18 @@ function HomePageSettingsForm({
                   : "The home page is using the default content.")}
           </span>
         </p>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 max-sm:ml-auto sm:shrink-0">
           <button
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
             disabled={
+              saving ||
               JSON.stringify(draft) ===
-              JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
+                JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
             }
             onClick={() => {
-              updateSettings.reset();
+              clearSaveErrors();
+              videoChoice.current += 1;
               setDraft(DEFAULT_HOME_PAGE_SETTINGS);
             }}
           >
@@ -425,13 +543,26 @@ function HomePageSettingsForm({
           {isDirty ? (
             <button
               type="button"
-              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
+              // What is being saved can no longer be taken back.
+              disabled={saving}
               onClick={() => {
-                updateSettings.reset();
+                clearSaveErrors();
+                videoChoice.current += 1;
                 setDraft(saved);
+                setDraftAt(savedAt);
+                if (readFailed) void reload();
               }}
             >
               Discard
+            </button>
+          ) : readFailed ? (
+            <button
+              type="button"
+              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              onClick={() => void reload()}
+            >
+              Try again
             </button>
           ) : null}
           <Button
@@ -467,7 +598,7 @@ export function HomePageSettingsEditor({
       label="Loading home page settings"
       className="min-h-52 py-24"
     />
-  ) : settingsQuery.isError || !settingsQuery.data ? (
+  ) : !settingsQuery.data ? (
     <div
       role="alert"
       className={`${surfaceClass} grid place-items-center gap-3 p-10 text-center`}
@@ -481,6 +612,8 @@ export function HomePageSettingsEditor({
     <HomePageSettingsForm
       saved={settingsQuery.data.settings}
       savedAt={settingsQuery.data.updatedAt}
+      readFailed={settingsQuery.isError}
+      reload={async () => (await settingsQuery.refetch()).data}
       setNotice={setNotice}
     />
   );

@@ -1,6 +1,7 @@
 import { DEFAULT_BRIDGE_NAME } from "../protocol/constants.ts";
 import { AndroidModernEndpoint } from "./android.ts";
 import { AndroidLegacyEndpoint } from "./android.legacy.ts";
+import { EditorEndpoint } from "./editor.ts";
 import { IOSEndpoint } from "./ios.ts";
 import type { NativeEndpoint } from "./types.d.ts";
 
@@ -10,6 +11,7 @@ import type { NativeEndpoint } from "./types.d.ts";
  * 1. iOS WebKit message handler (`window.webkit.messageHandlers[name]`)
  * 2. Android Modern WebMessageListener (`window[name]`)
  * 3. Android Legacy JavascriptInterface (`window[name]`)
+ * 4. The editor extension's panel framing this page (`?embed=editor`), tried last
  *
  * Returns a unified `NativeEndpoint` platform adapter, or `null` if no platform
  * endpoint is available.
@@ -31,6 +33,10 @@ export function createNativeEndpoint(
 
   if (AndroidLegacyEndpoint.isAvailable(name)) {
     return new AndroidLegacyEndpoint(name);
+  }
+
+  if (EditorEndpoint.isAvailable()) {
+    return new EditorEndpoint(name);
   }
 
   return null;

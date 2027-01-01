@@ -15,6 +15,7 @@ import type { ExtrasState } from "./editorLocalTypes";
 import type { IncludeDraftItem } from "./editorLocalTypes";
 import { CourseEditSection } from "../course-edit/CourseEditSection";
 import { CertificatesSection } from "../course-edit/extras/CertificatesSection";
+import { ForensicWatermarkSection } from "../course-edit/extras/ForensicWatermarkSection";
 
 export interface ExtrasStepPanelProps {
   getExtrasControlDisplayStatus: (
@@ -79,7 +80,7 @@ export interface ExtrasStepPanelProps {
 
 /**
  * The Extras part (spec §9): "Certificates" (only the switch while off),
- * "This course includes" (its lines, edited as learners see them), then
+ * "Forensic watermark" (once the course exists), "This course includes" (its lines, edited as learners see them), then
  * "Quizzes and notifications" and plugin sections, passed in as children.
  */
 export function ExtrasStepPanel({
@@ -130,6 +131,8 @@ export function ExtrasStepPanel({
         }
       />
 
+      {courseId ? <ForensicWatermarkSection courseId={courseId} /> : null}
+
       <CourseEditSection
         colour="green"
         icon={ListChecks}
@@ -137,7 +140,7 @@ export function ExtrasStepPanel({
         purpose="Short lines learners see on the course page"
         trailing={
           orderSaving ? (
-            <span className="inline-flex items-center gap-1 text-[0.75rem] font-semibold whitespace-nowrap text-(--accent)">
+            <span className="inline-flex items-center gap-1 text-[calc(0.75rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--accent-ink,var(--accent))">
               <CircleNotch
                 size={12}
                 aria-hidden="true"
@@ -151,7 +154,7 @@ export function ExtrasStepPanel({
                 status={extrasControlStatus["inclusions"] ?? null}
                 testId="extras-field-status-inclusions"
               />
-              <span className="text-[0.8125rem] font-semibold whitespace-nowrap text-(--le-text-3)">
+              <span className="text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--le-text-3)">
                 {manualIncludesDraft.length} of {MAX_COURSE_INCLUDES}
               </span>
             </>

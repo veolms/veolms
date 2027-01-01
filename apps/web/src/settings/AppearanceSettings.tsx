@@ -12,6 +12,7 @@ import {
   SettingsToggle,
 } from "./SettingsControls";
 import { MiniSurface } from "./SettingsPreviews";
+import { FontSettings } from "./FontSettings";
 
 import {
   DISPLAY_MODES,
@@ -115,6 +116,8 @@ export function AppearanceSettings({
           ))}
         </RadioGroup>
       </section>
+
+      <FontSettings />
 
       <AppearanceAdditionalSettings
         pageTabColors={pageTabColors}

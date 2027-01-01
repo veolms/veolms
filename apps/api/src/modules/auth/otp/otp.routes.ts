@@ -97,7 +97,7 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           503: errorResponse("Verification code could not be delivered."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.sendPhoneVerification,
   );
@@ -128,7 +128,7 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           429: errorResponse("Rate limit exceeded."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.phoneCodeStatus,
   );
@@ -164,7 +164,7 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           409: errorResponse("Phone number is already in use."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.verifyPhoneNumber,
   );
@@ -197,7 +197,7 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           503: errorResponse("Verification code could not be delivered."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.sendEmailVerification,
   );
@@ -232,7 +232,7 @@ const otpRoutes: RoutePlugin = async (app, options) => {
           404: errorResponse("User account was not found."),
         },
       },
-      preHandler: context.mfaVerified,
+      preHandler: context.browserMfaVerified,
     },
     controller.verifyEmail,
   );

@@ -7,9 +7,15 @@ import {
   createSupportTicketResponseSchema,
   pinSupportNoteRequestSchema,
   supportAdminListQuerySchema,
+  supportMessageParamsSchema,
   supportNoteParamsSchema,
   supportTeamResponseSchema,
-  updateSupportNoteRequestSchema,
+  supportAwayParamsSchema,
+  supportRouteParamsSchema,
+  supportRoutesResponseSchema,
+  updateSupportAwayRequestSchema,
+  updateSupportRouteRequestSchema,
+  updateSupportMessageRequestSchema,
   supportAdminListResponseSchema,
   supportAdminStatsResponseSchema,
   supportAttachmentParamsSchema,
@@ -20,6 +26,7 @@ import {
   supportTicketViewQuerySchema,
   supportUnreadResponseSchema,
   updateSupportTicketRequestSchema,
+  updateSupportTicketResponseSchema,
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
@@ -27,6 +34,10 @@ import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
+import { createChatAssistantBridge } from "../chat/index.ts";
+import { createVeoAgentNotifier } from "../veo-agent/veo-agent.notify.ts";
+import { createTasksService } from "../tasks/tasks.service.ts";
+import { createDeveloperTasks } from "./support-developer-task.ts";
 import { createSupportController } from "./support.controller.ts";
 import { createSupportService } from "./support.service.ts";
 
@@ -46,11 +57,30 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   });
 
   const { signedIn, requires } = createPermissionPreHandlers(options.database);
+  const notifier = createVeoAgentNotifier({
+    database: options.database,
+    chat: createChatAssistantBridge(
+      app,
+      options.database,
+      options.services.storage,
+    ),
+    logger: app.log,
+  });
   const service = createSupportService({
     database: options.database,
     services: options.services,
+    onTicketFinished: (ticket) => notifier.ticketFinished(ticket),
   });
-  const controller = createSupportController({ service });
+  const controller = createSupportController({
+    service,
+    makeDeveloperTask: createDeveloperTasks({
+      database: options.database,
+      tasks: createTasksService({
+        database: options.database,
+        services: options.services,
+      }),
+    }),
+  });
   const tags = ["Support"];
 
   app.post(
@@ -180,15 +210,18 @@ const supportRoutes: RoutePlugin = async (app, options) => {
         summary:
           "Change the status, assignee, priority or category of a report or feedback",
         description:
-          "Each change is logged in the ticket's Activity. A new assignee other than the caller is notified by email and in the app.",
+          "Each change is logged in the ticket's Activity. A new assignee other than the caller is notified by email and in the app. With `repeatIds`, the row's other reports change in the same step, or none do; the sender and the assignee are told once. With `seen`, what the list showed, nothing changes when somebody changed it meanwhile.",
         params: supportTicketParamsSchema,
         body: updateSupportTicketRequestSchema,
         response: {
-          200: jsonResponse("The ticket.", supportTicketDetailSchema),
+          200: jsonResponse("The ticket.", updateSupportTicketResponseSchema),
           400: errorResponse("Status does not apply"),
           401: errorResponse("Authentication required"),
           403: errorResponse("Missing support.manage"),
           404: errorResponse("Not found"),
+          409: errorResponse(
+            "Changed by somebody else since the list was loaded",
+          ),
         },
       },
     },
@@ -198,25 +231,26 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   const noteResponses = {
     200: jsonResponse("The ticket.", supportTicketDetailSchema),
     401: errorResponse("Authentication required"),
-    403: errorResponse("Not the note's author or an admin"),
+    403: errorResponse("Not the author, or an admin where admins may"),
     404: errorResponse("Not found"),
   };
 
   app.patch(
-    "/support/tickets/:ticketId/notes/:messageId",
+    "/support/tickets/:ticketId/messages/:messageId",
     {
       preHandler: requires("support.manage"),
       schema: {
-        operationId: "editSupportNote",
+        operationId: "editSupportMessage",
         tags,
-        summary: "Edit an internal note",
-        description: "Its author or an admin only.",
-        params: supportNoteParamsSchema,
-        body: updateSupportNoteRequestSchema,
+        summary: "Edit an internal note or a reply to the student",
+        description:
+          "A note: its author or an admin. A reply: its author only. Nobody is notified.",
+        params: supportMessageParamsSchema,
+        body: updateSupportMessageRequestSchema,
         response: noteResponses,
       },
     },
-    controller.editNote,
+    controller.editMessage,
   );
 
   app.put(
@@ -236,26 +270,56 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.delete(
-    "/support/tickets/:ticketId/notes/:messageId",
+    "/support/tickets/:ticketId/messages/:messageId",
     {
       preHandler: requires("support.manage"),
       schema: {
-        operationId: "deleteSupportNote",
+        operationId: "deleteSupportMessage",
         tags,
-        summary: "Delete an internal note",
+        summary: "Delete an internal note or a reply to the student",
         description:
-          "Its author or an admin only. The note is kept for the record and no longer listed.",
-        params: supportNoteParamsSchema,
+          "Its author or an admin only. It is kept for the record. A note is no longer listed; a reply stays as a removed-message placeholder.",
+        params: supportMessageParamsSchema,
         response: noteResponses,
       },
     },
-    controller.deleteNote,
+    controller.deleteMessage,
+  );
+
+  app.post(
+    "/support/tickets/:ticketId/developer-task",
+    {
+      config: { rateLimit: perUser(30, "1 minute") },
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "createSupportDeveloperTask",
+        tags,
+        summary: "Make a developer task from a ticket",
+        description:
+          "A ticket has one task at a time: asked again, the ticket is answered as it is. The learner is told nothing.",
+        params: supportTicketParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The ticket, with its task.",
+            supportTicketDetailSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Support staff only"),
+          404: errorResponse("Ticket not found"),
+        },
+      },
+    },
+    controller.createDeveloperTask,
   );
 
   app.get(
     "/support/admin/team",
     {
-      preHandler: requires("support.manage"),
+      // Also read by admins who set the owners.
+      preHandler: requires(
+        ["support.manage", "platform.settings.update"],
+        "academy",
+      ),
       schema: {
         operationId: "listSupportTeam",
         tags,
@@ -270,6 +334,84 @@ const supportRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.listTeam,
+  );
+
+  app.get(
+    "/support/admin/routes",
+    {
+      // Also read by admins who set the owners.
+      preHandler: requires(
+        ["support.manage", "platform.settings.update"],
+        "academy",
+      ),
+      schema: {
+        operationId: "listSupportRoutes",
+        tags,
+        summary: "Who new tickets of each category go to",
+        response: {
+          200: jsonResponse(
+            "Categories with people set.",
+            supportRoutesResponseSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing support.manage"),
+        },
+      },
+    },
+    controller.listRoutes,
+  );
+
+  app.put(
+    "/support/admin/routes/:category",
+    {
+      // Owners are set on the admins' page; the team can read them.
+      preHandler: requires("platform.settings.update"),
+      schema: {
+        operationId: "setSupportRoute",
+        tags,
+        summary: "Set who new tickets of a category go to",
+        description:
+          "Replaces the people for this category, and its backup when one is given; an empty list clears them. Everyone listed needs support.manage.",
+        params: supportRouteParamsSchema,
+        body: updateSupportRouteRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Categories with people set.",
+            supportRoutesResponseSchema,
+          ),
+          400: errorResponse("Invalid category or person"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing support.manage"),
+        },
+      },
+    },
+    controller.setRoute,
+  );
+
+  app.put(
+    "/support/admin/away/:userId",
+    {
+      preHandler: requires("platform.settings.update"),
+      schema: {
+        operationId: "setSupportAway",
+        tags,
+        summary: "Say whether someone on the support team is away",
+        description:
+          "While they are away, new tickets of their categories go to the backup.",
+        params: supportAwayParamsSchema,
+        body: updateSupportAwayRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Categories with people set, and who is away.",
+            supportRoutesResponseSchema,
+          ),
+          400: errorResponse("Not on the support team"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing platform.settings.update"),
+        },
+      },
+    },
+    controller.setAway,
   );
 
   app.get(

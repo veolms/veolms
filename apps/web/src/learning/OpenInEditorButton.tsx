@@ -1,0 +1,89 @@
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { EditorLogo } from "../editor/EditorLogo";
+import {
+  buildEditorOpenLink,
+  EDITORS,
+  type EditorApp,
+} from "../editor/editorLink";
+import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
+import { useShownLessonEditorTarget } from "./lessonEditorTarget";
+
+const BUTTON_CLASS = `${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,var(--text)_10%,var(--canvas))] text-(--text-secondary) hover:bg-[color-mix(in_srgb,var(--text)_16%,var(--canvas))] hover:text-(--text) data-popup-open:bg-[color-mix(in_srgb,var(--text)_20%,var(--canvas))] data-popup-open:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)`;
+
+/**
+ * One row of the menu: a plain link the browser hands to the editor. Drawn
+ * only while the menu is open, so reading the page's address here is safe.
+ */
+function EditorLink({
+  app,
+  name,
+  kind,
+  courseId,
+  lessonId,
+}: {
+  app: EditorApp;
+  name: string;
+  kind: "notes" | "quiz";
+  courseId: string;
+  lessonId: string;
+}) {
+  const href = buildEditorOpenLink(app, window.location.origin, {
+    courseId,
+    lessonId,
+    kind,
+  });
+  return (
+    <DropdownMenuItem render={<a href={href} />}>
+      <EditorLogo app={app} />
+      {`Open in ${name}`}
+    </DropdownMenuItem>
+  );
+}
+
+/**
+ * "Open in VS Code" beside the open lesson's Notes and Quiz buttons: one
+ * button, two choices (VS Code or Antigravity), each a link to the extension
+ * that opens what the learner is looking at. `kind` is that: the quiz while
+ * the quiz is open, otherwise the notes.
+ */
+export function OpenInEditorButton({
+  kind,
+  lessonTitle,
+}: {
+  kind: "notes" | "quiz";
+  lessonTitle: string;
+}) {
+  const target = useShownLessonEditorTarget();
+  if (!target) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className={BUTTON_CLASS}
+        aria-label={`Open ${lessonTitle} in your editor`}
+        title="Open in your editor"
+      >
+        <EditorLogo app="vscode" size={16} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        aria-label={`Open ${lessonTitle} in your editor`}
+        className="w-max min-w-44"
+      >
+        {EDITORS.map(({ app, name }) => (
+          <EditorLink
+            key={app}
+            app={app}
+            name={name}
+            kind={kind}
+            courseId={target.courseId}
+            lessonId={target.lessonId}
+          />
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

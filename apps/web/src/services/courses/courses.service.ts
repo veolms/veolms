@@ -3,6 +3,8 @@ import { api } from "../../lib/api-client";
 import { staticCurriculumUrl } from "../../courses/staticCurriculum";
 import type { HeroVideoPlayback, VideoPlaybackToken } from "@veolms/contracts";
 import type {
+  CourseForensicWatermark,
+  UpdateCourseForensicWatermarkRequest,
   Category,
   CourseAccessListResponse,
   CourseAccessResponse,
@@ -56,6 +58,7 @@ import type {
   ReorderLessonsRequest,
   ReorderSectionsRequest,
   RestoreCourseResponse,
+  RestoreResult,
   UpdateCourseAccessRuleRequest,
   UpdateCourseBasicsRequest,
   UpdateCourseIncludeOptionRequest,
@@ -64,6 +67,8 @@ import type {
   UpdateCoursePricingRequest,
   UpdateCourseSectionRequest,
   UpdateCourseSettingsRequest,
+  ThingUses,
+  ThingUsesKind,
 } from "@veolms/contracts";
 
 /** The most courses the API returns in one catalogue request. */
@@ -208,6 +213,16 @@ export const coursesService = {
   getValidation: (courseId: string): Promise<CourseValidationResponse> => {
     return api.get<CourseValidationResponse>(`/courses/${courseId}/validation`);
   },
+
+  /** What uses a quiz, lab, section, lesson or question, for its delete question. */
+  getThingUses: (
+    courseId: string,
+    kind: ThingUsesKind,
+    id: string,
+  ): Promise<ThingUses> =>
+    api.get<ThingUses>(`/courses/${encodeURIComponent(courseId)}/uses`, {
+      params: { kind, id },
+    }),
 
   /** `notifyLearners`: the admin ticked "Send notification" (off: nobody is told). */
   publishCourse: (
@@ -415,6 +430,16 @@ export const coursesService = {
     );
   },
 
+  restoreLessonResource: (
+    courseId: string,
+    resourceId: string,
+  ): Promise<RestoreResult> => {
+    return api.post<RestoreResult>(
+      `/courses/${courseId}/resources/${resourceId}/restore`,
+      {},
+    );
+  },
+
   /**
    * Resolves the short-lived link that downloads one resource of a lesson.
    * `courseKey` is the course slug or id; the lesson is its public number.
@@ -561,6 +586,24 @@ export const coursesService = {
   /** Every partial access, for a coupon to be limited to. */
   listPartialAccessOptions: (): Promise<PartialAccessOptionsResponse> => {
     return api.get<PartialAccessOptionsResponse>("/course-offers");
+  },
+
+  getForensicWatermark: (
+    courseId: string,
+  ): Promise<CourseForensicWatermark> => {
+    return api.get<CourseForensicWatermark>(
+      `/courses/${courseId}/forensic-watermark`,
+    );
+  },
+
+  setForensicWatermark: (
+    courseId: string,
+    payload: UpdateCourseForensicWatermarkRequest,
+  ): Promise<CourseForensicWatermark> => {
+    return api.put<CourseForensicWatermark>(
+      `/courses/${courseId}/forensic-watermark`,
+      payload,
+    );
   },
 
   listPartialAccess: (courseId: string): Promise<PartialAccessListResponse> => {

@@ -16,7 +16,8 @@ import { createSessionController } from "./session.controller.ts";
 
 const sessionRoutes: RoutePlugin = async (app, options) => {
   const context = createAuthContext(options);
-  const { authenticated, mfaVerified } = context;
+  const authenticated = context.browserAuthenticated;
+  const mfaVerified = context.browserMfaVerified;
   const controller = createSessionController(context);
 
   app.post(

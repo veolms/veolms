@@ -251,7 +251,9 @@ export function AccountForm({
             >
               Privacy Policy
             </a>
-            .
+            {phoneWords.whatsapp
+              ? ", and to get offers and course updates on WhatsApp. Reply STOP at any time."
+              : "."}
           </p>
         </form>
       </div>

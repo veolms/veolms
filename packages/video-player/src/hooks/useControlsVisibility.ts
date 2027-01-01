@@ -1,4 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { isLoaderUp } from "../core/playbackStall";
+import { useLoaderVisible } from "../react/loaderVisibility";
 import { usePlayerController } from "../react/context";
 import { usePlayerState } from "../react/usePlayerState";
 import { usePlayerMobileInteraction } from "../react/PlayerInteractionMode";
@@ -96,9 +98,14 @@ export function useControlsVisibility({
   // and ends that hold: from then on taps show and hide them as usual.
   const firstPlayHoldDismissedRef = useRef(false);
   const deferredTouchPointersRef = useRef(new Set<number>());
+  // The loader is up (or about to be): the controls stay, however long it
+  // takes, and their hide timer starts only once it is gone and the video
+  // plays. A paused video never hides them.
+  const loaderVisible = useLoaderVisible(controller);
   const {
     controlsLocked,
     controlsVisible,
+    mediaLoading,
     paused,
     playing,
     scrubbing,
@@ -109,6 +116,7 @@ export function useControlsVisibility({
     ({ media, ui }) => ({
       controlsLocked: ui.controlsLocked,
       controlsVisible: ui.controlsVisible,
+      mediaLoading: isLoaderUp(media),
       paused: media.paused,
       playing: media.playing,
       scrubbing: ui.scrubbing,
@@ -119,6 +127,7 @@ export function useControlsVisibility({
     (left, right) =>
       left.controlsLocked === right.controlsLocked &&
       left.controlsVisible === right.controlsVisible &&
+      left.mediaLoading === right.mediaLoading &&
       left.paused === right.paused &&
       left.playing === right.playing &&
       left.scrubbing === right.scrubbing &&
@@ -126,6 +135,8 @@ export function useControlsVisibility({
       left.settingsOpen === right.settingsOpen &&
       left.temporarySpeedBoost === right.temporarySpeedBoost,
   );
+
+  const loading = mediaLoading || loaderVisible;
 
   useEffect(() => {
     const root = rootRef.current;
@@ -176,6 +187,7 @@ export function useControlsVisibility({
 
     const controlsMustRemainVisible = () =>
       firstPlaybackPending ||
+      loading ||
       scrubbing ||
       settingsOpen ||
       controlsLocked ||
@@ -446,6 +458,7 @@ export function useControlsVisibility({
     idleDelay,
     touchIdleDelay,
     keepVisibleUntilFirstPlay,
+    loading,
     mobileInteraction,
     paused,
     playing,

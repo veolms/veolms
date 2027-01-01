@@ -129,13 +129,18 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
       <span className="learning-curriculum__lesson-number">
         {displayNumber}.
       </span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        title={isAvailable ? title : undefined}
+      >
+        {title}
+      </span>
       <span className="learning-curriculum__lesson-duration">{duration}</span>
     </Row>
   );
 });
 
-interface CurriculumLessonRowsProps {
+export interface CurriculumLessonRowsProps {
   sectionId: number;
   sectionTitle: string;
   lessons: readonly Lesson[];
@@ -170,6 +175,11 @@ interface CurriculumLessonRowsProps {
    * there.
    */
   editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
+  /**
+   * Someone is signed in (or remembered). Without it a lesson card has no
+   * More menu: its rows are for signed-in learners. Left out counts as yes.
+   */
+  viewerSignedIn?: boolean;
   portalContainer?: RefObject<HTMLElement | null>;
 }
 
@@ -204,6 +214,9 @@ const OFFSCREEN_CARD_CLASSES =
   "[content-visibility:auto] [contain-intrinsic-size:auto_86px]";
 const OFFSCREEN_ROW_CLASSES =
   "[content-visibility:auto] [contain-intrinsic-size:auto_46px]";
+
+/** The list the cards stand in, inside their section's frame. */
+export const LESSON_CARD_LIST_CLASS = "flex flex-col gap-1.5 px-2 pt-2 pb-4";
 
 /**
  * It is kept from rendering again unless something of its own changes: the
@@ -257,7 +270,7 @@ export const CurriculumLessonRows = memo(function CurriculumLessonRows(
         containIntrinsicBlockSize: `auto ${lessonListHeight(count)}px`,
       }}
     >
-      <div className="flex flex-col gap-1.5 px-2 pt-2 pb-4">{rows}</div>
+      <div className={LESSON_CARD_LIST_CLASS}>{rows}</div>
     </div>
   );
 });
@@ -266,10 +279,19 @@ interface CurriculumLessonProps {
   rows: CurriculumLessonRowsProps;
   lesson: Lesson;
   className?: string;
+  /** See `CurriculumLessonCard`'s `posInSet`. */
+  posInSet?: number;
+  setSize?: number;
 }
 
 /** A lesson in whichever presentation the list uses. */
-function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
+export function CurriculumLesson({
+  rows,
+  lesson,
+  className,
+  posInSet,
+  setSize,
+}: CurriculumLessonProps) {
   const number = lesson[0];
   const isActive = rows.selectedLesson === number;
   const lessonNotes = rows.lessonNotes;
@@ -315,11 +337,14 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
   return (
     <CurriculumLessonCard
       {...shared}
+      posInSet={posInSet}
+      setSize={setSize}
       isLocked={rows.lockedLessonNumbers?.has(number) ?? false}
       resources={rows.lessonResources?.get(number)}
       resourceCourseKey={rows.resourceCourseKey}
       notes={notes}
       editLesson={editLesson}
+      viewerSignedIn={rows.viewerSignedIn ?? true}
       hasQuiz={rows.quizLessonNumbers?.has(number) ?? false}
       quizActive={rows.activeQuizLesson === number}
       onOpenQuiz={rows.onOpenLessonQuiz}

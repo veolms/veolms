@@ -16,11 +16,15 @@ import { afterEach, beforeEach, it } from "node:test";
 import type { VideoSource } from "../../../core/types";
 import {
   earlyShakaPreloadMatches,
+  forgetAdoptedShakaPreload,
   getEarlyShakaPreloadSession,
+  noteShakaSourceLoading,
+  releaseEarlyShakaLicence,
   setEarlyShakaPreloadSessionForTests,
   startEarlyShakaPreload,
   type EarlyShakaPreloadSession,
 } from "../shaka-early-preload";
+import { resetVideoCodecChoiceForTests } from "../codec-choice";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -33,8 +37,16 @@ class StandInPlayer {
   }
   /** The video this player was given to preload. */
   loading: string | null = null;
+  /** The video codecs it was set to prefer when that began. */
+  loadingCodecs: string[] = [];
+  private preferredVideo: { codec: string }[] = [];
+  configure(configuration: { preferredVideo?: { codec: string }[] }) {
+    this.preferredVideo = configuration.preferredVideo ?? this.preferredVideo;
+    return true;
+  }
   async preload(src: string) {
     this.loading = src;
+    this.loadingCodecs = this.preferredVideo.map(({ codec }) => codec);
     return { destroy: async () => undefined };
   }
   async destroy() {
@@ -142,6 +154,34 @@ it("two overlapping preloads never leave one lesson's video under another lesson
   }
 });
 
+it("the first preload on a device waits for the browser's answer about AV1", async () => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      mediaCapabilities: {
+        decodingInfo: async () => {
+          await sleep(40);
+          return { supported: true, smooth: true, powerEfficient: true };
+        },
+      },
+    },
+  });
+  resetVideoCodecChoiceForTests();
+  try {
+    const session = await startEarlyShakaPreload(lesson(1), {
+      runtimeLoader: shakaLoadsAfter(0),
+    });
+    const player = session?.player as unknown as StandInPlayer;
+    assert.equal(player.loading, lesson(1).src);
+    assert.deepEqual(player.loadingCodecs, ["av01", "avc1"]);
+  } finally {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    resetVideoCodecChoiceForTests();
+  }
+});
+
 it("a player never takes a preload whose video is not the lesson's, whatever its label", () => {
   const session = {
     manifestUrl: lesson(19).src,
@@ -162,4 +202,37 @@ it("a player never takes a preload whose video is not the lesson's, whatever its
     ),
     true,
   );
+});
+
+it("stops being a guess once its lesson is being opened", () => {
+  const session: EarlyShakaPreloadSession = {
+    manifestUrl: lesson(19).src,
+    mediaKey: lesson(19).id,
+    player: null,
+    preloadPromise: null,
+    consumed: false,
+    speculative: true,
+    ready: Promise.resolve(),
+  };
+  setEarlyShakaPreloadSessionForTests(session);
+
+  releaseEarlyShakaLicence(lesson(21));
+  assert.equal(session.speculative, true);
+  releaseEarlyShakaLicence(lesson(19));
+  assert.equal(session.speculative, false);
+});
+
+it("a video that is playing is not preloaded again for a new token in its address", async () => {
+  const at = (token: string): VideoSource => ({
+    ...lesson(1),
+    src: `https://delivery.test/t/${token}/r1/master.m3u8`,
+  });
+  const player = {};
+  noteShakaSourceLoading(at("pk_1.1797860344.folderA.abc123").src, player);
+  const preload = (token: string) =>
+    startEarlyShakaPreload(at(token), { runtimeLoader: shakaLoadsAfter(0) });
+
+  assert.equal(await preload("pk_1.1797867544.folderA.def456"), null);
+  assert.notEqual(await preload("pk_1.1797867544.folderB.def456"), null);
+  forgetAdoptedShakaPreload(player);
 });

@@ -12,6 +12,7 @@ import { GuestHomeDiscussions } from "./home/guest/GuestHomeDiscussions";
 import { GuestHomeHero } from "./home/guest/GuestHomeHero";
 import { GuestHomeHighlights } from "./home/guest/GuestHomeHighlights";
 import { HeroVideo } from "./home/guest/HeroVideo";
+import { useFirstFreeLessonPrepared } from "./home/guest/useFirstFreeLessonPrepared";
 import {
   getNewLearnerGreeting,
   getNewLearnerHero,
@@ -120,6 +121,10 @@ export function GuestHome({
   const highlights = copy?.highlights ?? defaults.highlights;
   const configuredHero = copy?.hero ?? (isError ? defaults.hero : undefined);
   const isNewLearner = learnerName !== undefined;
+  useFirstFreeLessonPrepared(
+    [...popular.courses, ...free.courses],
+    !isNewLearner && !viewerState.pending && !viewerState.signedIn,
+  );
   const hero =
     configuredHero && isNewLearner
       ? getNewLearnerHero(configuredHero)

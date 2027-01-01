@@ -10,6 +10,7 @@ export interface RegisteredCache {
 
 const caches = new Map<string, RegisteredCache>();
 let enabled = true;
+const listeners = new Set<(tags: readonly string[]) => void>();
 let broadcaster: ((tags: readonly string[]) => void) | null = null;
 
 export function registerCache(cache: RegisteredCache): void {
@@ -52,6 +53,18 @@ export function invalidateCache(tags: readonly string[]): void {
 export function applyCacheInvalidation(tags: readonly string[]): void {
   const tagSet = new Set(tags);
   for (const cache of caches.values()) cache.invalidate(tagSet);
+  for (const listener of listeners) listener(tags);
+}
+
+/**
+ * Tells `listener` about every change this process hears of, its own and
+ * other processes', after the caches were cleared. Returns how to stop.
+ */
+export function onCacheInvalidation(
+  listener: (tags: readonly string[]) => void,
+): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /** Every entry of every cache in this process. */

@@ -36,6 +36,14 @@ export function setSessionCookie(reply: FastifyReply, token: string): void {
 
 export function clearSessionCookie(reply: FastifyReply): void {
   reply.clearCookie(SESSION_COOKIE, { path: "/" });
+  // A page inside the editor holds a second cookie of the same name (see
+  // setEmbeddedSessionCookie); a clear for the usual one leaves it behind.
+  // Written by hand: clearCookie keys by name and path and would replace
+  // the clear above.
+  reply.header(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
 }
 
 export function setOauthStateCookie(
@@ -71,4 +79,24 @@ export function setSetupCookie(reply: FastifyReply, expiresAt: number): void {
 
 export function clearSetupCookie(reply: FastifyReply): void {
   reply.clearCookie(SETUP_COOKIE, { path: "/" });
+}
+
+/**
+ * The login of a page shown inside the VS Code editor. The editor's frame
+ * is another site, so the cookie must be allowed there (`SameSite=None`,
+ * `Secure`) and is kept apart per embedding site (`Partitioned`). Only the
+ * embed route sets it; normal sign-in cookies keep `SameSite=Lax`.
+ */
+export function setEmbeddedSessionCookie(
+  reply: FastifyReply,
+  token: string,
+): void {
+  reply.setCookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "none",
+    partitioned: true,
+    path: "/",
+    maxAge: SESSION_TTL_SECONDS,
+  });
 }

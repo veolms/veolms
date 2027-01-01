@@ -5,6 +5,7 @@ import {
   isConnectFailure,
   isPlainRead,
   isReadCopyPreferred,
+  withPrimary,
   withReadCopy,
 } from "@veolms/database";
 import Fastify from "fastify";
@@ -107,6 +108,17 @@ await test("GET handlers see the read context, other methods and concurrent requ
   );
   assert.equal(isReadCopyPreferred(), false);
   await app.close();
+});
+
+await test("withPrimary reads on the boss even inside a GET's read context, timers and awaits included", async () => {
+  const seen = await withReadCopy(() =>
+    withPrimary(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return isReadCopyPreferred();
+    }),
+  );
+  assert.equal(seen, false);
+  assert.equal(await withReadCopy(async () => isReadCopyPreferred()), true);
 });
 
 await test("the boss counts as reachable until a connection to it has failed", async () => {

@@ -20,6 +20,7 @@ import {
 } from "./useBasicsSaveStatus";
 import type { ApiError } from "../../../lib/api-error";
 import type { CourseToast } from "../courseToast";
+import { KEPT_BASICS_PATH, useRestoreHold } from "./useKeptCourseForms";
 
 /** Shown when a Basics save meets a change made somewhere else (HTTP 409). */
 export const BASICS_CONFLICT_MESSAGE =
@@ -261,12 +262,19 @@ export function useBasicsPersistence({
   sectionsRef,
   setToastMessage,
 }: UseBasicsPersistenceArgs): UseBasicsPersistenceResult {
+  const isRestoreHeld = useRestoreHold();
   const sendableBasicsDraft = (): BasicsFormState => {
     const held = basicsConflictHoldRef.current;
-    if (held.size === 0) return basicsDraftRef.current;
+    // Text put back from kept work waits for Keep, whatever save comes first.
+    const restoring = isRestoreHeld(null, KEPT_BASICS_PATH);
+    if (held.size === 0 && !restoring) return basicsDraftRef.current;
     const saved = serverBasicsRef.current;
     const draft = { ...basicsDraftRef.current };
     held.forEach((key) => Object.assign(draft, { [key]: saved[key] }));
+    if (restoring) {
+      for (const [key] of BASICS_TEXT_FIELDS)
+        Object.assign(draft, { [key]: saved[key] });
+    }
     return draft;
   };
 
@@ -346,25 +354,26 @@ export function useBasicsPersistence({
         payload,
       });
 
-      // Stale-response protection: Only update baseline if we are still at targetVersion
-      if (basicsVersionRef.current === targetVersion) {
-        setCourseVersion(updated.version);
-        courseVersionRef.current = updated.version;
+      // The course is at this version now, whatever was typed since: a save
+      // queued behind this one must send it, or it is refused as changed
+      // somewhere else.
+      setCourseVersion(updated.version);
+      courseVersionRef.current = updated.version;
 
-        const newBaseline: BasicsFormState = normalizeBasicsState({
-          title: updated.title,
-          shortDescription: updated.shortDescription || "",
-          description: updated.description || "",
-          categoryId: updated.categoryId || "",
-          difficulty:
-            (updated.difficulty as BasicsFormState["difficulty"]) || "",
-          language: serverBasicsRef.current.language,
-          instructorAlias: updated.instructorAlias || "",
-          showInstructorName: serverBasicsRef.current.showInstructorName,
-        });
-        setServerBasics(newBaseline);
-        serverBasicsRef.current = newBaseline;
-      }
+      // And it holds these values: saved ones are compared with them, so a
+      // category or level put back meanwhile is still sent.
+      const newBaseline: BasicsFormState = normalizeBasicsState({
+        title: updated.title,
+        shortDescription: updated.shortDescription || "",
+        description: updated.description || "",
+        categoryId: updated.categoryId || "",
+        difficulty: (updated.difficulty as BasicsFormState["difficulty"]) || "",
+        language: serverBasicsRef.current.language,
+        instructorAlias: updated.instructorAlias || "",
+        showInstructorName: serverBasicsRef.current.showInstructorName,
+      });
+      setServerBasics(newBaseline);
+      serverBasicsRef.current = newBaseline;
       return updated;
     };
 
@@ -575,6 +584,9 @@ export function useBasicsPersistence({
     fieldKey:
       "title" | "shortDescription" | "courseDescription" | "instructorAlias",
   ) => {
+    // Put back from kept work and not answered yet (Keep or Discard): a
+    // blur or flush does not send it; Discard would come too late.
+    if (isRestoreHeld(null, KEPT_BASICS_PATH)) return;
     const currentDraft = basicsDraftRef.current;
     const baseline = serverBasicsRef.current;
 

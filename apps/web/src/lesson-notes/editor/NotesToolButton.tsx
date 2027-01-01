@@ -20,7 +20,7 @@ export function useNotesToolPopoverSide(): "bottom" | "right" {
 
 /** The look of a small editor tool, as in the discussions' formatting bar. */
 export function notesToolClass(active: boolean): string {
-  return `grid size-8 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${
+  return `grid size-8 [[data-touch-tools]_&]:size-11 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${
     active
       ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))"
       : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"

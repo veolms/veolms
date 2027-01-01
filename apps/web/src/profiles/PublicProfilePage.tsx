@@ -260,7 +260,7 @@ export function PublicProfilePage({
                       className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 border-0 bg-transparent text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 ${
                         directMessage.blockedMessage
                           ? "text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
-                          : "text-(--accent) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                          : "text-(--accent-ink,var(--accent)) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
                       }`}
                     >
                       {directMessage.isPending ? (

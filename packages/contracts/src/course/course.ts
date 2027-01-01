@@ -400,6 +400,29 @@ export type UpdateCourseSettingsRequest = z.infer<
 >;
 
 /**
+ * A course's forensic watermark (Veo Media): every video of the course
+ * carries an invisible per-viewer mark. Set while the course has no video
+ * yet (`locked` once it has one); turning it on needs Veo Media connected
+ * (`available`).
+ */
+export const courseForensicWatermarkSchema = z.object({
+  enabled: z.boolean(),
+  locked: z.boolean(),
+  available: z.boolean(),
+});
+
+export const updateCourseForensicWatermarkRequestSchema = z.object({
+  enabled: z.boolean(),
+});
+
+export type CourseForensicWatermark = z.infer<
+  typeof courseForensicWatermarkSchema
+>;
+export type UpdateCourseForensicWatermarkRequest = z.infer<
+  typeof updateCourseForensicWatermarkRequestSchema
+>;
+
+/**
  * One line of a course's "This course includes" card (see
  * course-includes.ts): its title (`text`), a quieter line under it, an icon
  * and its colour. A line saved before icons and colours existed has none;
@@ -715,6 +738,8 @@ export const createCourseLessonRequestSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().max(10000).nullable().optional(),
   contentType: lessonContentTypeSchema,
+  /** False adds it hidden from learners; shown when left out. */
+  isPublished: z.boolean().optional(),
 });
 
 export const updateCourseLessonRequestSchema = z.object({
@@ -792,6 +817,8 @@ export const courseSchema = z.object({
   bannerMediaId: z.uuid().nullable().optional(),
   bannerUrl: z.string().nullable().optional(),
   bannerSrcSet: z.array(courseThumbnailVariantSchema).optional(),
+  coverArtMediaId: z.uuid().nullable().optional(),
+  coverArtUrl: z.string().nullable().optional(),
   instructorAlias: z.string().max(120).nullable().optional(),
   version: z.number().int(),
   createdAt: z.string(),
@@ -930,6 +957,8 @@ export const updateCourseBasicsRequestSchema = z.object({
   trailerMediaId: z.uuid().nullable().optional(),
   // The desktop overview banner; null removes it.
   bannerMediaId: z.uuid().nullable().optional(),
+  // The square picture for the phone's media controls; null removes it.
+  coverArtMediaId: z.uuid().nullable().optional(),
   instructorAlias: z.string().max(120).nullable().optional(),
   version: z.number().int(),
 });
@@ -1046,6 +1075,9 @@ export const courseValidationAreaSchema = z.enum([
 
 export const courseValidationIssueSchema = z.object({
   message: z.string(),
+  // Where the problem is, when it belongs to one section or lesson.
+  sectionId: z.string().uuid().optional(),
+  lessonId: z.string().uuid().optional(),
 });
 
 export const validationItemSchema = z.object({
@@ -1096,6 +1128,9 @@ export const courseOverviewCourseSchema = z.object({
   // The wide picture behind the hero on desktop; the thumbnail elsewhere.
   bannerUrl: z.string().nullable().optional(),
   bannerSrcSet: z.array(courseThumbnailVariantSchema).optional(),
+  // The square picture the phone shows while a lesson plays in the
+  // background. Left out when the course has none.
+  coverArtUrl: z.string().optional(),
   trailerMediaId: z.uuid().nullable().optional(),
   // Null when the instructor is hidden from learners.
   instructorAlias: z.string().max(120).nullable().optional(),

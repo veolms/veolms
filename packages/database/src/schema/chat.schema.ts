@@ -37,6 +37,8 @@ export interface ChatSettingsTable {
   speech_to_text_enabled: Generated<boolean>;
   speech_minutes_per_day: Generated<number>;
   speech_keyterms: ColumnType<string[], string[] | undefined, string[]>;
+  /** Send later: how many messages may wait per person (all chats). */
+  max_scheduled_per_person: Generated<number>;
   updated_by: string | null;
   updated_at: Generated<Date>;
 }
@@ -122,8 +124,40 @@ export interface ChatAttachmentRef {
   height: number | null;
   durationMs: number | null;
   waveform: number[] | null;
+  /** A voice message's words, once worked out. A forwarded copy has none. */
+  transcript?: string;
   /** The sender deleted the file to free space: "This file was deleted". */
   removed?: boolean;
+}
+
+/**
+ * A message sent later (`/schedule`). The row is deleted together with the
+ * send, so one that is still here was not sent.
+ */
+export interface ChatScheduledMessageTable {
+  id: Generated<string>;
+  sender_id: string;
+  room_id: string;
+  client_id: string;
+  body: string;
+  reply_to_seq: ColumnType<
+    string | null,
+    number | string | null | undefined,
+    number | string | null
+  >;
+  reply_to_room_id: string | null;
+  mentions: ColumnType<string[], string[] | undefined, string[]>;
+  mention_all: Generated<boolean>;
+  attachment_ids: ColumnType<string[], string[] | undefined, string[]>;
+  send_at: Date;
+  next_try_at: Date;
+  claim_token: string | null;
+  claimed_until: Date | null;
+  failed_code: string | null;
+  held_until: Date | null;
+  deleted_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
 }
 
 export interface ChatUploadTable {
@@ -139,9 +173,18 @@ export interface ChatUploadTable {
   duration_ms: number | null;
   waveform: JSONColumnType<number[] | null, string | null, string | null>;
   storage_key: string;
-  status: Generated<"pending" | "ready" | "attached">;
+  /** Migration 20261224120000: a voice message's words. */
+  transcript: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
+  /** `waiting`: a file of a message that is sent later. */
+  status: Generated<"pending" | "ready" | "waiting" | "attached">;
   /** A forwarded copy: shares another upload's stored file (no new space). */
   is_copy: Generated<boolean>;
+  /** Sent to the Veo Agent: takes none of the sender's storage space. */
+  storage_exempt: Generated<boolean>;
   /**
    * Its message was deleted (kept by a trigger on `chat_messages`), or the
    * file was (`removed_at`): either way it takes no space.
@@ -209,6 +252,45 @@ export interface ChatStarTable {
   room_id: string;
   seq: BigIntColumn;
   created_at: Generated<Date>;
+}
+
+export interface ChatTaskTable {
+  room_id: string;
+  message_seq: BigIntColumn;
+  created_by: string;
+  created_at: Generated<Date>;
+  done_at: Date | null;
+  done_by: string | null;
+  /** Counts tasks across chats (the all-tasks list pages by it). */
+  id: Generated<string>;
+  title: string;
+  assignee_id: string | null;
+  status: Generated<"todo" | "doing" | "done">;
+  /** `yyyy-mm-dd`. */
+  due_on: string | null;
+  status_changed_at: Generated<Date>;
+  status_changed_by: string | null;
+  /** Who gave it to the current assignee (the first giver, or the forwarder). */
+  assigned_by: string | null;
+  forwarded_by: string | null;
+  forwarded_at: Date | null;
+}
+
+/** What happened to a task, oldest first (task management v3). */
+export interface ChatTaskEventTable {
+  id: Generated<string>;
+  task_id: string;
+  actor_id: string | null;
+  kind: "created" | "assigned" | "status" | "title" | "due" | "forwarded";
+  /** Status words, a person's name, a title or a day, as shown. */
+  from_value: string | null;
+  to_value: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface ChatTaskReminderRunTable {
+  run_date: string;
+  ran_at: Generated<Date>;
 }
 
 export interface ChatHiddenMessageTable {

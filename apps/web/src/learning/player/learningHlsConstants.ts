@@ -1,5 +1,11 @@
-import type { VideoNetworkRequest } from "@veolms/video-player";
+import type {
+  VideoNetworkFailure,
+  VideoNetworkingConfiguration,
+  VideoNetworkRequest,
+} from "@veolms/video-player";
+import { withPathToken } from "@veolms/video-player/hls-inline-manifest";
 import { isLowMemoryDevice } from "./deviceTier";
+import { currentPlayerSwitches } from "./playerSwitches";
 import { installSegmentCache } from "./segmentCache";
 import { cachedStartHeight } from "./segmentCacheStart";
 
@@ -91,8 +97,10 @@ function appendHlsCacheQuery(uri: string, origin: string | null): string {
 }
 
 // An inlined playlist is served from a data: URI; a query appended to one
-// would become part of its content.
-const IN_MEMORY_URI = /^(?:data|blob):/i;
+// would become part of its content. `veo-offline:` is a file kept on the
+// device by offline downloads. None of these goes to the CDN: no cache
+// query, no playback token, no waiting for one.
+const IN_MEMORY_URI = /^(?:data|blob|veo-offline):/i;
 
 export function appendLearningHlsCacheVersion(
   request: VideoNetworkRequest,
@@ -131,9 +139,12 @@ type LearningHlsRequestOptions = {
   protectedPlayback?: boolean;
   segmentToken?: string;
   segmentTokenExpiresAt?: number;
+  /** The token sits in the URL path (`/t/<token>/`, Veo Media), not a query. */
+  pathToken?: boolean;
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
+    pathToken?: boolean;
   } | null>;
 };
 
@@ -148,6 +159,11 @@ type LearningHlsRequestOptions = {
  * renewal that failed failed the segment with it.
  */
 const TOKEN_RENEW_AHEAD_SECONDS = 120;
+/**
+ * A Veo Media token lives 2 hours and is renewed 10 minutes ahead: its
+ * delivery server has no grace past expiry to lean on.
+ */
+const PATH_TOKEN_RENEW_AHEAD_SECONDS = 600;
 const TOKEN_WAIT_FOR_RENEWAL_SECONDS = 20;
 /**
  * The CDN accepts a token this long past its expiry (its clock skew
@@ -172,6 +188,8 @@ const FRESH_TOKEN_MAX_SECONDS = 86_400;
  * it (and a refusal renews it anyway).
  */
 const FRESH_TOKEN_ASSUMED_SECONDS = 240;
+/** The same for a Veo Media token: past PATH_TOKEN_RENEW_AHEAD_SECONDS. */
+const FRESH_PATH_TOKEN_ASSUMED_SECONDS = 1_800;
 /**
  * This device's clock less the API's, in seconds, learned from the tokens
  * the API hands out. Shared by every player on the page: once learned, the
@@ -185,7 +203,10 @@ function tokenClockSeconds(): number {
 }
 
 /** Learns how far off this device's clock is from a token just made. */
-function learnClockFromFreshToken(expiresAt: number): void {
+function learnClockFromFreshToken(
+  expiresAt: number,
+  assumedSeconds: number,
+): void {
   const deviceSecondsLeft = expiresAt - Date.now() / 1000;
   const secondsLeft = deviceSecondsLeft + deviceClockAheadSeconds;
   if (
@@ -194,7 +215,7 @@ function learnClockFromFreshToken(expiresAt: number): void {
   ) {
     return;
   }
-  deviceClockAheadSeconds = FRESH_TOKEN_ASSUMED_SECONDS - deviceSecondsLeft;
+  deviceClockAheadSeconds = assumedSeconds - deviceSecondsLeft;
   markToken("device-clock-off", {
     aheadSeconds: Math.round(deviceClockAheadSeconds),
   });
@@ -208,38 +229,28 @@ function learnClockFromFreshToken(expiresAt: number): void {
 const TOKEN_REFRESH_TIMEOUT_MS = 10_000;
 /** After a failed renewal, the next try waits this long, then twice as long... */
 const TOKEN_REFRESH_RETRY_MIN_MS = 2_000;
-/** ...up to this. */
-const TOKEN_REFRESH_RETRY_MAX_MS = 30_000;
+/** ...up to this: a learner waits no longer once the API is back. */
+const TOKEN_REFRESH_RETRY_MAX_MS = 10_000;
 /**
- * Shaka asks for a segment once per load; the same segment asked for again
- * within this long failed the first time (the engine retrying the stream).
- * A token the CDN refused (expired, bound to another client, or over its
- * rate limit) is the likeliest cause, so the token is renewed before the
- * second try, at most once per SUSPECT_RENEWAL_EVERY_MS.
+ * A token refused this soon after it came is not renewed again: another new
+ * one would be refused too (access is gone, or the CDN limits this learner).
  */
-const REJECTED_REQUEST_WINDOW_MS = 60_000;
-const SUSPECT_RENEWAL_EVERY_MS = 10_000;
+const REFUSED_NEW_TOKEN_WAIT_MS = 10_000;
 /**
- * How long a segment asked for again waits for that renewal. Nearly every
- * repeat is a download the network cut (a timeout, a dropped connection),
- * not a token the CDN refused: production's incident log (13-15 Nov) had
- * 2,863 such renewals and 10 refusals (401). Waiting for the renewal's
- * whole answer (median 0.7 s, one in ten over 7 s in the evening) held the
- * retry of a cut download behind it every time, on top of the wait the cut
- * itself cost. The renewal still runs; a retry gives it this long, then
- * goes with the token it has. A token really refused fails again at once
- * and the next try has the new one.
+ * A piece still failing without a status this long after its first try may be
+ * a refusal the browser hides; before that it is most likely the line. Shaka
+ * runs the request filter before every try, so the next one has the new token.
  */
-const SUSPECT_RENEWAL_WAIT_MS = 1_000;
-/** Segment addresses remembered for that; older ones are let go. */
-const MAX_REMEMBERED_REQUESTS = 600;
+const HIDDEN_REFUSAL_AFTER_MS = 2_000;
+/** A failure older than this belongs to an earlier trouble, long over. */
+const HIDDEN_REFUSAL_FORGET_MS = 60_000;
 
 /** What the renewals did since the page loaded (for the playback summary). */
 export interface TokenRefreshStats {
   attempts: number;
   failures: number;
   timeouts: number;
-  /** Renewals forced by a segment asked for again (see above). */
+  /** Renewals after a request that failed (see `onRequestFailed`). */
   afterRejection: number;
 }
 
@@ -277,22 +288,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/**
- * An init segment (`init-p003.m4s`, `init.mp4`): fetched again whenever a
- * quality switches back, so a repeat of one says nothing about the token.
- */
-const INIT_SEGMENT = /\/init[^/]*$/iu;
-
-/** A segment's address without its token: the same for every try. */
-function requestIdentity(uri: string): string {
+/** Whether a request went out with `token`, in its path or its query. */
+function carriesToken(uri: string, token: string): boolean {
+  if (uri.includes(`/t/${token}/`)) return true;
   try {
-    const url = new URL(uri);
-    url.searchParams.delete("t");
-    url.searchParams.delete("veo_token");
-    url.hash = "";
-    return url.toString();
+    const query = new URL(uri).searchParams;
+    return query.get("t") === token || query.get("veo_token") === token;
   } catch {
-    return uri.replace(/[?#].*$/u, "");
+    return false;
   }
 }
 
@@ -306,32 +309,34 @@ function markToken(name: string, detail?: Record<string, unknown>): void {
 }
 
 /**
- * The lesson player's request filter: the cache version and the playback
- * token on every request that needs them. Segments the browser already
- * keeps are answered from there (see segmentCache.ts, set up here: this is
- * made before the player's runtime is loaded).
+ * The lesson player's networking hooks: the cache version and the playback
+ * token on every request that needs them, and a new token when the CDN
+ * refused the one it was sent. Segments the browser already keeps are
+ * answered from there (see segmentCache.ts, set up here: this is made
+ * before the player's runtime is loaded).
  */
-export function createLearningHlsRequestFilter(
+export function createLearningHlsNetworking(
   options?: LearningHlsRequestOptions,
-) {
+): VideoNetworkingConfiguration {
   installSegmentCache();
-  return createTokenRequestFilter(options);
-}
-
-function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
   if (!options?.segmentToken && !options?.refreshSegmentToken) {
-    return appendLearningHlsCacheVersion;
+    return { requestFilter: appendLearningHlsCacheVersion };
   }
   const refreshSegmentToken = options.refreshSegmentToken;
   let currentToken = options.segmentToken;
   let currentTokenExpiresAt = options.segmentTokenExpiresAt;
+  let pathToken = options.pathToken === true;
   let refreshInFlight: Promise<void> | undefined;
   // After a failed renewal: when the next may start, and how long the one
   // after that waits.
   let nextRefreshAllowedAt = 0;
   let refreshRetryDelayMs = TOKEN_REFRESH_RETRY_MIN_MS;
-  const recentRequests = new Map<string, number>();
-  let lastSuspectRenewalAt = 0;
+  /** When the API last answered a renewal. */
+  let lastRenewalAt = -Infinity;
+  /** The token the CDN answered 401 or 403 to last. */
+  let refusedToken: string | undefined;
+  /** Pieces that failed without a status under this token, and since when. */
+  const unanswered = new Map<string, number>();
 
   /**
    * Renews the token unless a renewal is under way or a failed one is
@@ -345,11 +350,19 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
     tokenRefreshStats.attempts += 1;
     const attempt = withTimeout(refreshSegmentToken(), TOKEN_REFRESH_TIMEOUT_MS)
       .then((refreshed) => {
+        lastRenewalAt = Date.now();
+        unanswered.clear();
         if (!refreshed) return;
         currentToken = refreshed.token;
         currentTokenExpiresAt = refreshed.expiresAt;
+        if (refreshed.pathToken) pathToken = true;
         if (refreshed.expiresAt !== undefined) {
-          learnClockFromFreshToken(refreshed.expiresAt);
+          learnClockFromFreshToken(
+            refreshed.expiresAt,
+            pathToken
+              ? FRESH_PATH_TOKEN_ASSUMED_SECONDS
+              : FRESH_TOKEN_ASSUMED_SECONDS,
+          );
         }
         refreshRetryDelayMs = TOKEN_REFRESH_RETRY_MIN_MS;
         nextRefreshAllowedAt = 0;
@@ -382,34 +395,46 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
     return attempt;
   };
 
-  /** True when this segment was asked for a moment ago: that try failed. */
-  const askedForAgain = (request: VideoNetworkRequest): boolean => {
-    if (request.type !== "segment" || !refreshSegmentToken) return false;
-    const uri = request.uris.find(
-      (candidate) => !IN_MEMORY_URI.test(candidate),
-    );
-    if (!uri) return false;
-    const key = requestIdentity(uri);
-    if (INIT_SEGMENT.test(key.replace(/[?#].*$/u, ""))) return false;
-    const now = Date.now();
-    const last = recentRequests.get(key);
-    recentRequests.delete(key);
-    recentRequests.set(key, now);
-    if (recentRequests.size > MAX_REMEMBERED_REQUESTS) {
-      for (const [address, at] of recentRequests) {
-        if (
-          now - at <= REJECTED_REQUEST_WINDOW_MS &&
-          recentRequests.size <= MAX_REMEMBERED_REQUESTS
-        ) {
-          break;
-        }
-        recentRequests.delete(address);
-      }
+  /**
+   * Renews a token the CDN refused, at once: the retry, a second or more
+   * later, then has the new one. A refusal of an older token changes nothing,
+   * so many pieces refused together make one renewal. A piece only asked for
+   * twice says nothing: a reload does that, and so does a cut download.
+   *
+   * A refusal without CORS headers reaches the page as a failure with no
+   * status, just as a dropped line does. A dropped line passes: the token is
+   * renewed only when the same piece goes on failing that way, with the
+   * browser online. Nothing waits for that renewal, as it is a guess.
+   */
+  const onRequestFailed = ({ uris, status }: VideoNetworkFailure): void => {
+    const token = currentToken;
+    const uri = token && uris.find((sent) => carriesToken(sent, token));
+    if (!uri || !refreshSegmentToken) return;
+    if (status === null) {
+      if (navigator.onLine === false) return;
+      const now = Date.now();
+      const first = unanswered.get(uri) ?? now;
+      const since = now - first < HIDDEN_REFUSAL_FORGET_MS ? first : now;
+      unanswered.set(uri, since);
+      if (now - since < HIDDEN_REFUSAL_AFTER_MS) return;
+    } else if (status === 401 || status === 403) {
+      refusedToken = token;
+    } else {
+      return;
     }
-    return last !== undefined && now - last < REJECTED_REQUEST_WINDOW_MS;
+    if (
+      refreshInFlight ||
+      Date.now() < nextRefreshAllowedAt ||
+      Date.now() - lastRenewalAt < REFUSED_NEW_TOKEN_WAIT_MS
+    ) {
+      return;
+    }
+    tokenRefreshStats.afterRejection += 1;
+    markToken("token-renewal-after-rejection", { status });
+    void renew();
   };
 
-  return async (request: VideoNetworkRequest): Promise<void> => {
+  const requestFilter = async (request: VideoNetworkRequest): Promise<void> => {
     appendLearningHlsCacheVersion(request);
     if (!carriesPlaybackToken(request.type)) return;
     if (request.uris.every((uri) => IN_MEMORY_URI.test(uri))) return;
@@ -421,36 +446,19 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
         : currentTokenExpiresAt - nowSeconds;
     const waitForRenewal =
       !currentToken || secondsLeft <= TOKEN_WAIT_FOR_RENEWAL_SECONDS;
-    let suspectRejection = false;
-    if (
-      askedForAgain(request) &&
-      Date.now() - lastSuspectRenewalAt >= SUSPECT_RENEWAL_EVERY_MS
-    ) {
-      lastSuspectRenewalAt = Date.now();
-      tokenRefreshStats.afterRejection += 1;
-      nextRefreshAllowedAt = 0;
-      suspectRejection = true;
-      markToken("token-renewal-after-rejection");
-    }
     if (
       refreshSegmentToken &&
       (waitForRenewal ||
-        suspectRejection ||
-        secondsLeft <= TOKEN_RENEW_AHEAD_SECONDS)
+        secondsLeft <=
+          (pathToken
+            ? PATH_TOKEN_RENEW_AHEAD_SECONDS
+            : TOKEN_RENEW_AHEAD_SECONDS))
     ) {
       const renewal = renew();
-      if (waitForRenewal) {
-        await renewal;
-      } else if (suspectRejection) {
-        // A short wait only: see SUSPECT_RENEWAL_WAIT_MS.
-        await Promise.race([
-          renewal,
-          new Promise<void>((resolve) =>
-            setTimeout(resolve, SUSPECT_RENEWAL_WAIT_MS),
-          ),
-        ]);
-      }
+      if (waitForRenewal) await renewal;
     }
+    // Refused: sent again as it is, it would only be refused again.
+    if (currentToken === refusedToken) await refreshInFlight;
 
     if (!currentToken) {
       // Nothing to send the request with: the engine tries the stream
@@ -471,9 +479,12 @@ function createTokenRequestFilter(options?: LearningHlsRequestOptions) {
     request.uris = request.uris.map((uri) =>
       IN_MEMORY_URI.test(uri)
         ? uri
-        : appendLearningHlsQueryParameter(uri, queryParam, token),
+        : pathToken
+          ? withPathToken(uri, token)
+          : appendLearningHlsQueryParameter(uri, queryParam, token),
     );
   };
+  return { requestFilter, onRequestFailed };
 }
 
 function appendLearningHlsQueryParameter(
@@ -581,6 +592,7 @@ export function learningHlsStreaming(manifestUrl?: string) {
       : chosenVideoHeight;
   const holdVideoHeight = chosenVideoHeight ? undefined : cachedVideoHeight;
   return {
+    ...currentPlayerSwitches(),
     abrEnabled: true,
     ...(preferredVideoHeight ? { preferredVideoHeight } : {}),
     ...(holdVideoHeight ? { holdVideoHeight } : {}),
@@ -591,7 +603,8 @@ export function learningHlsStreaming(manifestUrl?: string) {
       : {}),
     // Static VOD courses carry availabilityTimeOffset in manifest-ll.mpd for legacy
     // chunked startup, but whole-segment appends avoid partial-chunk buffer gaps
-    // during ABR switches, rate changes, and parallel prefetches.
+    // during ABR switches, rate changes, and parallel prefetches, and old bytes
+    // joined to new ones when a segment is cut off and asked again.
     lowLatencyMode: false,
     rebufferingGoal: 1.5,
     bufferingGoal: learningBufferAheadSeconds(),

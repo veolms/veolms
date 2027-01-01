@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useEditorDrafts, useKeptRecords } from "../../editing/drafts";
+import { usePageSave } from "../../editing/save";
 import { ListDashesIcon as ListDashes } from "@phosphor-icons/react/ListDashes";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
@@ -7,6 +9,7 @@ import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { InnerList } from "../../components/lesson-editor/InnerList";
+import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
 import { STRIP_HIDDEN } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import type { ListState } from "../../components/lesson-editor/useStoredLayoutState";
@@ -142,6 +145,18 @@ export function QuestionEditor({
   renderHeading?: ExerciseWorkbenchProps["renderHeading"];
 }) {
   const exercise = useCodingExercise(exerciseId);
+  // The lab went away while it was open (Undo of its creation): the next lab
+  // or the empty list is shown, not an error. Only an answer that came after
+  // this editor opened counts: a lab brought back (Redo) still holds its old
+  // 404 while it is fetched again.
+  const [openedAt] = useState(() => Date.now());
+  const goneStatus =
+    exercise.isError &&
+    exercise.errorUpdatedAt >= openedAt &&
+    getApiError(exercise.error).status === 404;
+  useEffect(() => {
+    if (goneStatus) onBack();
+  }, [goneStatus, onBack]);
   // AI replaced the draft: the editor starts again from the new content
   // (and checks it), not from what it had loaded.
   const [generation, setGeneration] = useState(0);
@@ -198,20 +213,44 @@ export function LessonPracticePanel({
   const [creating, setCreating] = useState<"blank" | "ai" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [fromAi, setFromAi] = useState(false);
+  const phone = useEditorPhone();
   // Without a remembered state from the page, the list keeps its own.
   const [ownListState, setOwnListState] = useState<ListState>("open");
   const list = (exercises.data ?? []).filter((exercise) =>
     exercise.lectures.some((lecture) => lecture.lessonId === lessonId),
   );
 
-  // A lab just deleted: the list may hold it until it is fetched again.
-  const [goneId, setGoneId] = useState<string | null>(null);
-  // With labs and none chosen or being made, the first lab opens by
-  // itself.
+  // A lab waiting to be deleted is left out, whatever a refetch brings.
+  const { queuedDeletes } = usePageSave();
+  // With labs and none chosen or being made, a lab with unsaved work kept
+  // on this computer opens by itself, else the first.
+  const keptLabRecords = useKeptRecords("lab:");
+  const keptLabIds = keptLabRecords.map(
+    (record) => record.path.slice("lab:".length).split(".")[0],
+  );
+  // Kept work of a lab no longer on the lesson: the "was deleted" line.
+  const setAside = useEditorDrafts()?.setAside;
+  useEffect(() => {
+    if (!exercises.data || !setAside) return;
+    const known = new Set(list.map((exercise) => exercise.id));
+    setAside(
+      keptLabRecords.filter(
+        (record) => !known.has(record.path.slice("lab:".length).split(".")[0]!),
+      ),
+    );
+  }, [exercises.data, keptLabRecords, list, setAside]);
+  const openable = list.filter(
+    (exercise) => !queuedDeletes.has(`lab:${exercise.id}`),
+  );
+  // Chosen for good: the record leaves the list once it is put back.
+  const [keptOpen, setKeptOpen] = useState<string | null>(null);
+  const keptLab = openable.find((exercise) => keptLabIds.includes(exercise.id));
+  if (keptOpen === null && keptLab) setKeptOpen(keptLab.id);
   const openId =
     editingId ??
     (!creating
-      ? (list.find((exercise) => exercise.id !== goneId)?.id ?? null)
+      ? ((openable.find((exercise) => exercise.id === keptOpen) ?? openable[0])
+          ?.id ?? null)
       : null);
   const editingLecture = (() => {
     const editing = list.find((exercise) => exercise.id === openId);
@@ -225,9 +264,11 @@ export function LessonPracticePanel({
       fromAi={fromAi}
       renderHeading={renderLabHeading}
       onBack={() => {
-        // Called only once the lab is deleted.
-        setGoneId(openId);
-        setEditingId(null);
+        // Called once the lab is deleted (again, by Redo): only that lab
+        // closes, not one opened since.
+        setEditingId((current) =>
+          current === null || current === openId ? null : current,
+        );
         setFromAi(false);
       }}
       placement={
@@ -275,6 +316,10 @@ export function LessonPracticePanel({
   // lab's form) beside it.
   const shownListState = listState ?? ownListState;
   const setListState = onListStateChange ?? setOwnListState;
+  // On a phone the list leaves no room for the lab or form it opens.
+  const makeRoom = () => {
+    if (phone) setListState("closed");
+  };
 
   const newLab = canManage ? (
     <div className="grid gap-1.5">
@@ -284,7 +329,10 @@ export function LessonPracticePanel({
         aria-label="New lab"
         title="New lab"
         disabled={creating === "blank"}
-        onClick={() => setCreating("blank")}
+        onClick={() => {
+          setCreating("blank");
+          makeRoom();
+        }}
         className="h-9 w-full overflow-hidden whitespace-nowrap [:where([data-list-state=strip])_&]:w-9 [:where([data-list-state=strip])_&]:justify-start [:where([data-list-state=strip])_&]:px-2.25"
       >
         <Plus size={18} weight="bold" aria-hidden="true" className="shrink-0" />
@@ -295,7 +343,10 @@ export function LessonPracticePanel({
           variant="quiet"
           elevation="flat"
           disabled={creating === "ai"}
-          onClick={() => setCreating("ai")}
+          onClick={() => {
+            setCreating("ai");
+            makeRoom();
+          }}
           className="h-9 w-full overflow-hidden whitespace-nowrap [:where([data-list-state=strip])_&]:hidden"
         >
           <Sparkle
@@ -325,7 +376,7 @@ export function LessonPracticePanel({
     >
       {getApiError(exercises.error).message}
     </p>
-  ) : list.length === 0 ? (
+  ) : openable.length === 0 ? (
     <p
       className={`m-0 px-1 text-xs leading-snug text-(--muted) ${STRIP_HIDDEN}`}
     >
@@ -335,7 +386,7 @@ export function LessonPracticePanel({
     </p>
   ) : (
     <div className="grid gap-1">
-      {list.map((exercise, index) => (
+      {openable.map((exercise, index) => (
         <LabListItem
           key={exercise.id}
           number={index + 1}
@@ -348,6 +399,7 @@ export function LessonPracticePanel({
             setCreating(null);
             setFromAi(false);
             setEditingId(exercise.id);
+            makeRoom();
           }}
         />
       ))}
@@ -388,6 +440,10 @@ export function LessonPracticePanel({
                 ? "Make one with New lab, or from a note."
                 : "Labs made for this lesson show here."}
             </span>
+            {/* The list with this button starts closed on a phone. */}
+            {phone && shownListState === "closed" ? (
+              <div className="mt-3">{newLab}</div>
+            ) : null}
           </div>
         )}
       </div>

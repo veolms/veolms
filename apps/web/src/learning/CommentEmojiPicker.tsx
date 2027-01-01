@@ -1,14 +1,18 @@
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "../components/ui/popover";
+import { lazyPart, PartNotLoadedNotice } from "../lib/lazy-part";
 import type { DiscussionEditorController } from "./discussion-editor/DiscussionEditor";
 import type { DiscussionEditorSelection } from "./discussion-editor/commands";
 
-const EmojiPicker = lazy(() => import("emoji-picker-react"));
+const EmojiPicker = lazyPart(
+  () => import("emoji-picker-react").then((module) => module.default),
+  PartNotLoadedNotice,
+);
 
 const RECENT_EMOJIS_STORAGE_KEY = "veolms:comment-recent-emojis";
 const MAX_RECENT_EMOJIS = 24;
@@ -16,6 +20,8 @@ const MAX_RECENT_EMOJIS = 24;
 interface CommentEmojiPickerProps {
   editor: DiscussionEditorController | null;
   onEditorNeeded?: () => void;
+  /** 44px, for a finger (the phone's quiz editor). */
+  touch?: boolean;
 }
 
 /**
@@ -26,6 +32,7 @@ interface CommentEmojiPickerProps {
 export function CommentEmojiPicker({
   editor,
   onEditorNeeded,
+  touch = false,
 }: CommentEmojiPickerProps) {
   const [open, setOpen] = useState(false);
   const [recentEmojis, setRecentEmojis] = useState(readRecentEmojis);
@@ -60,7 +67,7 @@ export function CommentEmojiPicker({
         title="Insert emoji"
         aria-pressed={open}
         onMouseDown={(event) => event.preventDefault()}
-        className={`grid size-8 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
+        className={`grid ${touch ? "size-11" : "size-8"} shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
           open
             ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))"
             : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"

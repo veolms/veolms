@@ -82,6 +82,8 @@ export interface DownloadObjectOptions {
 export interface GetObjectOptions {
   /** Optional inclusive HTTP byte range, for example `bytes=0-31`. */
   range?: string;
+  /** Gives up the request, and closes its connection, when aborted. */
+  signal?: AbortSignal;
 }
 
 export interface StorageUploadItem {
@@ -116,6 +118,14 @@ export function assertVisibilityPrefixedKey(key: string): string {
     );
   }
   return normalized;
+}
+
+/** `verifyWritable` wrote its test file but could not delete it. */
+export class StorageDeleteRefusedError extends Error {
+  constructor(cause: unknown) {
+    super("The test file could not be deleted.", { cause });
+    this.name = "StorageDeleteRefusedError";
+  }
 }
 
 /** How long a failed bucket CORS call is left alone before it is retried. */
@@ -240,6 +250,59 @@ export class S3StorageService {
     return this.client;
   }
 
+  /** Updates bucket and credentials at runtime (used after web setup saves storage). */
+  reconfigure(options: {
+    bucket: string;
+    endpoint?: string;
+    region?: string;
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    forcePathStyle?: boolean;
+  }): void {
+    this.bucket = options.bucket;
+    this.bucketCorsEnsuredByBucket.clear();
+    this.bucketCorsRetryAtByBucket.clear();
+    const credentials =
+      options.accessKeyId && options.secretAccessKey
+        ? {
+            accessKeyId: options.accessKeyId,
+            secretAccessKey: options.secretAccessKey,
+          }
+        : undefined;
+    this.client = new S3Client({
+      region: options.region ?? "us-east-1",
+      endpoint: options.endpoint,
+      forcePathStyle: options.forcePathStyle,
+      credentials,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+  }
+
+  /** Writes and immediately deletes a tiny probe object to verify credentials. */
+  async verifyWritable(
+    key = `public/_veolms_setup_test_${Date.now()}.txt`,
+  ): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: "veolms-setup-probe",
+        ContentType: "text/plain",
+      }),
+    );
+    await this.client
+      .send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+      )
+      .catch((error: unknown) => {
+        throw new StorageDeleteRefusedError(error);
+      });
+  }
+
   private bucketForKey(key: string): string {
     if (!this.secondaryBucket || this.secondaryBucketPrefixes.length === 0) {
       return this.bucket;
@@ -300,8 +363,17 @@ export class S3StorageService {
     );
   }
 
-  /** Creates a Worker-compatible compact 40-character HMAC token scoped to a key or key prefix. */
-  createCdnAccessToken(key: string, expiresAt?: number): string | null {
+  /**
+   * Creates a Worker-compatible compact 40-character HMAC token scoped to a
+   * key or key prefix. With `viewer` (the forensic watermark's viewer id) the
+   * signature also covers it and the token becomes
+   * `<40 hex>.<base64url(viewer)>`, so the viewer cannot be swapped.
+   */
+  createCdnAccessToken(
+    key: string,
+    expiresAt?: number,
+    viewer?: string,
+  ): string | null {
     if (!this.cdnSigningSecret) return null;
     const normalizedKey = key.replace(/^\/+|\/+$/g, "");
     if (!normalizedKey) return null;
@@ -310,9 +382,13 @@ export class S3StorageService {
     const expiryHex = Math.floor(expiry).toString(16).padStart(8, "0");
     const signatureHex = createFastHmacSignatureHex(
       this.cdnSigningSecret,
-      `${normalizedKey}:${expiryHex}`,
+      viewer
+        ? `${normalizedKey}:${expiryHex}:${viewer}`
+        : `${normalizedKey}:${expiryHex}`,
     );
-    return `${expiryHex}${signatureHex}`;
+    return viewer
+      ? `${expiryHex}${signatureHex}.${Buffer.from(viewer, "utf8").toString("base64url")}`
+      : `${expiryHex}${signatureHex}`;
   }
 
   /** Creates a legacy JSON-based veo_token for backwards compatibility. */
@@ -342,9 +418,12 @@ export class S3StorageService {
    * Verifies if an object exists in storage using Metadata/HEAD operation,
    * returning object metadata or null if not found.
    */
-  async headObject(
-    key: string,
-  ): Promise<{ contentLength?: number; contentType?: string } | null> {
+  async headObject(key: string): Promise<{
+    contentLength?: number;
+    contentType?: string;
+    /** Changes with the bytes: tells one stored file from another. */
+    etag?: string;
+  } | null> {
     try {
       const response = await this.client.send(
         new HeadObjectCommand({
@@ -355,6 +434,7 @@ export class S3StorageService {
       return {
         contentLength: response.ContentLength,
         contentType: response.ContentType,
+        etag: response.ETag,
       };
     } catch (error: unknown) {
       if (
@@ -830,6 +910,7 @@ export class S3StorageService {
           Key: key,
           Range: options?.range,
         }),
+        { abortSignal: options?.signal },
       );
       const body = response.Body as Readable | undefined;
       if (!body) return null;

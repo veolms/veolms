@@ -72,6 +72,9 @@ export const createMeetingRequestSchema = z.strictObject({
     .max(MEETING_MAX_SEATS)
     .default(MEETING_DEFAULT_SEATS),
   notify: meetingNotifySchema.default("calendar"),
+  /** Its own picture; without one the page makes a picture of the people. */
+  coverMediaId: z.uuid().nullable().optional(),
+  coverUrl: z.url().max(2048).nullable().optional(),
 });
 export type CreateMeetingRequest = z.input<typeof createMeetingRequestSchema>;
 
@@ -80,6 +83,11 @@ export const updateMeetingRequestSchema = z.strictObject({
   startsAt: z.iso.datetime().optional(),
   durationMinutes: z.number().int().min(15).max(480).optional(),
   linkAccess: meetingLinkAccessSchema.optional(),
+  /** Guests to take out; they are not told. */
+  removeUserIds: z.array(z.uuid()).max(MEETING_MAX_INVITEES).optional(),
+  /** Null: back to the default picture. */
+  coverMediaId: z.uuid().nullable().optional(),
+  coverUrl: z.url().max(2048).nullable().optional(),
 });
 export type UpdateMeetingRequest = z.infer<typeof updateMeetingRequestSchema>;
 
@@ -95,11 +103,17 @@ export const meetingSchema = z.strictObject({
   sessionId: z.uuid(),
   /** The class page, relative to the site. */
   joinPath: z.string(),
+  /** Whether the reader made it: only they change or cancel it. */
+  canChange: z.boolean(),
   invitees: z.array(
     z.strictObject({
       userId: z.uuid(),
       name: z.string(),
       avatarUrl: z.string().nullable(),
+      /** Only there for a reader who manages workshops. */
+      email: z.string().nullable().optional(),
+      /** Said "I'm not going": not told of a change or a cancellation. */
+      declined: z.boolean(),
     }),
   ),
 });

@@ -22,6 +22,18 @@ export const isPointerInsideElementBounds = (
   );
 };
 
+/**
+ * True for a touch that lands on the lesson video (the full-size player, not
+ * the mini player, which has gestures of its own). A sideways swipe that
+ * starts there never moves the side menu or the course content: the video
+ * keeps its own gestures (zoom, seek, minimise).
+ */
+export const isLessonVideoTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest(
+    "[data-video-player-root], [data-learning-persistent-player]:not([data-learning-mini-player])",
+  ) !== null;
+
 export const isFullLearningPlayerSwipeTarget = (
   target: EventTarget | null,
   point: { clientX: number; clientY: number },
@@ -63,7 +75,7 @@ export const isVideoTimelineSwipeZone = (
 export const getLearningPlayerSwipeSplitX = (playerAnchor: Element) => {
   const playerBounds = playerAnchor.getBoundingClientRect();
   const courseDrawer = document.querySelector(
-    '[data-slot="drawer-popup"][aria-label="Course lessons"]',
+    '[data-slot="drawer-popup"][data-open][aria-label="Course lessons"]',
   );
   const drawerBounds = courseDrawer?.getBoundingClientRect();
   const visibleRight =
