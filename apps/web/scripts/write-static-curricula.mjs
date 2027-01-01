@@ -53,7 +53,7 @@ export async function writeStaticCurricula(
     await writeFile(target, JSON.stringify(curriculum));
     await writeLessonLinks(
       path.join(coursesDirectory, directoryName, "overview", "index.html"),
-      directoryName,
+      slug,
       curriculum,
     );
     console.log(
@@ -78,22 +78,23 @@ const escapeHtml = (text) =>
  * lessons, so a crawler that does not run scripts would otherwise find no
  * address for the rest. A browser that runs scripts ignores it, so it is
  * not a second list in the page. Lesson N is `lecture-N`, counting through
- * the sections, as the lesson pages are built (refresh-course-static-pages).
+ * the sections in their order, as the course page numbers them
+ * (`adaptCourseOverviewResponse`).
  */
-async function writeLessonLinks(overviewPage, directoryName, curriculum) {
+async function writeLessonLinks(overviewPage, slug, curriculum) {
   const html = await readFile(overviewPage, "utf8");
   const end = html.lastIndexOf("</body>");
   if (end === -1) return;
-  let number = 0;
-  const items = [];
-  for (const section of curriculum.sections) {
-    for (const lesson of section.lessons ?? []) {
-      number += 1;
-      items.push(
-        `<li><a href="/learn/${directoryName}/lecture-${number}">${escapeHtml(lesson.title)}</a></li>`,
-      );
-    }
-  }
+  const inOrder = (list = []) =>
+    [...list].sort((first, second) => first.position - second.position);
+  const items = inOrder(curriculum.sections)
+    .flatMap((section) => inOrder(section.lessons))
+    .map((lesson, index) => {
+      const number = index + 1;
+      const href = `/learn/${encodeURIComponent(slug)}/lecture-${number}`;
+      const title = escapeHtml(lesson.title || `Lesson ${number}`);
+      return `<li><a href="${href}">${title}</a></li>`;
+    });
   const links = items.length
     ? `<noscript data-lesson-links><nav aria-label="Lessons"><ul>${items.join("")}</ul></nav></noscript>`
     : "";
