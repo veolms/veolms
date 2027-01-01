@@ -1,5 +1,4 @@
 import type { AnalyticsTabPlaceholderSpec } from "@veolms/analytics-ui/skeletons";
-import { CurrencyInrIcon as CurrencyInr } from "@phosphor-icons/react/CurrencyInr";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
 import { ShoppingCartIcon as ShoppingCart } from "@phosphor-icons/react/ShoppingCart";
 import { StudentIcon as Student } from "@phosphor-icons/react/Student";
@@ -12,6 +11,7 @@ import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
+import { RevenueCurrencyIcon } from "../orders/RevenueCurrencyIcon";
 
 /**
  * The shape of each core tab before its data is in: the same tiles and
@@ -21,7 +21,7 @@ import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 
 export const OVERVIEW_PLACEHOLDER: AnalyticsTabPlaceholderSpec = {
   kpis: [
-    { label: "Net Revenue", tone: "accent", Icon: CurrencyInr },
+    { label: "Net Revenue", tone: "accent", Icon: RevenueCurrencyIcon },
     { label: "Orders", tone: "blue", Icon: ShoppingCart },
     { label: "New Enrollments", tone: "emerald", Icon: Student },
     { label: "Total Students", tone: "violet", Icon: UsersThree },
@@ -45,7 +45,7 @@ export const OVERVIEW_PLACEHOLDER: AnalyticsTabPlaceholderSpec = {
 
 export const REVENUE_PLACEHOLDER: AnalyticsTabPlaceholderSpec = {
   kpis: [
-    { label: "Gross Sales", tone: "accent", Icon: CurrencyInr },
+    { label: "Gross Sales", tone: "accent", Icon: RevenueCurrencyIcon },
     { label: "Net Revenue", tone: "blue", Icon: Wallet },
     { label: "Orders", tone: "teal", Icon: ShoppingCart },
     { label: "Unique Buyers", tone: "emerald", Icon: Users },

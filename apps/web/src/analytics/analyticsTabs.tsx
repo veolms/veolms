@@ -1,6 +1,5 @@
 import { lazy, type ComponentType } from "react";
 import { ChartPieSliceIcon as ChartPieSlice } from "@phosphor-icons/react/ChartPieSlice";
-import { CurrencyInrIcon as CurrencyInr } from "@phosphor-icons/react/CurrencyInr";
 import { BooksIcon as Books } from "@phosphor-icons/react/Books";
 import type {
   AnalyticsTabContribution,
@@ -11,6 +10,7 @@ import {
   OVERVIEW_PLACEHOLDER,
   REVENUE_PLACEHOLDER,
 } from "./analyticsPlaceholders";
+import { RevenueCurrencyIcon } from "../orders/RevenueCurrencyIcon";
 
 /**
  * The page's own tabs. Plugins add theirs through `registerAnalyticsTab`
@@ -38,7 +38,7 @@ export const CORE_ANALYTICS_TABS: readonly AnalyticsTabContribution[] = [
     label: "Revenue",
     permission: "analytics.revenue.read",
     order: 10,
-    Icon: CurrencyInr,
+    Icon: RevenueCurrencyIcon,
     tone: "green",
     component: lazyTab(() => import("./tabs/RevenueTab")),
     placeholder: REVENUE_PLACEHOLDER,
