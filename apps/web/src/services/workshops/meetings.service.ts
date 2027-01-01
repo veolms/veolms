@@ -10,6 +10,7 @@ import type {
 
 import { api } from "../../lib/api-client";
 import type { ApiError } from "../../lib/api-error";
+import { nowOrNever } from "../../lib/nowOrNever";
 import { authStore } from "../../store/auth.store";
 import { workshopKeys } from "./workshops.keys";
 
@@ -68,14 +69,14 @@ export function useMeetingPeople(search: string) {
 function useMeetingWrite<TInput>(run: (input: TInput) => Promise<Meeting>) {
   const queryClient = useQueryClient();
   return useMutation<Meeting, ApiError, TInput>({
-    mutationFn: async (input) => {
+    ...nowOrNever(async (input) => {
       const generation = authStore.getWriteGeneration();
       const meeting = await run(input);
       // Not for someone else who signed in while it was being saved.
       if (generation === authStore.getWriteGeneration())
         queryClient.setQueryData(meetingKeys.one(meeting.workshop.id), meeting);
       return meeting;
-    },
+    }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: workshopKeys.all });
     },
@@ -120,7 +121,7 @@ export function useCalendarConsent(enabled = true) {
 export function useSetCalendarConsent() {
   const queryClient = useQueryClient();
   return useMutation<CalendarConsent, ApiError, boolean>({
-    mutationFn: (autoAdd) => meetingsService.setCalendarConsent(autoAdd),
+    ...nowOrNever((autoAdd) => meetingsService.setCalendarConsent(autoAdd)),
     onSuccess: (saved) =>
       queryClient.setQueryData(meetingKeys.calendarConsent, saved),
   });

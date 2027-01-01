@@ -18,6 +18,7 @@ import type {
 import { useCallback } from "react";
 
 import type { ApiError } from "../../lib/api-error";
+import { nowOrNever, refuseOffline } from "../../lib/nowOrNever";
 import { useAuthStore } from "../../store/auth.store";
 import { taskKeys } from "../tasks/tasks.keys";
 import { supportKeys, type SupportAdminFilters } from "./support.keys";
@@ -30,7 +31,7 @@ export function useCreateSupportTicket() {
     ApiError,
     CreateSupportTicketRequest
   >({
-    mutationFn: supportService.createTicket,
+    ...nowOrNever(supportService.createTicket),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: supportKeys.all });
     },
@@ -60,7 +61,9 @@ export function usePostSupportMessage(ticketId: string, asStaff = false) {
     ApiError,
     CreateSupportMessageRequest
   >({
-    mutationFn: (body) => supportService.postMessage(ticketId, body, asStaff),
+    ...nowOrNever((body) =>
+      supportService.postMessage(ticketId, body, asStaff),
+    ),
     onSuccess: storeTicket,
     onSettled: (_ticket, error, { repeatIds }) => {
       if (!repeatIds?.length && !error) return;
@@ -122,8 +125,9 @@ export function useChangeSupportRow() {
     ApiError,
     { ticketId: string; body: UpdateSupportTicketRequest }
   >({
-    mutationFn: ({ ticketId, body }) =>
+    ...nowOrNever(({ ticketId, body }) =>
       supportService.updateTicket(ticketId, body),
+    ),
     onSuccess: (ticket) => {
       const key = [...supportKeys.ticket(ticket.id, true), account];
       // Shown at once where it is open; one never opened is not kept.
@@ -147,12 +151,13 @@ export type SupportMessageAction =
 export function useSupportMessageAction(ticketId: string) {
   const storeTicket = useStoreTicket();
   return useMutation<SupportTicketDetail, ApiError, SupportMessageAction>({
-    mutationFn: (action) =>
+    ...nowOrNever((action) =>
       action.type === "edit"
         ? supportService.editMessage(ticketId, action.messageId, action.content)
         : action.type === "pin"
           ? supportService.pinNote(ticketId, action.messageId, action.pinned)
           : supportService.deleteMessage(ticketId, action.messageId),
+    ),
     onSuccess: storeTicket,
   });
 }
@@ -177,9 +182,11 @@ export function useSetSupportRoute(category: SupportTicketCategory) {
     ApiError,
     UpdateSupportRouteRequest
   >({
-    mutationFn: (people) => supportService.setRoute(category, people),
+    ...nowOrNever((people) => supportService.setRoute(category, people)),
     // One after the other: each says what it was picked from.
     scope: { id: `support-route-${category}` },
+    // Before it waits for its turn: the network may be back by then.
+    onMutate: () => refuseOffline(),
     // Waited for, so the picked names stay shown until the list has them.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),

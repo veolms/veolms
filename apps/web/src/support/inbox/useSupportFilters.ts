@@ -1,6 +1,7 @@
-import type {
-  SupportTicketKind,
-  SupportTicketStatus,
+import {
+  SUPPORT_SEARCH_MAX,
+  type SupportTicketKind,
+  type SupportTicketStatus,
 } from "@veolms/contracts/support";
 import { useCallback, useMemo } from "react";
 
@@ -179,7 +180,7 @@ export function useSupportFilters(kind: SupportTicketKind) {
     },
     [kind, categoryKey, exceptCategoryKey, setValues],
   );
-  const search = values[SEARCH];
+  const search = values[SEARCH].trim().slice(0, SUPPORT_SEARCH_MAX).trim();
   const box = useSearchBox(search, (next) => setValues({ [SEARCH]: next }));
   const query = useMemo<SupportAdminFilters>(() => {
     const { status, assignee, category, rating, sort } = filters;
