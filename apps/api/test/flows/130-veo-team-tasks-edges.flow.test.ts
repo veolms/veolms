@@ -74,17 +74,17 @@ const giveRole = (userId: string, roleId: string) =>
     .values({ user_id: userId, role_id: roleId })
     .execute();
 
-const ann = await signedUpLearner(flow, "te_ann");
-const mark = await signedUpLearner(flow, "te_mark");
-const rahul = await signedUpLearner(flow, "te_rahul");
+const manisha = await signedUpLearner(flow, "te_manisha");
+const joseph = await signedUpLearner(flow, "te_joseph");
+const harish = await signedUpLearner(flow, "te_harish");
 const supportRole = await roleWith("support", [
   "support.read",
   "support.manage",
 ]);
 for (const [person, name] of [
-  [ann, "Ann Archer"],
-  [mark, "Mark Taylor"],
-  [rahul, "Rahul Verma"],
+  [manisha, "Manisha Chettiar"],
+  [joseph, "Joseph Dsouza"],
+  [harish, "Harish Godbole"],
 ] as const) {
   await flow.database
     .updateTable("users")
@@ -99,12 +99,16 @@ for (const [person, name] of [
 }
 await flow.database.deleteFrom("support_routes").execute();
 ok(
-  await admin.put("/v1/support/admin/routes/bug", { userIds: [rahul.userId] }),
+  await admin.put("/v1/support/admin/routes/bug", { userIds: [harish.userId] }),
 );
 
-const room = await openChat(ann.client);
+const room = await openChat(manisha.client);
 const say = async (words: string) =>
-  await cardFor(ann.client, room, await write(flow, ann.client, room, words));
+  await cardFor(
+    manisha.client,
+    room,
+    await write(flow, manisha.client, room, words),
+  );
 type Draft = {
   title: string;
   assignee: { id: string } | null;
@@ -114,7 +118,7 @@ type Draft = {
 const draftOf = (card: Card) => card.draft as unknown as Draft;
 async function until(what: string, is: (cards: Card[]) => Card | undefined) {
   for (let wait = 0; wait < 100; wait += 1) {
-    const found = is(await cardsOf(ann.client, room));
+    const found = is(await cardsOf(manisha.client, room));
     if (found) return found;
     await pause(100);
   }
@@ -122,7 +126,7 @@ async function until(what: string, is: (cards: Card[]) => Card | undefined) {
 }
 const reply = async (to: Card, body: string) =>
   ok(
-    await ann.client.post<{ message: { seq: number } }>(
+    await manisha.client.post<{ message: { seq: number } }>(
       `/v1/chat/rooms/${room}/messages`,
       {
         clientId: crypto.randomUUID(),
@@ -137,19 +141,19 @@ const reply = async (to: Card, body: string) =>
 test("a task they may not open is not shown as 'already there'", async () => {
   const title = "Repair the invoice export button";
   ok(
-    await mark.client.post("/v1/tasks", { title, assigneeId: rahul.userId }),
+    await joseph.client.post("/v1/tasks", { title, assigneeId: harish.userId }),
     201,
   );
   const card = await say(`Please ${title.toLowerCase()}`);
-  assert.equal(draftOf(card).assignee?.id, rahul.userId);
+  assert.equal(draftOf(card).assignee?.id, harish.userId);
   assert.equal(draftOf(card).duplicate, null);
 
   // One of their own is.
   const own = "Repair the coupon search field";
   ok(
-    await ann.client.post("/v1/tasks", {
+    await manisha.client.post("/v1/tasks", {
       title: own,
-      assigneeId: rahul.userId,
+      assigneeId: harish.userId,
     }),
     201,
   );
@@ -164,10 +168,10 @@ test("an admin who may not read tasks hears of one without its words", async () 
     await roleWith("settings", ["platform.settings.update"]),
   );
   const awayNow = (away: boolean) =>
-    admin.put(`/v1/support/admin/away/${rahul.userId}`, { away });
+    admin.put(`/v1/support/admin/away/${harish.userId}`, { away });
   ok(await awayNow(true));
   const card = await say("Please hide the secret launch banner");
-  ok(await onCard(ann.client, `${card.id}/confirm`));
+  ok(await onCard(manisha.client, `${card.id}/confirm`));
   ok(await awayNow(false));
   const alerts = (
     await flow.database
@@ -193,7 +197,7 @@ test("a day that is unclear after an edit is asked about", async () => {
   const words = "Please fix the slow search page";
   const card = await say(words);
   assert.equal(draftOf(card).dueOn, null);
-  const { status, body } = await ann.client.patch(
+  const { status, body } = await manisha.client.patch(
     `/v1/chat/rooms/${room}/messages/${card.sourceSeq}`,
     { body: `${words} by next Friday` },
   );
@@ -202,7 +206,7 @@ test("a day that is unclear after an edit is asked about", async () => {
     cards.find((one) => one.id === card.id && one.state === "needs_input"),
   );
   assert.equal(asked.question!.text, "When is it due?");
-  ok(await onCard(ann.client, `${asked.id}/cancel`));
+  ok(await onCard(manisha.client, `${asked.id}/cancel`));
 });
 
 test("a reply to one question answers that one, not the last", async () => {
@@ -210,7 +214,7 @@ test("a reply to one question answers that one, not the last", async () => {
     "Tasks:\n- fix the header on phones by next Friday\n- fix the footer on phones by next Friday",
   );
   const questions = async () =>
-    (await cardsOf(ann.client, room))
+    (await cardsOf(manisha.client, room))
       .filter(
         (one) =>
           one.sourceSeq === first.sourceSeq && one.state === "needs_input",
@@ -232,7 +236,7 @@ test("a reply to one question answers that one, not the last", async () => {
     (await questions()).map(({ id }) => id),
     [footer!.id],
   );
-  const last = await write(flow, ann.client, room, "tomorrow");
+  const last = await write(flow, manisha.client, room, "tomorrow");
   const other = await until("the second was not read", (cards) =>
     cards.find(
       (one) =>
@@ -245,16 +249,16 @@ test("a reply to one question answers that one, not the last", async () => {
 });
 
 test("an answer is kept while the AI is down", async () => {
-  const when = await say("Task for Mark: fix the menu by next Friday");
+  const when = await say("Task for Joseph: fix the menu by next Friday");
   assert.equal(when.state, "needs_input");
   down = true;
-  const seq = await write(flow, ann.client, room, "5/1");
+  const seq = await write(flow, manisha.client, room, "5/1");
   const failed = await until("nothing failed", (cards) =>
     cards.find((one) => one.state === "failed" && one.messageSeq! > seq),
   );
   down = false;
-  const { card } = ok(await onCard(ann.client, `${failed.id}/retry`));
+  const { card } = ok(await onCard(manisha.client, `${failed.id}/retry`));
   assert.equal(card.state, "pending", JSON.stringify(card));
-  assert.equal(draftOf(card).assignee?.id, mark.userId);
+  assert.equal(draftOf(card).assignee?.id, joseph.userId);
   assert.match(draftOf(card).dueOn ?? "", /-01-05$/);
 });
