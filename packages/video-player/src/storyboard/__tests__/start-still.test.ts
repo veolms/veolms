@@ -175,6 +175,21 @@ describe("a lesson being opened", () => {
     }
   });
 
+  it("takes the place of the new lesson when it follows one still opening", async (t) => {
+    const player = opening(t);
+    // The storyboard is the new lesson's already, the old one still waits.
+    player.set({ source: { id: "old", startTime: 90 }, awaitingPicture: true });
+    player.watch();
+    player.wait(START_STILL_AFTER_MS);
+    await player.answer();
+    player.set({ source: lesson });
+    assert.equal(player.still(), null);
+    player.wait(START_STILL_AFTER_MS);
+    assert.deepEqual(player.times, [90, 437]);
+    await player.answer();
+    assert.ok(player.still());
+  });
+
   it("shows none where it is turned off", (t) => {
     const player = opening(t);
     player.watch();

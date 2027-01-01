@@ -70,9 +70,13 @@ export function useSpriteStoryboard(
       onPreviewVideo: () => controller.setScrubWithStoryboard(true),
     });
 
-    const endStill = stillBeforePicture
-      ? watchStartStill(controller, loader)
-      : undefined;
+    // An old browser reports no first frame: paused, the still would stay
+    // on top of it.
+    const endStill =
+      stillBeforePicture &&
+      "requestVideoFrameCallback" in HTMLVideoElement.prototype
+        ? watchStartStill(controller, loader)
+        : undefined;
 
     let anchor: { time: number; at: number } | null = null;
     let lastTime: number | null = null;

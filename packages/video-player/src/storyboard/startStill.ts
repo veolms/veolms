@@ -19,6 +19,8 @@ export function watchStartStill(
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
+  /** The lesson the timer and the still are for. */
+  let waiting: string | undefined;
   /** The lesson seen with a picture: loading it again is a reload. */
   let drawn: string | undefined;
 
@@ -29,16 +31,20 @@ export function watchStartStill(
     controller.setStartStill(null);
     unsubscribe();
   };
-  const show = async (): Promise<void> => {
-    const { source } = controller.getSnapshot().media;
-    const frame = await loader.still(source?.startTime ?? 0);
-    if (frame && !over) controller.setStartStill(frame);
+  const show = async (lesson: string | undefined, at: number) => {
+    const frame = await loader.still(at);
+    if (frame && !over && lesson === waiting) controller.setStartStill(frame);
   };
   const look = (): void => {
     if (over) return;
     const { awaitingPicture, error, source } = controller.getSnapshot().media;
     const lesson = source?.id ?? source?.src;
     const opening = awaitingPicture && !error;
+    if (timer !== undefined && opening && lesson !== waiting) {
+      clearTimeout(timer);
+      timer = undefined;
+      controller.setStartStill(null);
+    }
     if (timer !== undefined) {
       if (!opening) end();
     } else if (!opening) {
@@ -46,7 +52,11 @@ export function watchStartStill(
     } else if (lesson === drawn) {
       end();
     } else if (source?.streaming?.stillBeforePicture !== false) {
-      timer = setTimeout(() => void show(), START_STILL_AFTER_MS);
+      waiting = lesson;
+      timer = setTimeout(
+        () => void show(lesson, source?.startTime ?? 0),
+        START_STILL_AFTER_MS,
+      );
     }
   };
   const unsubscribe = controller.subscribe(look);
