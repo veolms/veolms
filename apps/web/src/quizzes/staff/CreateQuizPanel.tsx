@@ -24,7 +24,7 @@ import {
   taskLabelClasses,
   taskQuietClasses,
   taskSendClasses,
-} from "../../tasks/taskStyles";
+} from "../../tasks/taskPageStyles";
 import { quizzesStartedFor } from "../quizBuilderDraft";
 import { CourseCover } from "./quizLook";
 
