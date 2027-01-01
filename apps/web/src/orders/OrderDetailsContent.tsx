@@ -377,6 +377,15 @@ export function OrderDetailsContent({
                   {payment.paymentMethod.vpa
                     ? ` · ${payment.paymentMethod.vpa}`
                     : ""}
+                  {payment.paymentMethod.emi
+                    ? ` · ${[
+                        payment.paymentMethod.emi.issuer,
+                        `${payment.paymentMethod.emi.duration} months`,
+                        `${payment.paymentMethod.emi.rate}% a year`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}`
+                    : ""}
                 </Row>
               )}
               {payment?.gatewayPaymentId && (

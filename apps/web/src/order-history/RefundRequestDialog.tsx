@@ -93,6 +93,9 @@ export function RefundRequestDialog({
               : manualTransfer
                 ? `We'll send ${order.formattedAmount} back by bank transfer and let you know when it's done. Your access to every course in the order ends when the refund is made.`
                 : `${order.formattedAmount} goes back to your original payment method, usually within 5 to 10 business days. You'll lose access to every course in the order straight away.`}
+            {/^emi\b/iu.test(order.payment.label)
+              ? " You paid by EMI: your bank may not give back the interest and fees it charged."
+              : ""}
           </p>
 
           <label

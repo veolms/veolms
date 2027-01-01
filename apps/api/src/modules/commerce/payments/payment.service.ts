@@ -4,6 +4,7 @@ import type {
   PaymentProvider,
   VerifyPaymentRequest,
   VerifyPaymentResponse,
+  PaymentEmi,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor as Executor } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
@@ -18,6 +19,7 @@ import {
   isOrderOpen,
   manualPaymentBlockingSince,
 } from "../shared/open-orders.ts";
+import { toOrderPaymentMethod } from "../orders/order.mapper.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as manualPaymentRepo from "./manual-payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
@@ -350,6 +352,24 @@ export function createPaymentService({
   }
 
   /**
+   * Keeps the EMI plan used on the payment's method, for the order screens.
+   * Never stops a payment.
+   * shortcut: recorded when the buyer's page calls verify; a payment only the
+   * webhook or recovery saw says "EMI" without the plan.
+   */
+  async function keepEmiPlan(
+    paymentId: string,
+    readEmi: () => Promise<PaymentEmi | undefined>,
+  ): Promise<void> {
+    try {
+      const emi = await readEmi();
+      if (emi) await paymentRepo.recordPaymentEmi(database, paymentId, emi);
+    } catch (err) {
+      logger?.warn({ err, paymentId }, "The EMI plan could not be recorded");
+    }
+  }
+
+  /**
    * Verifies what the payment widget reported and transitions order to PAID and fulfills enrollments.
    * Delegates concurrency-safe fulfillment to the PaymentReconciliationService so that
    * concurrent calls from /payments/verify and the gateway webhook cannot double-fulfill.
@@ -377,6 +397,16 @@ export function createPaymentService({
     // Idempotent short-circuit if already fully captured — safe to return early
     // without going to the gateway again (signature was already verified once).
     if (order.status === "paid" && payment.status === "captured") {
+      // The webhook got here first; it does not know the EMI plan.
+      const method = toOrderPaymentMethod(payment.payment_method);
+      const paidWith = payment.gateway_payment_id;
+      const gateway = paymentGateways.get(payment.gateway_provider);
+      if (method?.method === "emi" && !method.emi && paidWith && gateway) {
+        await keepEmiPlan(
+          payment.id,
+          async () => (await gateway.getPayment(paidWith)).emi,
+        );
+      }
       return { verified: true, orderStatus: "paid" };
     }
 
@@ -491,6 +521,8 @@ export function createPaymentService({
           }
         : null,
     });
+    // After, not in, finalization: a webhook may have recorded the payment.
+    await keepEmiPlan(payment.id, async () => paymentDetails.emi);
     // A payment in another currency: what it settles for, for the revenue
     // reports. Whichever path saw the capture first records it.
     if (

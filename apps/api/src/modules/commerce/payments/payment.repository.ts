@@ -4,6 +4,7 @@ import type {
   PaymentAttemptStatus,
   Json,
 } from "@veolms/database";
+import type { PaymentEmi } from "@veolms/contracts";
 import type { Executor } from "../shared/repository.types.ts";
 import { CHECKOUT_HAND_OUT_ATTEMPT_STATUS } from "../shared/open-orders.ts";
 
@@ -317,4 +318,20 @@ export async function insertPaymentAttempt(
     .values(values)
     .returningAll()
     .executeTakeFirstOrThrow();
+}
+
+/** Adds the EMI plan used to a payment recorded as paid by EMI. */
+export async function recordPaymentEmi(
+  database: Executor,
+  paymentId: string,
+  emi: PaymentEmi,
+): Promise<void> {
+  await database
+    .updateTable("payments")
+    .set({
+      payment_method: sql`payment_method || ${JSON.stringify({ emi })}::jsonb`,
+    })
+    .where("id", "=", paymentId)
+    .where(sql<boolean>`payment_method ->> 'method' = 'emi'`)
+    .execute();
 }
