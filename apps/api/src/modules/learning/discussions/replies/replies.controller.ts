@@ -66,6 +66,7 @@ export function createRepliesController({
       const body = request.body;
 
       const created = await service.createReply(database, {
+        id: body.id,
         threadId,
         userId: user.id,
         roles: user.roles,

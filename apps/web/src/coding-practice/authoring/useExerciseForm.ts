@@ -229,6 +229,16 @@ export function useExerciseForm(exercise: CodingExercise) {
     apply: setField("solutionFiles"),
     kind: "text",
   });
+  histories.slowSolutionFiles = useHistoryValue({
+    path: `lab:${exercise.id}.slowSolutionFiles`,
+    label: "Lab slow answer",
+    part: "practice",
+    thing,
+    value: form.slowSolutionFiles,
+    server: serverForm.slowSolutionFiles,
+    apply: setField("slowSolutionFiles"),
+    kind: "text",
+  });
   histories.tests = useHistoryValue({
     path: `lab:${exercise.id}.tests`,
     label: "Lab tests",

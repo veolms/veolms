@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   SURE_TOPIC,
   pickTopic,
+  simpleTopic,
   ticketsReply,
   topicQuestion,
   topicReply,
@@ -59,4 +60,14 @@ void test("my tickets: open ones only, five at most", () => {
   assert.doesNotMatch(reply, /#1 /);
   assert.equal(reply.match(/#\d /g)?.length, 5);
   assert.match(reply, /#2 Problem 2 \(Open\)\n.*\/support\/id-2/);
+});
+
+void test("a plain message is known without the AI, only when it is all there is", () => {
+  assert.equal(simpleTopic(" Hello!! 👋"), "greeting");
+  assert.equal(simpleTopic("धन्यवाद।"), "thanks");
+  assert.equal(simpleTopic("Show my tickets?"), "my_tickets");
+  assert.equal(simpleTopic("talk to a human"), "talk_to_human");
+  assert.equal(simpleTopic("thanks but my payment failed"), null);
+  assert.equal(simpleTopic("hello I cannot log in"), null);
+  assert.equal(simpleTopic("👍"), null);
 });

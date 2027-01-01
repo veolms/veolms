@@ -42,6 +42,7 @@ import {
   markdownToPlainText,
 } from "./discussion-editor/types";
 import { DiscussionMarkdown } from "./discussion-editor/DiscussionMarkdown";
+import { CodingQuestionContext } from "./discussion-editor/codingQuestionContext";
 import { DiscussionEditor } from "./discussion-editor/DiscussionEditor";
 import { NoteDocBodyLazy } from "./note-doc/NoteDocBodyLazy";
 import { AttachmentComposerPreview } from "./discussion-attachments/AttachmentComposerPreview";
@@ -80,7 +81,8 @@ import {
   flattenReplyPages,
   getReplyTotalCount,
 } from "../services/learning-interactions/reply-pagination";
-import { TimeAgo } from "../components/TimeAgo";
+import { WaitingTime } from "../components/WaitingTime";
+import { useIsWaiting } from "../services/waitingActions";
 import type { CreatorHeart, DiscussionReactionType } from "@veolms/contracts";
 import { CreatorHeartButton, PinnedLabel } from "./CreatorHeartButton";
 import { useCommentTapGestures } from "./useCommentTapGestures";
@@ -247,6 +249,8 @@ interface CommentCardProps {
    * to its edges, while the entry's content stays in line with the others.
    */
   showHighlightedLabel?: boolean;
+  /** Its look while highlighted, where it is not the usual bar. */
+  highlightClass?: string;
   /**
    * The link that led here, while its highlight stands: a reply in this
    * comment to show and highlight as well, and whether it came from an
@@ -254,6 +258,10 @@ interface CommentCardProps {
    */
   linkedHighlight?: LinkedCommentHighlight | null;
   constrainToContainer?: boolean;
+  /** Opens the replies, as when a reply is being written outside the card. */
+  showReplies?: boolean;
+  /** The post's own address, where the page's address does not lead to it. */
+  shareUrl?: string;
 }
 
 export interface LinkedCommentHighlight {
@@ -300,10 +308,14 @@ export const CommentCard = React.memo(function CommentCard({
   isHighlighted = false,
   onHighlightShown,
   showHighlightedLabel = false,
+  highlightClass = "max-sm:mt-4 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]",
   linkedHighlight = null,
   constrainToContainer = false,
+  showReplies = false,
+  shareUrl,
 }: CommentCardProps) {
   const articleRef = useRef<HTMLElement>(null);
+  const codingAssignmentId = useContext(CodingQuestionContext);
   // Where the press that ends in a click began. A press that travelled
   // (selecting text by dragging) is a selection, not a click on the card.
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -422,6 +434,8 @@ export const CommentCard = React.memo(function CommentCard({
     clientId,
     serverId,
   );
+  // Drawn again when a change of it starts to wait: it may be edited then.
+  useIsWaiting(serverId);
   const isEditing = optimisticEditCoordinator.isEditing(
     isNote ? "note" : "thread",
     clientId,
@@ -506,6 +520,9 @@ export const CommentCard = React.memo(function CommentCard({
   useEffect(() => {
     if (linkedReplyId) setRepliesOpen(true);
   }, [linkedReplyId]);
+  useEffect(() => {
+    if (showReplies) setRepliesOpen(true);
+  }, [showReplies]);
   // A search that found replies in this comment opens them the same way, so
   // each result shows what matched without opening anything. The words are
   // highlighted in them like in the comment.
@@ -641,6 +658,7 @@ export const CommentCard = React.memo(function CommentCard({
       const files = editFilesToSend(addedFiles, reply.attachments, {
         courseId: courseId ?? "",
         lessonId: comment.lessonId ?? "",
+        codingAssignmentId,
       });
       try {
         const request = updateReplyMutation.mutateAsync({
@@ -810,7 +828,7 @@ export const CommentCard = React.memo(function CommentCard({
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}
-      className={`relative ${constrainToContainer ? "-mx-(--learning-lesson-content-inset) px-(--learning-lesson-content-inset) py-3.5 sm:py-4" : "-mx-3 px-3 py-3.5 sm:-mx-4 sm:px-4 sm:py-4"} ${hasReplies ? "cursor-pointer transition-[background-color,box-shadow] duration-200 ease-out hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]" : ""} ${isDeepLinkTarget ? "focus:outline-2 focus:outline-offset-2 focus:outline-(--accent)" : ""} ${deletion.hidden ? "min-h-19" : ""} ${showHighlightedLabel ? `max-sm:mt-4 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]` : ""}`}
+      className={`relative ${constrainToContainer ? "-mx-(--learning-lesson-content-inset) px-(--learning-lesson-content-inset) py-3.5 sm:py-4" : "-mx-3 px-3 py-3.5 sm:-mx-4 sm:px-4 sm:py-4"} ${hasReplies ? "cursor-pointer transition-[background-color,box-shadow] duration-200 ease-out hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]" : ""} ${isDeepLinkTarget ? "focus:outline-2 focus:outline-offset-2 focus:outline-(--accent)" : ""} ${deletion.hidden ? "min-h-19" : ""} ${showHighlightedLabel ? highlightClass : ""}`}
       onPointerDown={(event) => {
         pressStartRef.current = { x: event.clientX, y: event.clientY };
       }}
@@ -920,7 +938,8 @@ export const CommentCard = React.memo(function CommentCard({
                   </span>
                   {/* The date alone is shown; the pointer brings up the
                       full moment it was written, to the second. */}
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={comment.clientId}
                     value={comment.createdAt}
                     label={comment.time}
                     className="text-[0.8125rem] text-(--muted)"
@@ -1028,7 +1047,10 @@ export const CommentCard = React.memo(function CommentCard({
                           serverId,
                           comment.name,
                           comment.text,
-                          { isNote: comment.entryKind === "note" },
+                          {
+                            isNote: comment.entryKind === "note",
+                            url: shareUrl,
+                          },
                         )
                       : undefined
                   }
@@ -1351,6 +1373,7 @@ export const CommentCard = React.memo(function CommentCard({
                     onSeekToTimestamp={onSeekToTimestamp}
                     onCopyTextNotice={onCopyTextNotice}
                     parentThreadId={comment.id}
+                    shareUrl={shareUrl}
                     courseId={courseId}
                     isLinked={Boolean(
                       linkedReplyId &&
@@ -1465,6 +1488,8 @@ interface ReplyCardProps {
   threadServerId?: string;
   /** Opens the thread the reply is in (a triple tap). */
   onOpenThread?: () => void;
+  /** See CommentCard's: the post's own address. */
+  shareUrl?: string;
 }
 
 function ReplyCard({
@@ -1490,6 +1515,7 @@ function ReplyCard({
   canHeart = false,
   threadServerId,
   onOpenThread,
+  shareUrl,
 }: ReplyCardProps) {
   // Double tap likes the reply, triple tap opens its thread.
   const tapGestures = useCommentTapGestures({ onOpenThread });
@@ -1628,7 +1654,8 @@ function ReplyCard({
                   >
                     ·
                   </span>
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={reply.clientId}
                     value={reply.createdAt}
                     label={reply.time}
                     className="text-[0.8125rem] text-(--muted)"
@@ -1669,6 +1696,9 @@ function ReplyCard({
                   onShare={() =>
                     shareDiscussionEntry(reply.id, reply.name, reply.text, {
                       parentThreadId,
+                      url:
+                        shareUrl &&
+                        `${shareUrl}&reply=${replyServerId ?? reply.id}`,
                     })
                   }
                   canDelete={
@@ -2310,9 +2340,11 @@ export async function shareDiscussionEntry(
   // not open (an embedded browser, most desktop Firefox) or hangs (Windows),
   // the link is copied instead.
   if (!options?.parentThreadId) {
-    const link = options?.isNote
-      ? getHighlightedNoteUrl(entryId)
-      : getHighlightedCommentUrl(entryId);
+    const link = options?.url
+      ? new URL(options.url, window.location.origin).toString()
+      : options?.isNote
+        ? getHighlightedNoteUrl(entryId)
+        : getHighlightedCommentUrl(entryId);
     if (canOpenShareSheet()) {
       try {
         await navigator.share({

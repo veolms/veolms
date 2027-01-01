@@ -26,6 +26,7 @@ import { STUDENT_ROLE } from "../../../auth/index.ts";
 import { DISCUSSION_CONSTANTS } from "../shared/discussion.constants.ts";
 import {
   createDiscussionAccess,
+  type DiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import { getAttachmentDimensionFields } from "../shared/discussion-attachment-metadata.ts";
@@ -179,8 +180,8 @@ export function createAttachmentsService(
   attachmentsRepo: AttachmentsRepository,
   uploadStore: DiscussionUploadStore,
   storage: S3StorageService,
+  discussionAccess: DiscussionAccess = createDiscussionAccess(),
 ): AttachmentsService {
-  const discussionAccess = createDiscussionAccess();
   const discussionRepo = createDiscussionRepository();
   const storageGuard = createStorageGuard();
 
@@ -219,6 +220,15 @@ export function createAttachmentsService(
       );
     }
 
+    if (context.codingAssignmentId) {
+      // A post about a question: whoever may write it may add a picture.
+      const question = await discussionAccess.assertCanPostAboutQuestion(
+        db,
+        actor,
+        context.codingAssignmentId,
+      );
+      if (question.courseId === context.courseId) return;
+    }
     await discussionAccess.assertCanParticipateInCourse(
       db,
       actor,

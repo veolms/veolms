@@ -15,7 +15,10 @@ import type {
 } from "@veolms/contracts";
 import type { Nullable, SelectQueryBuilder } from "kysely";
 import { sql } from "kysely";
-import { containsPattern } from "../shared/discussion.utils.ts";
+import {
+  containsPattern,
+  notAboutAQuestionSql,
+} from "../shared/discussion.utils.ts";
 import {
   type DiscussionListCursor,
   createdAtIdDescSql,
@@ -69,6 +72,8 @@ export interface BookmarkWorkspaceFilterOptions extends Pick<
   academyId: string;
   currentUserId: string;
   accessibleCourseIds: readonly string[] | "all";
+  /** Courses whose posts about coding questions this list may hold. */
+  staffCourseIds?: readonly string[] | "all";
   pageCursor?: DiscussionListCursor;
   limit?: number;
   /** Rows to skip, for a numbered page (in place of `pageCursor`). */
@@ -142,6 +147,13 @@ function applyBookmarkFilters<O>(
     .where("b.user_id", "=", options.currentUserId)
     .where("c.deleted_at", "is", null)
     .where("c.id", "is not", null)
+    .where(
+      notAboutAQuestionSql(
+        "t.question_assignment_id",
+        "t.course_id",
+        options.staffCourseIds,
+      ),
+    )
     .where(
       sql<boolean>`coalesce(t.academy_id, n.academy_id) = ${options.academyId}`,
     )

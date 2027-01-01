@@ -11,6 +11,8 @@ import {
   usePracticeCourses,
   usePracticeStats,
 } from "../services/coding-practice";
+import { challengePath } from "../coding-challenge/shared/challenge";
+import { useMyChallenges } from "../services/coding-challenge";
 import { PracticeCalendar, SolvedCard } from "./ProgressPracticeStats";
 
 /** The section's address on the page: /progress#coding-practice. */
@@ -29,6 +31,7 @@ const RETURN_PATH = `/progress#${SECTION_ID}`;
 export function ProgressPracticeCard() {
   const stats = usePracticeStats(null);
   const courses = usePracticeCourses();
+  const challenges = useMyChallenges().data?.challenges;
   const location = useLocation();
   const section = useRef<HTMLElement>(null);
   const data = stats.data;
@@ -103,6 +106,35 @@ export function ProgressPracticeCard() {
         <SolvedCard stats={data} />
         <PracticeCalendar stats={data} />
       </div>
+      {challenges?.some((challenge) => challenge.started) ? (
+        <ul className="grid gap-1.5">
+          {challenges
+            .filter((challenge) => challenge.started)
+            .map((challenge) => (
+              <li key={challenge.slug}>
+                <Link
+                  to={challengePath(challenge.slug)}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[color-mix(in_srgb,var(--text)_2.5%,transparent)] px-3 py-2.5 text-sm no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                >
+                  <span className="min-w-0 flex-1 font-semibold break-words text-(--text)">
+                    {challenge.title}
+                  </span>
+                  {challenge.dayNumber > 0 ? (
+                    <span className="text-(--muted) tabular-nums">
+                      Day {challenge.dayNumber} of {challenge.days}
+                    </span>
+                  ) : null}
+                  <CaretRight
+                    size={16}
+                    weight="bold"
+                    aria-hidden="true"
+                    className="shrink-0 text-(--muted)"
+                  />
+                </Link>
+              </li>
+            ))}
+        </ul>
+      ) : null}
       {!courses.data && courses.errorUpdateCount > 0 ? (
         <LoadError
           compact

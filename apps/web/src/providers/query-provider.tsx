@@ -8,6 +8,7 @@ import {
 import { queryClient } from "../lib/query-client";
 import { startAccountSessionCopies } from "../services/accountSessionCopies";
 import { authKeys } from "../services/auth/auth.keys";
+import { startOfflinePageCopies } from "../services/offlinePageCopies";
 import { SESSION_PRESENCE_KEY } from "../store/sessionPresence";
 // Not the autosync barrel: that would pull the autosave UI into the startup
 // bundle of every page.
@@ -77,7 +78,15 @@ function AutosyncPersistenceBootstrap() {
  * for them.
  */
 function AccountSessionCopies() {
-  useEffect(() => startAccountSessionCopies(queryClient), []);
+  useEffect(() => {
+    const stopTabCopies = startAccountSessionCopies(queryClient);
+    // Those the device keeps too, for Home and Courses without the internet.
+    const stopDeviceCopies = startOfflinePageCopies(queryClient);
+    return () => {
+      stopTabCopies();
+      stopDeviceCopies();
+    };
+  }, []);
   return null;
 }
 

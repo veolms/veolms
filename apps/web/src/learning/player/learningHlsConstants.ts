@@ -5,6 +5,7 @@ import type {
 } from "@veolms/video-player";
 import { withPathToken } from "@veolms/video-player/hls-inline-manifest";
 import { isLowMemoryDevice } from "./deviceTier";
+import { currentPlayerSwitches } from "./playerSwitches";
 import { installSegmentCache } from "./segmentCache";
 import { cachedStartHeight } from "./segmentCacheStart";
 
@@ -591,6 +592,7 @@ export function learningHlsStreaming(manifestUrl?: string) {
       : chosenVideoHeight;
   const holdVideoHeight = chosenVideoHeight ? undefined : cachedVideoHeight;
   return {
+    ...currentPlayerSwitches(),
     abrEnabled: true,
     ...(preferredVideoHeight ? { preferredVideoHeight } : {}),
     ...(holdVideoHeight ? { holdVideoHeight } : {}),

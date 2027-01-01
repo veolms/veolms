@@ -109,6 +109,8 @@ interface CoursesPageProps {
   ) => void;
   onNavigatePage: NavigateTo;
   onNavigateBack?: () => void;
+  /** Closes the small player, whichever kind it is. */
+  onCloseMiniPlayer?: () => void;
   /** Destination URL for `onNavigateBack`. */
   navigateBackPath?: string;
   /** The menu page `onNavigateBack` returns to, as the menu names it. */
@@ -164,6 +166,7 @@ export function CoursesPage({
   onOpenCourse,
   onNavigatePage,
   onNavigateBack,
+  onCloseMiniPlayer,
   navigateBackPath,
   navigateBackSection,
   onExitSettings,
@@ -1131,6 +1134,7 @@ export function CoursesPage({
     navigateBackSection,
     onExitSettings,
     onNavigateBack,
+    onCloseMiniPlayer,
     onNavigatePage,
     onOpenCourse,
     page,

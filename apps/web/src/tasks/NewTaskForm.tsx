@@ -44,7 +44,7 @@ import {
   taskQuietClasses,
   taskRestingClasses,
   taskSendClasses,
-} from "./taskStyles";
+} from "./taskPageStyles";
 
 interface Choices {
   title: string;
@@ -283,7 +283,7 @@ export function NewTaskForm({
                   : "What is needed, a link, or drop a file here"
               }
               minHeightClassName="[--discussion-editor-auto-grow-min-height:6rem]!"
-              className="bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))]!"
+              className="bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]!"
               allowFormatting={false}
             />
           </div>

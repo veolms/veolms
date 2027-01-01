@@ -212,6 +212,8 @@ export async function startFlowApp(
   // a file that turned it on (with fake keys) does not send the next
   // file's written quiz answers to an AI. A file that needs AI turns it on.
   await sql`update ai_settings set enabled = false`.execute(database);
+  // Nor does a provider that failed on purpose in one file stay paused.
+  await sql`delete from ai_provider_health`.execute(database);
   const email = new CapturingEmailService();
   const gateway = new FakePaymentGateway();
   const storage = new FakeObjectStorage();

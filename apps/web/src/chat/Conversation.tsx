@@ -76,7 +76,9 @@ import {
 import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
+import { useAgentReads } from "./veo-agent/useAgentReads";
 import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
+import { VeoTeamNotice } from "./veo-agent/VeoTeamNotice";
 import {
   useVeoAgentCards,
   useVeoAgentInfo,
@@ -103,6 +105,7 @@ import type { ViewerAction } from "./MediaViewerBar";
 import { viewableMediaOf, type ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
 import { MessageList, type MessageFocus } from "./MessageList";
+import { useFlyingMessage } from "./schedule/flyingMessage.store";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
@@ -115,6 +118,8 @@ import type { ToastMessage } from "../ToastNotification";
 import { useUpdateAnyTask } from "../services/tasks";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
   setPendingPrivateReply,
@@ -182,6 +187,7 @@ export function Conversation({
   onOpenInfo,
   onOpenMessageInfo,
   onOpenSearch,
+  onOpenScheduled,
   onOpenTasks,
   jumpRequest,
   mediaRequest,
@@ -198,6 +204,8 @@ export function Conversation({
   onOpenInfo: () => void;
   onOpenMessageInfo: (message: ChatMessage) => void;
   onOpenSearch: () => void;
+  /** `/scheduled`: the messages that wait. */
+  onOpenScheduled: () => void;
   onOpenTasks: () => void;
   jumpRequest: { seq: number; token: number } | null;
   /** A photo or video tapped in the chat's info: open the viewer at it. */
@@ -212,6 +220,7 @@ export function Conversation({
 }) {
   const client = useQueryClient();
   const thread = useChatThread(room.id);
+  const offline = !useOnlineStatus();
   // The chat assistant's own chat: its cards, header and welcome.
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
@@ -221,6 +230,13 @@ export function Conversation({
   const isAgentRoom =
     Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
   const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
+  const agentReads = useAgentReads(
+    // Quiet while a team member answers: nothing is being read.
+    isAgentRoom && !agent.data?.takenOver
+      ? thread.data?.messages.at(-1)
+      : undefined,
+    viewerId,
+  );
   // Its messages are written and edited as a card changes: load the cards
   // again when any of them does.
   const agentSignature = useMemo(() => {
@@ -233,6 +249,8 @@ export function Conversation({
   useEffect(() => {
     if (!agentSignature) return;
     void client.invalidateQueries({ queryKey: veoAgentKeys.cards(room.id) });
+    // Someone from the team may have joined, or left.
+    void client.invalidateQueries({ queryKey: veoAgentKeys.info() });
   }, [agentSignature, room.id, client]);
   // Cards for every reply loaded, back to the oldest message here.
   const oldestLoadedSeq = useMemo(() => {
@@ -283,7 +301,12 @@ export function Conversation({
     (seq: number) => messagesBySeq.get(seq),
     [messagesBySeq],
   );
-  const outgoing = useOutgoingMessages(room.id);
+  const onTheirWay = useOutgoingMessages(room.id);
+  const flying = useFlyingMessage(room.id);
+  const outgoing = useMemo(
+    () => (flying ? [...onTheirWay, flying] : onTheirWay),
+    [onTheirWay, flying],
+  );
   const typing = useTypingNames(room.id);
   const recording = useIsRecording(room.id);
   const stars = useStarredMessages(true);
@@ -595,7 +618,11 @@ export function Conversation({
       }),
     knownPerson,
     ...(isAgentRoom
-      ? { agentCards: agentCards.bySeq, onAgentError: onToast }
+      ? {
+          agentCards: agentCards.bySeq,
+          agentPaused: Boolean(agent.data?.takenOver),
+          onAgentError: onToast,
+        }
       : {}),
     ...(isAssistantRoom
       ? {
@@ -728,6 +755,7 @@ export function Conversation({
         emoji,
         previous,
         after: sent.last,
+        account: viewerId,
       })
       .then(
         () => {
@@ -983,7 +1011,9 @@ export function Conversation({
   const subtitle = isAgentRoom
     ? typing.length > 0
       ? doing
-      : "Bot"
+      : agentReads
+        ? `${agent.data?.agent?.name ?? "Veo"} is reading…`
+        : "Bot"
     : assistantSubtitle
       ? typing.length > 0
         ? doing
@@ -1005,7 +1035,7 @@ export function Conversation({
             ? ["You", ...room.memberNames].join(", ") +
               ((room.memberCount ?? 0) > room.memberNames.length + 1 ? "…" : "")
             : "click here for group info";
-  const iconButton = chatIconButton;
+  const headerButton = cn(chatIconButton, "size-11 text-(--text)");
 
   return (
     <section
@@ -1150,6 +1180,7 @@ export function Conversation({
         subtitle={subtitle}
         active={
           typing.length > 0 ||
+          agentReads ||
           !!(isAssistantRoom
             ? assistant.data?.online && !assistant.data.problem
             : presence?.online)
@@ -1164,156 +1195,163 @@ export function Conversation({
         onOpenInfo={onOpenInfo}
         hidden={!!selected}
       >
-        {/* On a phone the name and "last seen" need the room; Search
-            messages stays in the ⋮ menu. */}
-        <button
-          type="button"
-          className={cn(iconButton, "hidden @[480px]/chat:inline-flex")}
-          onClick={onOpenSearch}
-          aria-label="Search messages"
-          title="Search messages"
-        >
-          <MagnifyingGlass size={24} />
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger className={iconButton} aria-label="Menu">
-            <DotsThreeVertical size={24} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-56 min-w-0">
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={onOpenInfo}>
-                {room.kind === "direct" ? (
-                  <>
-                    <User size={18} aria-hidden="true" /> Contact info
-                  </>
-                ) : (
-                  <>
-                    <UsersThree size={18} aria-hidden="true" /> Group info
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onOpenSearch}>
-                <MagnifyingGlass size={18} aria-hidden="true" /> Search messages
-              </DropdownMenuItem>
-              {room.tasksEnabled ? (
-                <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
-                  <ListChecks size={18} aria-hidden="true" /> Tasks
+        {/* One pair, side by side, as the search button on the other pages. */}
+        <span className="-mr-1 flex shrink-0">
+          <button
+            type="button"
+            className={headerButton}
+            onClick={onOpenSearch}
+            aria-label="Search messages"
+            title="Search messages"
+          >
+            <MagnifyingGlass size={20} weight="bold" />
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger className={headerButton} aria-label="Menu">
+              <DotsThreeVertical size={24} weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-56 min-w-0">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={onOpenInfo}>
+                  {room.kind === "direct" ? (
+                    <>
+                      <User size={18} aria-hidden="true" /> Contact info
+                    </>
+                  ) : (
+                    <>
+                      <UsersThree size={18} aria-hidden="true" /> Group info
+                    </>
+                  )}
                 </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem
-                onClick={() =>
-                  isRoomMuted(room.me)
-                    ? myState.mutate(
-                        { roomId: room.id, patch: { muteFor: "off" } },
-                        { onError: fail },
-                      )
-                    : setDialog({ kind: "mute" })
-                }
-              >
-                {isRoomMuted(room.me) ? (
-                  <>
-                    <Bell size={18} aria-hidden="true" /> Unmute notifications
-                  </>
-                ) : (
-                  <>
-                    <BellSlash size={18} aria-hidden="true" /> Mute
-                    notifications
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  myState.mutate(
-                    { roomId: room.id, patch: { pinned: !room.me.pinned } },
-                    { onError: fail },
-                  )
-                }
-              >
-                {room.me.pinned ? (
-                  <>
-                    <PushPinSlash size={18} aria-hidden="true" /> Unpin chat
-                  </>
-                ) : (
-                  <>
-                    <PushPin size={18} aria-hidden="true" /> Pin chat
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  myState.mutate(
-                    { roomId: room.id, patch: { archived: !room.me.archived } },
-                    { onError: fail },
-                  )
-                }
-              >
-                {room.me.archived ? (
-                  <>
-                    <BoxArrowUp size={18} aria-hidden="true" /> Unarchive chat
-                  </>
-                ) : (
-                  <>
-                    <Archive size={18} aria-hidden="true" /> Archive chat
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => setDialog({ kind: "clear-chat", mode: "clear" })}
-              >
-                <Broom size={18} aria-hidden="true" /> Clear chat
-              </DropdownMenuItem>
-              {room.kind === "direct" && !room.notices ? (
+                {room.tasksEnabled ? (
+                  <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
+                    <ListChecks size={18} aria-hidden="true" /> Tasks
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem
-                  className="text-red-500"
                   onClick={() =>
-                    setDialog({ kind: "clear-chat", mode: "delete" })
+                    isRoomMuted(room.me)
+                      ? myState.mutate(
+                          { roomId: room.id, patch: { muteFor: "off" } },
+                          { onError: fail },
+                        )
+                      : setDialog({ kind: "mute" })
                   }
                 >
-                  <Trash size={18} aria-hidden="true" /> Delete chat
+                  {isRoomMuted(room.me) ? (
+                    <>
+                      <Bell size={18} aria-hidden="true" /> Unmute notifications
+                    </>
+                  ) : (
+                    <>
+                      <BellSlash size={18} aria-hidden="true" /> Mute
+                      notifications
+                    </>
+                  )}
                 </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-            {/* The notices chat (sign-in codes) can't be blocked. */}
-            {room.kind === "direct" && room.peer && !room.notices ? (
-              <>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  className="text-red-500"
-                  onClick={() => {
-                    const userId = room.peer!.id;
-                    const set = (blocked: boolean) =>
-                      block.mutate({ userId, blocked }, { onError: fail });
-                    if (room.me.cannotPostReason === "blocked") set(false);
-                    else
-                      askFirst(blockQuestion(room.peer!.name), () => set(true));
-                  }}
-                >
-                  <Prohibit size={18} aria-hidden="true" />{" "}
-                  {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
-                  {room.peer.name}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-            {room.kind === "team" ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-red-500"
                   onClick={() =>
-                    askFirst(leaveGroupQuestion(room.title), () =>
-                      leave.mutate(room.id, {
-                        onSuccess: onBack,
-                        onError: fail,
-                      }),
+                    myState.mutate(
+                      { roomId: room.id, patch: { pinned: !room.me.pinned } },
+                      { onError: fail },
                     )
                   }
                 >
-                  <SignOut size={18} aria-hidden="true" /> Exit group
+                  {room.me.pinned ? (
+                    <>
+                      <PushPinSlash size={18} aria-hidden="true" /> Unpin chat
+                    </>
+                  ) : (
+                    <>
+                      <PushPin size={18} aria-hidden="true" /> Pin chat
+                    </>
+                  )}
                 </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                <DropdownMenuItem
+                  onClick={() =>
+                    myState.mutate(
+                      {
+                        roomId: room.id,
+                        patch: { archived: !room.me.archived },
+                      },
+                      { onError: fail },
+                    )
+                  }
+                >
+                  {room.me.archived ? (
+                    <>
+                      <BoxArrowUp size={18} aria-hidden="true" /> Unarchive chat
+                    </>
+                  ) : (
+                    <>
+                      <Archive size={18} aria-hidden="true" /> Archive chat
+                    </>
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setDialog({ kind: "clear-chat", mode: "clear" })
+                  }
+                >
+                  <Broom size={18} aria-hidden="true" /> Clear chat
+                </DropdownMenuItem>
+                {room.kind === "direct" && !room.notices ? (
+                  <DropdownMenuItem
+                    className="text-red-500"
+                    onClick={() =>
+                      setDialog({ kind: "clear-chat", mode: "delete" })
+                    }
+                  >
+                    <Trash size={18} aria-hidden="true" /> Delete chat
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuGroup>
+              {/* The notices chat (sign-in codes) can't be blocked. */}
+              {room.kind === "direct" && room.peer && !room.notices ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-red-500"
+                    onClick={() => {
+                      const userId = room.peer!.id;
+                      const set = (blocked: boolean) =>
+                        block.mutate({ userId, blocked }, { onError: fail });
+                      if (room.me.cannotPostReason === "blocked") set(false);
+                      else
+                        askFirst(blockQuestion(room.peer!.name), () =>
+                          set(true),
+                        );
+                    }}
+                  >
+                    <Prohibit size={18} aria-hidden="true" />{" "}
+                    {room.me.cannotPostReason === "blocked"
+                      ? "Unblock"
+                      : "Block"}{" "}
+                    {room.peer.name}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {room.kind === "team" ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-red-500"
+                    onClick={() =>
+                      askFirst(leaveGroupQuestion(room.title), () =>
+                        leave.mutate(room.id, {
+                          onSuccess: onBack,
+                          onError: fail,
+                        }),
+                      )
+                    }
+                  >
+                    <SignOut size={18} aria-hidden="true" /> Exit group
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
       </ChatHeader>
 
       {shownPin ? (
@@ -1436,7 +1474,12 @@ export function Conversation({
             onDiscard={(clientId) => discardMessage(room.id, clientId)}
             typing={typing}
             recording={recording}
+            reading={agentReads}
           />
+        ) : offline ? (
+          <div className="relative flex flex-1">
+            <NeedsInternet />
+          </div>
         ) : thread.isError ? (
           <div className="relative flex flex-1">
             <LoadError
@@ -1450,6 +1493,8 @@ export function Conversation({
           <ChatThreadSkeleton />
         )}
       </div>
+
+      {isAgentRoom && agent.data ? <VeoTeamNotice info={agent.data} /> : null}
 
       {isRequestForMe ? (
         <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-4">
@@ -1507,12 +1552,14 @@ export function Conversation({
           replyTo={replyTo}
           replyGroupName={privateReplyGroup}
           onCancelReply={() => setReplyTo(null)}
+          onReplyAgain={setReplyTo}
           editing={editing}
           onDoneEditing={() => setEditing(null)}
           onEditLast={editLast}
           onError={onToast}
           mediaSlot={mediaSlot}
           assistant={isAssistantRoom}
+          onOpenScheduled={onOpenScheduled}
         />
       )}
 
@@ -1520,6 +1567,7 @@ export function Conversation({
           box included; files dropped on it still land above it. */}
       <div
         ref={setMediaSlot}
+        data-chat-media-slot=""
         className="pointer-events-none absolute inset-0 z-35"
       />
 

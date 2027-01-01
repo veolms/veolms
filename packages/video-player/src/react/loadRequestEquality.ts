@@ -81,20 +81,24 @@ function areLoadObjectsEqual(left: unknown, right: unknown): boolean {
   return areLoadValuesEqual(left, right, new WeakMap());
 }
 
-function ignoringPreferredVideoHeight<T extends Pick<VideoSource, "streaming">>(
+/**
+ * `source` without the settings that only a load that is happening anyway
+ * takes: the start height, and the switches of the player's changes.
+ */
+function ignoringNextLoadSettings<T extends Pick<VideoSource, "streaming">>(
   source: T,
 ): T {
-  if (
-    source.streaming?.preferredVideoHeight === undefined &&
-    source.streaming?.startVideoHeight === undefined &&
-    source.streaming?.holdVideoHeight === undefined
-  ) {
-    return source;
-  }
+  if (!source.streaming) return source;
   const {
     preferredVideoHeight: _preferred,
     startVideoHeight: _start,
     holdVideoHeight: _held,
+    stepDownReachesScreen: _stepDown,
+    autoKeepsAllQualities: _allQualities,
+    loaderUntilPicture: _loader,
+    silentPlaylistAskedAgain: _silentPlaylist,
+    preparedLessonKept: _prepared,
+    keepPictureOnReload: _keptPicture,
     ...streaming
   } = source.streaming;
   return { ...source, streaming };
@@ -141,8 +145,8 @@ export function areVideoSourcesLoadEquivalent(
     return (
       areLoadObjectsEqual(leftMetadata, rightMetadata) &&
       areLoadObjectsEqual(
-        ignoringPreferredVideoHeight(leftRest),
-        ignoringPreferredVideoHeight(rightRest),
+        ignoringNextLoadSettings(leftRest),
+        ignoringNextLoadSettings(rightRest),
       )
     );
   }

@@ -249,8 +249,8 @@ function FileTile({
 
 /**
  * The learner's own files that take space (WhatsApp's "Manage storage"):
- * every photo, video, voice message and document they sent in chats,
- * discussions and support, biggest first, with a preview, one or many
+ * every photo, video, voice message and document they sent in chats
+ * and discussions, biggest first, with a preview, one or many
  * selected (or all of them) and deleted at once. A chat message whose file
  * is deleted stays and says the file was deleted.
  */
@@ -652,7 +652,7 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
         }
         message={`${formatStorageBytes(
           (confirming ?? []).reduce((sum, file) => sum + file.size, 0),
-        )} will be freed at once. Deleted files can’t be brought back. In chats the message stays and shows “This file was deleted”; copies forwarded to other chats stay there. Files in discussions and support are removed from the post or ticket.`}
+        )} will be freed at once. Deleted files can’t be brought back. In chats the message stays and shows “This file was deleted”; copies forwarded to other chats stay there. Files in discussions are removed from the post.`}
         confirmLabel="Delete"
         onClose={() => setConfirming(null)}
         onConfirm={() => confirming && runDelete(confirming)}

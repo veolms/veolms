@@ -1233,7 +1233,7 @@ async function leaveNoSpace(userId: string) {
     .execute();
 }
 
-await test("a team member over a learner's storage limit can still send a file to support; a learner cannot", async () => {
+await test("a team member and a learner with no storage left can both send a file to support", async () => {
   const staff = await person("vastaffile", "Sana Staff");
   await grantPlatformRole(flow.database, {
     userId: staff.userId,
@@ -1265,9 +1265,16 @@ await test("a team member over a learner's storage limit can still send a file t
     bytes,
   );
   await leaveNoSpace(student.userId);
-  const refused = await confirmWithFile(student.client, studentCard.id, bytes);
-  assert.equal(refused.status, 403, JSON.stringify(refused.body));
-  assert.equal(codeOf(refused), "STORAGE_FULL");
+  const made = ok<{ card: Card }>(
+    await confirmWithFile(student.client, studentCard.id, bytes),
+  ).card;
+  assert.equal(made.state, "confirmed");
+  const files = await flow.database
+    .selectFrom("support_attachments")
+    .select("file_name")
+    .where("ticket_id", "=", made.result!.id)
+    .execute();
+  assert.deepEqual(files, [{ file_name: "screen.png" }]);
 });
 
 await test("a voice message on a card reaches the ticket, and the team can open it", async () => {

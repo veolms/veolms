@@ -94,6 +94,11 @@ export function createCodingPracticeController({
         params<{ assignmentId: string }>(request).assignmentId,
         { preview: (request.query as { preview?: string }).preview === "1" },
       ),
+    hints: async (request: FastifyRequest) =>
+      learner.hints(
+        actor(request),
+        params<{ assignmentId: string }>(request).assignmentId,
+      ),
     saveDraft: async (request: FastifyRequest) =>
       learner.saveDraft(
         actor(request),

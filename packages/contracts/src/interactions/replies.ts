@@ -20,6 +20,8 @@ export const learningReplySchema = z.object({
   userReaction: discussionReactionTypeSchema.nullable().optional(),
   topReactions: z.array(discussionReactionTypeSchema).optional(),
   isOwn: z.boolean().optional(),
+  /** Pieces of code (and pictures) left out until the question is solved. */
+  coveredParts: z.number().int().positive().optional(),
   /** The creator's heart, when staff gave one; as on a comment. */
   creatorHeart: creatorHeartSchema.nullable().optional(),
   createdAt: z.string(),
@@ -39,6 +41,12 @@ export type LearningReplyEditResponse = z.infer<
 >;
 
 export const createLearningReplyRequestSchema = z.object({
+  /**
+   * The new entry's own id, chosen by the app, so that sending it again (no
+   * answer came, or it waited on the device for a connection) gives back
+   * the first one instead of a second.
+   */
+  id: z.uuid().optional(),
   content: writtenContentSchema(20000),
   parentReplyId: z.uuid().nullable().optional(),
   replyToReplyId: z.uuid().nullable().optional(),

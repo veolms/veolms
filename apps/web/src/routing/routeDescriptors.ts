@@ -621,6 +621,25 @@ export const routeDescriptors = {
     title: "Coding practice",
     description: "Solve a coding question in the browser.",
   },
+  "challenge-home": {
+    kind: "shell",
+    page: "extension",
+    title: "Coding challenge",
+    description: "Your challenge: what is up next, the project and your week.",
+  },
+  "challenge-overview": {
+    kind: "shell",
+    page: "extension",
+    title: "Coding challenge",
+    description:
+      "What the coding challenge is: its patterns and how a day works.",
+  },
+  "challenge-patterns": {
+    kind: "shell",
+    page: "extension",
+    title: "Patterns",
+    description: "The patterns of the challenge and the ones you have found.",
+  },
   marketing: {
     kind: "shell",
     page: "marketing",
@@ -740,6 +759,13 @@ export const routeDescriptors = {
     title: "Support",
     description: "Problems reported by learners.",
   },
+  "support-inbox-veo": {
+    kind: "shell",
+    page: "extension",
+    section: "Support",
+    title: "Veo chats",
+    description: "What learners write to Veo.",
+  },
   "support-inbox-feedback": {
     kind: "shell",
     page: "extension",
@@ -810,6 +836,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   support: "/support",
   "support-inbox": "/support-inbox",
   "support-inbox-feedback": "/support-inbox/feedback",
+  "support-inbox-veo": "/support-inbox/veo",
   tasks: "/tasks",
   chat: "/chat",
   practice: "/practice",
@@ -1170,6 +1197,20 @@ export const getEffectiveRouteId = (
       : "home-fallback";
   }
 
+  if (routeId === "challenge-home") {
+    return /^\/challenge\/[^/]+(?:\/[^/]+){0,2}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  const challengePage = /^challenge-(overview|patterns)$/.exec(routeId);
+  if (challengePage) {
+    const page = challengePage[1] === "overview" ? "about" : challengePage[1];
+    return new RegExp(`^/challenge/[^/]+/${page}$`).test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
   if (routeId === "chat") {
     return /^\/chat(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
       ? routeId
@@ -1191,6 +1232,7 @@ export const getEffectiveRouteId = (
   if (routeId === "support-inbox") {
     if (normalizedPath === "/support-inbox/feedback")
       return "support-inbox-feedback";
+    if (normalizedPath === "/support-inbox/veo") return "support-inbox-veo";
     return normalizedPath === "/support-inbox" ? routeId : "home-fallback";
   }
 

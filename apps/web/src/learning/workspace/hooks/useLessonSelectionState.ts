@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -10,7 +11,10 @@ import type { ShortcutPlatform } from "../../../keyboardShortcuts";
 import { useShortcutPlatform } from "../../../useShortcutPlatform";
 import { DEFAULT_LEARNING_PLAYER_PREFERENCES } from "../../learningPlayerPreferences";
 import { getCourseTitle } from "../../courseMetadata";
-import { consumeLessonAutoplayRequest } from "../../lessonAutoplayRequest";
+import {
+  forgetLessonAutoplayRequest,
+  isLessonAutoplayRequested,
+} from "../../lessonAutoplayRequest";
 import type { useCourseOverview } from "../../../services/courses";
 
 export interface UseLessonSelectionStateArgs {
@@ -58,8 +62,9 @@ export function useLessonSelectionState({
   >({});
   // Opened from the home's Enter, the lesson starts playing at once.
   const [autoPlayOnLessonChange, setAutoPlayOnLessonChange] = useState(() =>
-    consumeLessonAutoplayRequest(courseSlug),
+    isLessonAutoplayRequested(courseSlug),
   );
+  useEffect(forgetLessonAutoplayRequest, []);
   const [autoplayEnabled, setAutoplayEnabled] = useState(
     DEFAULT_LEARNING_PLAYER_PREFERENCES.autoplay,
   );

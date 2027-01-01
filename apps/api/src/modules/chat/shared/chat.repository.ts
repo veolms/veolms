@@ -19,6 +19,21 @@ import {
 import { CHAT_CHANNEL } from "../realtime/chat-bus.ts";
 
 /**
+ * A file its owner sent to the Veo Agent takes none of their space there.
+ * Passed on it does, once: unless a passed-on one that counts is still there.
+ */
+const TAKES_NEW_SPACE = `(
+  source.storage_exempt and not exists (
+    select 1 from chat_uploads counted
+    where counted.storage_key = source.storage_key
+      and not counted.storage_exempt
+      and not counted.is_copy
+      and not counted.message_deleted
+      and counted.removed_at is null
+  )
+)`;
+
+/**
  * Every chat query. The chat tables are owned by this module; the course
  * reads (title, creator, openness) follow the discussions module's
  * precedent of reading course state directly for access decisions.
@@ -322,6 +337,7 @@ export function createChatRepository() {
           speech_to_text_enabled: true,
           speech_minutes_per_day: 60,
           speech_keyterms: [] as string[],
+          max_scheduled_per_person: 10,
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -338,6 +354,7 @@ export function createChatRepository() {
         speech_to_text_enabled?: boolean;
         speech_minutes_per_day?: number;
         speech_keyterms?: string[];
+        max_scheduled_per_person?: number;
       },
       userId: string,
     ) {
@@ -1652,6 +1669,8 @@ export function createChatRepository() {
         exemptLimits: boolean;
         maxBeforeAccept: number | null;
         attachments?: readonly ChatAttachmentRef[];
+        /** At its time, not by its sender: they may not have seen the chat. */
+        bySystem?: boolean;
       },
       /** Runs in the same transaction once the message is saved (its seq). */
       inTransaction?: (trx: Executor, seq: number) => Promise<void>,
@@ -1676,7 +1695,8 @@ export function createChatRepository() {
         const row = result.rows[0]!;
         if (row.outcome === "sent" && row.message_seq !== null) {
           // Sending means you have seen the chat up to your own message, so
-          // a group's "everyone has read" (the ticks) can count you in.
+          // a group's "everyone has read" (the ticks) can count you in. One
+          // that went out by itself is only read when all before it was.
           await trx
             .updateTable("chat_members")
             .set({
@@ -1685,6 +1705,13 @@ export function createChatRepository() {
             })
             .where("room_id", "=", input.roomId)
             .where("user_id", "=", input.senderId)
+            .$if(input.bySystem === true, (query) =>
+              query.where(
+                "last_read_seq",
+                ">=",
+                sql<string>`${row.message_seq}::bigint - 1`,
+              ),
+            )
             .execute();
         }
         if (
@@ -1795,6 +1822,8 @@ export function createChatRepository() {
         | { kind: "recount_reactions" }
         /** Nothing changes but the change number (a task was set or done). */
         | { kind: "touch" },
+      /** Saved with the change, in its transaction. */
+      within?: (trx: Executor) => Promise<void>,
     ) {
       const set = (() => {
         switch (change.kind) {
@@ -1833,6 +1862,7 @@ export function createChatRepository() {
           where room_id = ${roomId}::uuid and seq = ${seq}::bigint
           returning version_seq
         `.execute(trx);
+        await within?.(trx);
         return result.rows[0] ? Number(result.rows[0].version_seq) : null;
       });
     },
@@ -2164,6 +2194,7 @@ export function createChatRepository() {
         duration_ms: number | null;
         waveform: number[] | null;
         storage_key: string;
+        storage_exempt: boolean;
       },
     ) {
       await db
@@ -2214,6 +2245,8 @@ export function createChatRepository() {
       ownerId: string,
       roomId: string,
       ids: readonly string[],
+      /** `waiting`: files held by a message that is sent later. */
+      status: "ready" | "waiting" = "ready",
     ) {
       if (ids.length === 0) return [];
       return (
@@ -2223,7 +2256,7 @@ export function createChatRepository() {
           .where("id", "in", ids)
           .where("owner_id", "=", ownerId)
           .where("room_id", "=", roomId)
-          .where("status", "=", "ready")
+          .where("status", "=", status)
           // Deleted by its sender (to free space) before it was sent.
           .where("removed_at", "is", null)
           .execute()
@@ -2374,6 +2407,25 @@ export function createChatRepository() {
      * first, and the copy is refused, or sees the copy and keeps the stored
      * object for it.
      */
+    /**
+     * What forwarding these files takes of the forwarder's space: only files
+     * sent to the Veo Agent, which take none where they are.
+     */
+    async bytesToForward(
+      db: Executor,
+      input: { sourceRoomId: string; sourceIds: readonly string[] },
+    ): Promise<number> {
+      if (input.sourceIds.length === 0) return 0;
+      const row = await sql<{ bytes: string }>`
+        select coalesce(sum(size_bytes), 0) as bytes from chat_uploads source
+        where id = any (${[...input.sourceIds]}::uuid[])
+          and room_id = ${input.sourceRoomId}::uuid
+          and removed_at is null
+          and ${sql.raw(TAKES_NEW_SPACE)}
+      `.execute(db);
+      return Number(row.rows[0]?.bytes ?? 0);
+    },
+
     async copyUploadsForForward(
       db: Executor,
       input: {
@@ -2392,8 +2444,9 @@ export function createChatRepository() {
           )
           select gen_random_uuid(), ${input.ownerId}::uuid, ${input.roomId}::uuid,
             kind, mime_type, file_name, size_bytes, width, height,
-            duration_ms, waveform, storage_key, 'ready', true
-          from chat_uploads
+            duration_ms, waveform, storage_key, 'ready',
+            not ${sql.raw(TAKES_NEW_SPACE)}
+          from chat_uploads source
           where id = ${sourceId}::uuid and room_id = ${input.sourceRoomId}::uuid
             and status in ('ready', 'attached')
             and removed_at is null
@@ -2444,6 +2497,7 @@ export function createChatRepository() {
       ids: readonly string[],
       roomId: string,
       seq: number,
+      status: "ready" | "waiting" = "ready",
     ): Promise<number> {
       if (ids.length === 0) return 0;
       const result = await db
@@ -2451,7 +2505,7 @@ export function createChatRepository() {
         .set({ status: "attached", message_seq: String(seq) })
         .where("id", "in", ids)
         .where("room_id", "=", roomId)
-        .where("status", "=", "ready")
+        .where("status", "=", status)
         .where("removed_at", "is", null)
         .executeTakeFirst();
       return Number(result.numUpdatedRows);
@@ -2464,19 +2518,32 @@ export function createChatRepository() {
      * the whole file again, so one video retried a few times used up the
      * day's allowance.
      */
-    async uploadedBytesSince(db: Executor, ownerId: string, since: Date) {
+    async uploadedBytesSince(
+      db: Executor,
+      ownerId: string,
+      since: Date,
+      /** Also uploads that were started and not finished. */
+      withPending = false,
+    ) {
       const row = await db
         .selectFrom("chat_uploads")
         .select(sql<string | null>`sum(size_bytes)`.as("n"))
         .where("owner_id", "=", ownerId)
         .where("created_at", ">", since)
-        .where("status", "in", ["ready", "attached"])
+        .where(
+          "status",
+          "in",
+          withPending
+            ? ["pending", "ready", "waiting", "attached"]
+            : ["ready", "waiting", "attached"],
+        )
         .executeTakeFirst();
       return Number(row?.n ?? 0);
     },
 
     /**
-     * Uploads to remove from storage: never sent (pending/ready for a day),
+     * Uploads to remove from storage: never sent (for a day, and no message
+     * that is sent later holds them),
      * whose message is gone (retention) or deleted past its restore window,
      * or deleted by their sender to free space.
      */
@@ -2485,6 +2552,8 @@ export function createChatRepository() {
       olderThan: Date,
       deletedBefore: Date,
       limit: number,
+      /** Only among these. */
+      ids?: readonly string[],
     ) {
       // A group's icon is attached to the group, not to a message: it is
       // never removable while a group uses it (deleting it would also clear
@@ -2499,7 +2568,12 @@ export function createChatRepository() {
         from chat_uploads u
         left join chat_messages m on m.room_id = u.room_id and m.seq = u.message_seq
         where (
-             (u.status <> 'attached' and u.created_at < ${olderThan})
+             (u.status <> 'attached' and u.created_at < ${olderThan}
+               -- Held by a message that is sent later.
+               and not exists (
+                 select 1 from chat_scheduled_messages s
+                 where s.sender_id = u.owner_id and u.id = any (s.attachment_ids)
+               ))
           or (u.status = 'attached' and m.room_id is null)
           or (u.status = 'attached' and m.deleted_at < ${deletedBefore})
           -- Deleted by its sender to free space.
@@ -2508,9 +2582,42 @@ export function createChatRepository() {
           and not exists (
             select 1 from chat_rooms r where r.icon_upload_id = u.id
           )
+          ${ids ? sql`and u.id = any (${ids}::uuid[])` : sql``}
         limit ${limit}
       `.execute(db);
       return result.rows;
+    },
+
+    /**
+     * Deletes the ones of `listRemovableUploads` that still are removable:
+     * a message sent later may have taken one since. Run it in a transaction.
+     */
+    async deleteRemovableUploads(
+      trx: Executor,
+      ids: readonly string[],
+      olderThan: Date,
+      deletedBefore: Date,
+    ): Promise<string[]> {
+      if (ids.length === 0) return [];
+      // Held first, then looked at: nobody can take one in between.
+      await trx
+        .selectFrom("chat_uploads")
+        .select("id")
+        .where("id", "in", ids)
+        .orderBy("id")
+        .forUpdate()
+        .execute();
+      const still = await this.listRemovableUploads(
+        trx,
+        olderThan,
+        deletedBefore,
+        ids.length,
+        ids,
+      );
+      return this.deleteUploadsKeepingShared(
+        trx,
+        still.map((row) => row.id),
+      );
     },
 
     /**

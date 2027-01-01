@@ -41,6 +41,7 @@ import {
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
+import { VeoAgentAiSection } from "./VeoAgentAiSection";
 import { askFirst } from "../shell/askFirst";
 
 /**
@@ -58,7 +59,12 @@ const FEATURE_NAMES: Record<string, string> = {
   "quiz.generate": "Quiz questions written",
   "quiz.revise": "Quiz questions changed",
   "course.questions": "Course-wide question runs",
+  "quiz.grade": "Written answers scored",
   "confusion.summary": "Learner confusion summarised",
+  "agent.decide": "Veo Agent messages read",
+  "agent.write": "Veo Agent texts written",
+  "agent.draft": "Veo Agent replies drafted",
+  "agent.trial": "Veo Agent parts tried out",
 };
 
 const EFFORT_OPTIONS: readonly ThemedSelectOption<AiEffortSetting>[] = [
@@ -380,6 +386,8 @@ export function PlatformAiTab({
         <AddedModels models={models} setNotice={setNotice} />
       </section>
 
+      <VeoAgentAiSection rowClassName={ROW_CLASS} setNotice={setNotice} />
+
       <section className="settings-section" aria-labelledby="ai-spend-heading">
         <header className="settings-section__heading mb-3">
           <Coins size={20} weight="duotone" />
@@ -543,7 +551,7 @@ function ProviderRows({
       <SettingRow
         className={ROW_CLASS}
         icon={Key}
-        label={`${meta.label} · ${meta.company}`}
+        label={[...new Set([meta.label, meta.company])].join(" · ")}
         note={status}
       >
         <form

@@ -152,7 +152,12 @@ describe("askPost", () => {
 });
 
 describe("postQuestion", () => {
-  const at = { site: "https://s", courseId: "C", lessonId: "L", account: "A" };
+  const at = {
+    site: "https://s",
+    courseId: "C",
+    lessonId: "L",
+    account: "A",
+  };
   const draft = { title: "T", content: "body" };
   function deps(post: () => Promise<unknown>, accounts: string[]) {
     const calls: unknown[][] = [];
@@ -186,6 +191,39 @@ describe("postQuestion", () => {
     });
     assert.equal(t.calls[0]![4], "A");
   });
+  it("asks about the problem itself where the lesson refuses it, and never as a lesson's post", async () => {
+    const lab = { ...at, labId: "Q" };
+    let sent = 0;
+    const refuse = () =>
+      new ApiError(409, "x", "ASK_ABOUT_QUESTION", "Please update.");
+    let t = deps(async () => {
+      if (sent++ === 0) throw refuse();
+      return { id: "th2" };
+    }, ["A"]);
+    assert.deepEqual(await postQuestion(t.deps, lab, draft), {
+      thread: { id: "th2" },
+      assignmentId: "Q",
+    });
+    assert.equal(t.calls[1]![1], "/coding-assignments/Q/threads");
+    assert.deepEqual(t.calls[1]![3], {
+      kind: "question",
+      title: "T",
+      content: "body",
+      visibility: "public",
+    });
+    assert.equal(t.calls[1]![4], "A");
+
+    // Posts are closed there: the reason is shown, and the draft stays.
+    sent = 0;
+    t = deps(async () => {
+      if (sent++ === 0) throw refuse();
+      throw new ApiError(409, "x", "DISCUSSION_CLOSED", "Not right now.");
+    }, ["A"]);
+    assert.deepEqual(await postQuestion(t.deps, lab, draft), {
+      error: "Not right now.",
+    });
+  });
+
   it("a clue goes out as a comment on its lab", async () => {
     const t = deps(async () => ({ id: "th1" }), ["A"]);
     await postQuestion(
@@ -201,6 +239,14 @@ describe("postQuestion", () => {
       kind: "comment",
       content: "body",
       visibility: "public",
+    });
+  });
+  it("a clue for a lab that takes none says so, and that it is kept", async () => {
+    const t = deps(async () => {
+      throw new ApiError(409, "x", "ASK_ABOUT_QUESTION", "Please update.");
+    }, ["A"]);
+    assert.deepEqual(await postQuestion(t.deps, at, draft, "clue"), {
+      error: "Clues are not taken for this lab. Your clue is kept here.",
     });
   });
   it("shows the server's words for a refusal", async () => {
@@ -297,6 +343,36 @@ describe("createAskSession", () => {
     assert.equal(t.sent(), 1);
     t.session.close("lab");
     assert.equal(t.session.view("lab", "A"), undefined);
+  });
+  it("a question that went to the problem itself is no clue: its page stays, and knows the problem", async () => {
+    const shared: unknown[] = [];
+    let sent = 0;
+    const session = createAskSession({
+      api: {
+        account: async () => "A",
+        post: async () => {
+          if (sent++ === 0)
+            throw new ApiError(
+              409,
+              "x",
+              "ASK_ABOUT_QUESTION",
+              "Please update.",
+            );
+          return { id: "th2" } as never;
+        },
+      },
+      changed: () => {},
+      shared: (...a) => void shared.push(a),
+    });
+    session.begin("lab", "A", about({}));
+    session.edit("lab", "A", { text: "Why?" });
+    // The outline is from before the course became a challenge's.
+    await session.post("lab", "A", { ...at, labId: "Q", assignmentId: "Q" });
+    assert.deepEqual(session.view("lab", "A")?.posted, {
+      threadId: "th2",
+      assignmentId: "Q",
+    });
+    assert.deepEqual(shared, []);
   });
   it("a clue leaves the code out at first; once shared it is handed on and its page is done", async () => {
     const shared: unknown[][] = [];
@@ -396,8 +472,15 @@ describe("createAskSession", () => {
 describe("askThreadUrl", () => {
   it("opens the thread and its comment, as the website does", () => {
     assert.equal(
-      askThreadUrl("https://s", "my-course", "3", "th 1"),
+      askThreadUrl("https://s", "my-course", "3", { threadId: "th 1" }),
       "https://s/learn/my-course/lecture-3?thread=th%201&focus=comment",
+    );
+    assert.equal(
+      askThreadUrl("https://s", "my-course", "3", {
+        threadId: "th1",
+        assignmentId: "Q",
+      }),
+      "https://s/practice/my-course/Q?panel=discussion&thread=th1",
     );
   });
 });

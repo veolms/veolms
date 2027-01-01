@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { fieldLabelClasses } from "./LivePanelParts";
 import {

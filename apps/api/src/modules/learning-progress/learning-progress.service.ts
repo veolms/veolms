@@ -48,6 +48,7 @@ import {
   createQuizCompletionService,
   type QuizCompletionService,
 } from "../quizzes/index.ts";
+import { createDeviceTimeZone } from "./device-time-zone.ts";
 import * as learningProgressRepository from "./learning-progress.repository.ts";
 import {
   createLearningStreakService,
@@ -442,9 +443,7 @@ export function createLearningProgressService({
   learningSignal?: LearningSignalService;
 }): LearningProgressService {
   const outbox = createOutboxService();
-  // Learners known to have a settings row, so the heartbeat does not look
-  // it up every time. Per process; a miss only costs one indexed read.
-  const usersWithSettings = new Set<string>();
+  const deviceTimeZone = createDeviceTimeZone(database);
 
   async function findCourse(courseKey: string) {
     return isUuid(courseKey)
@@ -742,9 +741,10 @@ export function createLearningProgressService({
     // Read per request, so an API reloaded with a new value reaches every
     // open page within one interval.
     const nextSyncSeconds = config.LEARNING_PROGRESS_SYNC_SECONDS;
+    const playerSwitchesOff = config.PLAYER_SWITCHES_OFF;
 
     if (rowsToUpsert.length === 0 && !(watchedSeconds && watchedSeconds >= 1)) {
-      return { synced: true, nextSyncSeconds };
+      return { synced: true, nextSyncSeconds, playerSwitchesOff };
     }
 
     // Daily-activity accrual: one atomic statement upserts progress and
@@ -753,7 +753,11 @@ export function createLearningProgressService({
     // progress but plays nothing, so it earns nothing. Activity accrues
     // even before a goal is configured, so a later goal setting finds an
     // intact history/streak.
-    await seedTimeZoneFromDevice(user.id, input.timeZone);
+    // Part of the heartbeat, and only a default the learner can change: it
+    // need not wait for the replica either (`withLocalCommit`).
+    await deviceTimeZone.seed(user.id, input.timeZone, (work) =>
+      withLocalCommit(database, work),
+    );
 
     // The threshold in force today, read from the cached platform settings.
     const thresholdPolicy = await platformSettings.getStreakThresholdPolicy();
@@ -840,44 +844,7 @@ export function createLearningProgressService({
       // See above.
     }
 
-    return { synced: true, nextSyncSeconds };
-  }
-
-  /**
-   * A learner who has never saved settings gets the zone their device
-   * reports, so their learning days are their own calendar days rather
-   * than UTC ones. Never overrides a saved zone, and never fails a
-   * heartbeat: an id that cannot be used is simply skipped.
-   */
-  async function seedTimeZoneFromDevice(
-    userId: string,
-    deviceTimeZone: string | undefined,
-  ) {
-    if (!deviceTimeZone || usersWithSettings.has(userId)) return;
-    try {
-      const existing =
-        await learningProgressRepository.findUserLearningSettings(
-          database,
-          userId,
-        );
-      if (!existing) {
-        const timeZone = await resolveSupportedTimeZone(deviceTimeZone);
-        if (!timeZone) return;
-        // Part of the heartbeat, and only a default the learner can change:
-        // it need not wait for the replica either (`withLocalCommit`).
-        await withLocalCommit(database, (executor) =>
-          learningProgressRepository.seedUserTimeZone(
-            executor,
-            userId,
-            timeZone,
-          ),
-        );
-      }
-      if (usersWithSettings.size >= 20_000) usersWithSettings.clear();
-      usersWithSettings.add(userId);
-    } catch {
-      // Best-effort; the next heartbeat tries again.
-    }
+    return { synced: true, nextSyncSeconds, playerSwitchesOff };
   }
 
   const resolveSupportedTimeZone = (timeZone: string) =>
@@ -1044,7 +1011,7 @@ export function createLearningProgressService({
       },
       clock.now(),
     );
-    usersWithSettings.add(user.id);
+    deviceTimeZone.remember(user.id);
     // A goal change before the day's first activity applies to the day; a
     // day that already has a row keeps the goal it began with.
     await learningProgressRepository.stampTodayGoal(

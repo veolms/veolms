@@ -13,6 +13,7 @@ import {
 } from "@codemirror/view";
 import {
   useEffect,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,6 +27,7 @@ import {
   mentionCompletionOptionClass,
   renderMentionCompletionAddon,
 } from "./mentions";
+import { CodingQuestionContext } from "./codingQuestionContext";
 import { createDiscussionClipboardExtension } from "./clipboard";
 import { DISCUSSION_CODE_LANGUAGES } from "./code-languages";
 import {
@@ -124,8 +126,12 @@ export interface DiscussionEditorProps {
   onFormattingStateChange?: (state: DiscussionFormattingState) => void;
   onAttachmentError?: (message: string | null) => void;
   onAttachmentSelected?: (attachment: LocalComposerAttachment) => void;
-  /** Also take audio files. Discussions do not: their server refuses them. */
-  audioAttachments?: boolean;
+  /** True while a chosen file is read, before it is selected or refused. */
+  onAttachmentPreparing?: (preparing: boolean) => void;
+  /** Takes a refused file itself, in place of `onAttachmentError`. */
+  onAttachmentRefused?: (file: File, message: string) => void;
+  /** Every file chat takes. Discussions do not: their server refuses them. */
+  anyChatFile?: boolean;
   /**
    * Posts from the keyboard: Enter (Shift+Enter for a new line) and
    * Ctrl/⌘+Enter. See `submitKeymap.ts` for when Enter adds a line instead.
@@ -157,11 +163,13 @@ export function DiscussionEditorImpl({
   onFormattingStateChange,
   onAttachmentError,
   onAttachmentSelected,
-  audioAttachments = false,
+  onAttachmentPreparing,
+  onAttachmentRefused,
+  anyChatFile = false,
   onSubmitShortcut,
   onEscape,
 }: DiscussionEditorProps) {
-  const audioAttachmentsRef = useLatest(audioAttachments);
+  const anyChatFileRef = useLatest(anyChatFile);
   const onSubmitShortcutRef = useLatest(onSubmitShortcut);
   const onEscapeRef = useLatest(onEscape);
   // Whether the keys post at all is fixed for the editor's life; what they
@@ -184,6 +192,8 @@ export function DiscussionEditorImpl({
   const onFormattingStateChangeRef = useLatest(onFormattingStateChange);
   const onAttachmentErrorRef = useLatest(onAttachmentError);
   const onAttachmentSelectedRef = useLatest(onAttachmentSelected);
+  const onAttachmentPreparingRef = useLatest(onAttachmentPreparing);
+  const onAttachmentRefusedRef = useLatest(onAttachmentRefused);
   const [commands] = useState(() =>
     createDiscussionEditorCommands(() => viewRef.current),
   );
@@ -197,24 +207,34 @@ export function DiscussionEditorImpl({
           onAttachmentErrorRef.current?.(message);
           return { accepted: false, message };
         }
-        const result = await selectDiscussionAttachment(file, {
-          audio: audioAttachmentsRef.current,
-        });
-        onAttachmentErrorRef.current?.(result.message);
-        if (result.accepted && result.attachment) {
-          onAttachmentSelectedRef.current?.(result.attachment);
+        onAttachmentPreparingRef.current?.(true);
+        try {
+          const result = await selectDiscussionAttachment(file, {
+            anyChatFile: anyChatFileRef.current,
+          });
+          if (result.message && onAttachmentRefusedRef.current) {
+            onAttachmentRefusedRef.current(file, result.message);
+          } else onAttachmentErrorRef.current?.(result.message);
+          if (result.accepted && result.attachment) {
+            onAttachmentSelectedRef.current?.(result.attachment);
+          }
+          return result;
+        } finally {
+          onAttachmentPreparingRef.current?.(false);
         }
-        return result;
       },
     }),
     [
       commands,
-      audioAttachmentsRef,
+      anyChatFileRef,
       onAttachmentErrorRef,
       onAttachmentSelectedRef,
+      onAttachmentPreparingRef,
+      onAttachmentRefusedRef,
     ],
   );
 
+  const codingAssignmentId = useContext(CodingQuestionContext);
   const mentionExtensions = useMemo(() => {
     if (!courseId || mentionsEnabled === false) return [];
 
@@ -233,7 +253,7 @@ export function DiscussionEditorImpl({
     return [
       ...tooltipExtensions,
       autocompletion({
-        override: [createMentionCompletionSource(courseId)],
+        override: [createMentionCompletionSource(courseId, codingAssignmentId)],
         activateOnTyping: true,
         defaultKeymap: true,
         icons: false,
@@ -247,7 +267,7 @@ export function DiscussionEditorImpl({
       }),
       mentionCompletionLoadingExtension,
     ];
-  }, [courseId, mentionsEnabled]);
+  }, [courseId, codingAssignmentId, mentionsEnabled]);
 
   const extensions = useMemo(
     () => [

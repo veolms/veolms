@@ -1,8 +1,17 @@
-import { getShakaStartupBandwidthEstimate } from "@veolms/video-player/shaka-preload";
+import {
+  getKnownLinkBandwidth,
+  getNextShakaMeasuredBandwidth,
+  getShakaStartupBandwidthEstimate,
+  readDashStartNeeds,
+  rememberedLowerHeight,
+  startNeedEnd,
+  startNeedMaxHeight,
+} from "@veolms/video-player/shaka-preload";
 import {
   PREFERRED_AUDIO_CODECS,
   preferredVideoCodecs,
 } from "@veolms/video-player/codec-choice";
+import { startAutoLimit } from "@veolms/video-player/start-limit";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts/video-playback";
 import {
   chooseHlsVariant,
@@ -98,11 +107,19 @@ async function fetchPlaylist(
   return response.ok ? await response.text() : null;
 }
 
-async function planFiles(
+/**
+ * The files a lesson's player asks for first, by its own rules.
+ * `forPlayer`: for the player that opens the lesson once the video playing now
+ * is stopped, not for the early preload the CDN is warmed for. Only that
+ * player starts from what the playing one measured, and keeps to its limits
+ * for a heavy opening and for a lesson it could not decode higher here.
+ */
+export async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
   windowSeconds: number,
   laterHeight: number | undefined,
+  forPlayer = false,
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
@@ -112,19 +129,43 @@ async function planFiles(
       mediaKey: bootstrap.mediaKey,
     });
   const settings = streaming as {
+    stepDownReachesScreen?: boolean;
     preferredVideoHeight?: number;
     holdVideoHeight?: number;
     abrRestrictions?: { maxHeight?: number };
   };
+  // The codecs the player will choose (codec-choice.ts), by the same key.
+  const lessonKey = id ?? src.split("?")[0]!;
+  const videoCodecs = preferredVideoCodecs(lessonKey);
+  // Its limit on the picture while a heavy opening plays (start-need.ts).
+  const needs = readDashStartNeeds(
+    bootstrap.inlinedMasterManifest,
+    videoCodecs,
+  );
+  const openingMaxHeight =
+    forPlayer && startTime < startNeedEnd(needs)
+      ? startNeedMaxHeight(needs, getKnownLinkBandwidth())
+      : null;
+  const decodeMaxHeight =
+    (forPlayer ? rememberedLowerHeight(lessonKey) : null) ?? Infinity;
+  const height = settings.preferredVideoHeight ?? settings.holdVideoHeight;
   const options: WarmPlanOptions = {
     startSeconds: startTime,
     windowSeconds,
-    height: settings.preferredVideoHeight ?? settings.holdVideoHeight,
-    bandwidthEstimate: getShakaStartupBandwidthEstimate(),
-    maxHeight: settings.abrRestrictions?.maxHeight,
+    height: height && Math.min(height, decodeMaxHeight),
+    bandwidthEstimate: getShakaStartupBandwidthEstimate(
+      forPlayer ? getNextShakaMeasuredBandwidth() : undefined,
+    ),
+    maxHeight: Math.min(
+      decodeMaxHeight,
+      settings.abrRestrictions?.maxHeight ?? Infinity,
+      openingMaxHeight ?? Infinity,
+      (settings.stepDownReachesScreen !== false
+        ? startAutoLimit(videoCodecs, bootstrap.inlinedMasterManifest)
+        : null) ?? Infinity,
+    ),
     canPlayAudio,
-    // The codecs the player will choose (codec-choice.ts), by the same key.
-    videoCodecs: preferredVideoCodecs(id ?? src.split("?")[0]),
+    videoCodecs,
     audioCodecs: PREFERRED_AUDIO_CODECS,
   };
   // Not inlined for every lesson (a large manifest, a video just encoded).

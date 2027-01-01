@@ -13,6 +13,7 @@ import {
 } from "react";
 import { publishLearningPlayerBootstrap } from "../../learningPlayerPreferences";
 import { writeAutoplayPreference } from "../../player/lessonPlayerPersistence";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { Lesson } from "../../courseContent";
 import type { LessonStagePlan } from "../../lessonWithoutVideo";
 import {
@@ -49,6 +50,8 @@ export interface UseLessonNavigationArgs {
   awaitedLessonUuid: string | null;
   /** That, or a link's lesson while its number is being found. */
   heldLessonUuid: string | null;
+  /** The lesson the address names by id, also once it is waited for no more. */
+  targetLessonUuid: string | null;
   lessonId: number;
   courseSlug: string | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
@@ -117,6 +120,7 @@ function leavePlayerFullscreen() {
 export function useLessonNavigation({
   awaitedLessonUuid,
   heldLessonUuid,
+  targetLessonUuid,
   lessonId,
   onSelectLesson,
   selectedLesson,
@@ -248,7 +252,14 @@ export function useLessonNavigation({
       } else {
         resumeLessonVideoPlayback();
       }
-      if (lessonNumber === selectedLesson) return;
+      // Chosen while another lesson is looked up, the shown one is a choice
+      // too: its own address ends the look-up.
+      if (
+        lessonNumber === selectedLesson &&
+        !heldLessonUuid &&
+        !targetLessonUuid
+      )
+        return;
       // The lesson's bootstrap is asked for at the click, not once the page
       // has rendered for the new lesson (0.3-0.75 s later on production);
       // the player's own request for it shares this one.
@@ -262,6 +273,7 @@ export function useLessonNavigation({
       }
       pendingLessonSelectionRef.current = lessonNumber;
       setSelectedLesson(lessonNumber);
+      if (courseSlug) endOtherPreparations(courseSlug, lessonNumber);
       if (view !== undefined) {
         onSelectLesson(lessonNumber, view);
       } else {
@@ -272,12 +284,14 @@ export function useLessonNavigation({
       courseSlug,
       curriculumLessonsById,
       hasLessonQuiz,
+      heldLessonUuid,
       onSelectLesson,
       resumeLessonVideoPlayback,
       selectedLesson,
       pendingLessonSelectionRef,
       setActiveLessonView,
       setSelectedLesson,
+      targetLessonUuid,
     ],
   );
 
@@ -297,21 +311,13 @@ export function useLessonNavigation({
           `${url.pathname}${url.search}${url.hash}`,
         );
       }
-      if (lessonNumber !== selectedLesson) {
-        selectLesson(lessonNumber, "quiz");
-      }
+      selectLesson(lessonNumber, "quiz");
       // Not read from the sheet's state: a handler that changed with it
       // drew every lesson card again as the sheet opened. Shutting a
       // closed sheet changes nothing.
       if (phoneLessonDrawer) setLessonDrawer(false);
     },
-    [
-      phoneLessonDrawer,
-      selectLesson,
-      selectedLesson,
-      setActiveLessonView,
-      setLessonDrawer,
-    ],
+    [phoneLessonDrawer, selectLesson, setActiveLessonView, setLessonDrawer],
   );
 
   const handleOpenLessonNotes = useCallback(
@@ -423,6 +429,8 @@ export function useLessonNavigation({
       pendingLessonSelectionRef.current = null;
     }
 
+    // A list without the lesson being looked up can be an older one.
+    if (heldLessonUuid && !curriculumLessonsById.has(lessonId)) return;
     const requestedLessonId = lessonId;
     const nextLessonId = curriculumLessonsById.has(requestedLessonId)
       ? requestedLessonId
@@ -436,6 +444,7 @@ export function useLessonNavigation({
     awaitedLessonUuid,
     curriculumLessonsById,
     firstCurriculumLessonId,
+    heldLessonUuid,
     lessonId,
     onSelectLesson,
     selectedLesson,

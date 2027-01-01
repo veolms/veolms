@@ -78,6 +78,8 @@ export function AskFirstHost() {
       cancelLabel="Cancel"
       confirmLabel={question.confirmLabel}
       pendingLabel={question.confirmLabel}
+      // Also asked on a page over the whole screen, such as coding practice (z 1200).
+      overlayClassName="z-[1300]"
     />
   );
 }

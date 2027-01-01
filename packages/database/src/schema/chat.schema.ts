@@ -37,6 +37,8 @@ export interface ChatSettingsTable {
   speech_to_text_enabled: Generated<boolean>;
   speech_minutes_per_day: Generated<number>;
   speech_keyterms: ColumnType<string[], string[] | undefined, string[]>;
+  /** Send later: how many messages may wait per person (all chats). */
+  max_scheduled_per_person: Generated<number>;
   updated_by: string | null;
   updated_at: Generated<Date>;
 }
@@ -128,6 +130,36 @@ export interface ChatAttachmentRef {
   removed?: boolean;
 }
 
+/**
+ * A message sent later (`/schedule`). The row is deleted together with the
+ * send, so one that is still here was not sent.
+ */
+export interface ChatScheduledMessageTable {
+  id: Generated<string>;
+  sender_id: string;
+  room_id: string;
+  client_id: string;
+  body: string;
+  reply_to_seq: ColumnType<
+    string | null,
+    number | string | null | undefined,
+    number | string | null
+  >;
+  reply_to_room_id: string | null;
+  mentions: ColumnType<string[], string[] | undefined, string[]>;
+  mention_all: Generated<boolean>;
+  attachment_ids: ColumnType<string[], string[] | undefined, string[]>;
+  send_at: Date;
+  next_try_at: Date;
+  claim_token: string | null;
+  claimed_until: Date | null;
+  failed_code: string | null;
+  held_until: Date | null;
+  deleted_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface ChatUploadTable {
   id: string;
   owner_id: string;
@@ -147,9 +179,12 @@ export interface ChatUploadTable {
     string | null | undefined,
     string | null
   >;
-  status: Generated<"pending" | "ready" | "attached">;
+  /** `waiting`: a file of a message that is sent later. */
+  status: Generated<"pending" | "ready" | "waiting" | "attached">;
   /** A forwarded copy: shares another upload's stored file (no new space). */
   is_copy: Generated<boolean>;
+  /** Sent to the Veo Agent: takes none of the sender's storage space. */
+  storage_exempt: Generated<boolean>;
   /**
    * Its message was deleted (kept by a trigger on `chat_messages`), or the
    * file was (`removed_at`): either way it takes no space.

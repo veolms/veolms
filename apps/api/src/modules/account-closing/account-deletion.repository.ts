@@ -437,6 +437,14 @@ async function removeMentionsInPosts(
   }
 }
 
+/** Their own chats with Veo: notices to the team point at the chat. */
+export const veoChats = (trx: DatabaseExecutor, userId: string) =>
+  ids(
+    trx,
+    sql`select room_id as id from veo_agent_conversations
+      where user_id = ${userId}`,
+  );
+
 /** Every message they sent: its id, and the link a notice has to it. */
 export async function findMessages(
   trx: DatabaseExecutor,
@@ -508,6 +516,34 @@ export async function eraseChat(
 
   const reacted = await sql<{ room_id: string; seq: string }>`
     delete from chat_reactions where user_id = ${userId} returning room_id, seq
+  `.execute(trx);
+
+  // What others are still to send (`/schedule`) names them no more either. The
+  // chats are held first, as a send does: one going out right now is among
+  // the messages below, and one a server has taken but not sent is taken back.
+  // Those of the messages below too, in one order: two deletions at once never
+  // wait for each other.
+  await sql`
+    select id from chat_rooms where id in (
+      select room_id from chat_scheduled_messages
+        where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
+      union
+      select room_id from chat_messages
+        where sender_id = ${userId} or mentions @> array[${userId}::uuid]
+      union
+      select unnest(${uuids(reacted.rows.map((row) => row.room_id))})
+    ) order by id for update
+  `.execute(trx);
+  await sql`
+    update chat_scheduled_messages set
+      body = regexp_replace(
+        regexp_replace(body, ${mentionOf(names.displayName)}, '@Deleted user', 'gi'),
+        ${mentionOf(names.username)}, '@Deleted user', 'gi'),
+      mentions = array_remove(mentions, ${userId}::uuid),
+      claim_token = null,
+      claimed_until = null,
+      updated_at = now()
+    where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
   `.execute(trx);
 
   await sql`
@@ -601,6 +637,9 @@ export async function eraseSupport(
         or (ticket_id = any(${uuids(ticketIds)}) and ticket_id <> all(${uuids(kept)}))
       returning storage_key as id`,
   );
+  // Veo's examples were made of what they reported.
+  await sql`delete from veo_agent_corrections
+    where ticket_id = any(${uuids(ticketIds)})`.execute(trx);
   if (kept.length > 0) {
     await sql`
       update support_messages

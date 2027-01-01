@@ -709,17 +709,21 @@ const aiTest = defineAction({
 /* --------------------------------------------------------------- chat */
 
 const chat = { ...base, permission: "chat.manage" } as const;
-const { maxHelpersPerRoom, speechKeyterms, ...chatRuleFields } =
-  chatUpdateSettingsRequestSchema.shape;
+const {
+  maxHelpersPerRoom,
+  speechKeyterms,
+  maxScheduledPerPerson,
+  ...chatRuleFields
+} = chatUpdateSettingsRequestSchema.shape;
 
 const chatSettings = defineAction({
   ...chat,
   mode: "change",
   action: "edit_chat_settings",
-  does: "Change how many helpers a group may have, or the words the speech service should spell right.",
+  does: "Change how many helpers a group may have, how many messages a team member may have waiting to be sent later, or the words the speech service should spell right.",
   example: { maxHelpersPerRoom: 5 },
   input: z
-    .strictObject({ maxHelpersPerRoom, speechKeyterms })
+    .strictObject({ maxHelpersPerRoom, speechKeyterms, maxScheduledPerPerson })
     .refine(something, NOTHING),
   look: async () => ({ says: "Change the chat settings" }),
   calls: (body) => [{ method: "PATCH", path: "/chat/settings", body }],
