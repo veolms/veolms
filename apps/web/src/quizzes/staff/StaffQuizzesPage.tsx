@@ -61,12 +61,13 @@ const NOTICE_MS = 8_000;
 
 /**
  * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
- * not); with no quiz named, on the search. Only while the keyboard is nowhere
+ * not); with no quiz named, or one that is not there once the list is no longer
+ * `loading`, on the search. Only while the keyboard is nowhere
  * (on the page or what holds the target): it is never taken from a control. It
  * keeps watching for ten seconds, as a closing panel or a redrawn list can drop
  * the keyboard late, and stops at the person's first press.
  */
-function focusRow(id?: string, gone?: string) {
+function focusRow(id?: string, gone?: string, loading?: () => boolean) {
   const row = (quizId: string) =>
     document.querySelector<HTMLElement>(
       `[data-quiz="${CSS.escape(quizId)}"] button`,
@@ -78,9 +79,11 @@ function focusRow(id?: string, gone?: string) {
     for (const press of presses) window.removeEventListener(press, stop, true);
   };
   const timer = window.setInterval(() => {
-    const target = id
-      ? row(id)
-      : document.querySelector<HTMLElement>('[aria-label="Search quizzes"]');
+    const listed = id ? row(id) : null;
+    const target =
+      listed || (id && loading?.() !== false)
+        ? listed
+        : document.querySelector<HTMLElement>('[aria-label="Search quizzes"]');
     if (
       target &&
       !(gone && row(gone)) &&
@@ -652,12 +655,13 @@ export function StaffQuizzesPage({
           onPlace={onPlace}
           onClose={() => {
             // Opened by a link, the panel has no button to hand the keyboard back to.
-            // A quiz the loaded list does not have leaves it on the search.
-            const unlisted =
-              list.data &&
-              !list.isPlaceholderData &&
-              !rows.some((quiz) => quiz.id === openQuiz);
-            if (openQuiz) focusRow(unlisted ? undefined : openQuiz);
+            if (openQuiz)
+              focusRow(
+                openQuiz,
+                undefined,
+                () =>
+                  queryClient.isFetching({ queryKey: quizKeys.staff() }) > 0,
+              );
             showQuiz(null);
           }}
           onReopen={showQuiz}
