@@ -161,7 +161,7 @@ test("a task they may not open is not shown as 'already there'", async () => {
   assert.equal(draftOf(again).duplicate?.title, own);
 });
 
-test("an admin who may not read tasks hears of one without its words", async () => {
+test("an admin who may not read tasks hears of one without its words", async (t) => {
   const settings = await signedUpLearner(flow, "te_settings");
   await giveRole(
     settings.userId,
@@ -169,10 +169,10 @@ test("an admin who may not read tasks hears of one without its words", async () 
   );
   const awayNow = (away: boolean) =>
     admin.put(`/v1/support/admin/away/${harish.userId}`, { away });
+  t.after(async () => ok(await awayNow(false)));
   ok(await awayNow(true));
   const card = await say("Please hide the secret launch banner");
   ok(await onCard(manisha.client, `${card.id}/confirm`));
-  ok(await awayNow(false));
   const alerts = (
     await flow.database
       .selectFrom("outbox_events")

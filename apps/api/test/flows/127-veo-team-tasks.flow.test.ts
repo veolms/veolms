@@ -10,7 +10,7 @@ import "./setup/flow-env.ts";
 
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { grantPlatformRole } from "@veolms/database";
 
@@ -103,8 +103,13 @@ const owners = async (category: string, userIds: string[], backupId?: string) =>
       ...(backupId ? { backupId } : {}),
     }),
   );
-const away = async (userId: string, isAway: boolean) =>
+const setAway = async (userId: string, isAway: boolean) =>
   ok(await admin.put(`/v1/support/admin/away/${userId}`, { away: isAway }));
+/** Away for this one test, and back after it, also when it fails. */
+const awayDuring = async (t: TestContext, userId: string) => {
+  t.after(() => setAway(userId, false));
+  await setAway(userId, true);
+};
 
 const rooms = new Map<FlowClient, string>();
 for (const { client } of [ishita, learner]) {
@@ -213,10 +218,10 @@ test("a person who is named gets it, whoever owns the area", async () => {
   assert.equal(mine.assignee?.id, ishita.userId);
 });
 
-test("the backup gets it while the owner is away; a new area, a new owner", async () => {
+test("the backup gets it while the owner is away; a new area, a new owner", async (t) => {
   await owners("bug", [devendra.userId], mark.userId);
   await owners("content", [ishita.userId]);
-  await away(devendra.userId, true);
+  await awayDuring(t, devendra.userId);
   const card = await say("Please fix the broken footer links");
   const draft = taskOn(card);
   assert.equal(draft.assignee?.id, mark.userId);
@@ -241,13 +246,12 @@ test("the backup gets it while the owner is away; a new area, a new owner", asyn
     }),
   ).card;
   assert.equal(taskOn(kept).assignee?.id, mark.userId, "chosen by hand");
-  await away(devendra.userId, false);
 });
 
-test("an owner who left meanwhile does not get it by Confirm", async () => {
+test("an owner who left meanwhile does not get it by Confirm", async (t) => {
   const card = await say("Please fix the slow dashboard charts");
   assert.equal(taskOn(card).assignee?.id, devendra.userId);
-  await away(devendra.userId, true);
+  await awayDuring(t, devendra.userId);
   const refused = await onCard(ishita.client, `${card.id}/confirm`);
   assert.equal(refused.status, 409);
   assert.equal(
@@ -261,12 +265,11 @@ test("an owner who left meanwhile does not get it by Confirm", async () => {
     await onCard(ishita.client, `${card.id}/confirm`, { version: now.version }),
   ).card;
   assert.equal(made.state, "confirmed");
-  await away(devendra.userId, false);
 });
 
-test("with nobody there it is made for nobody, and admins are told", async () => {
-  await away(devendra.userId, true);
-  await away(mark.userId, true);
+test("with nobody there it is made for nobody, and admins are told", async (t) => {
+  await awayDuring(t, devendra.userId);
+  await awayDuring(t, mark.userId);
   const card = await say("Please fix the wrong page title on phones");
   assert.equal(taskOn(card).assignee, null);
   assert.equal(taskOn(card).assignedAs, "nobody");
@@ -283,8 +286,6 @@ test("with nobody there it is made for nobody, and admins are told", async () =>
       `/tasks/${result!.id}`,
     );
   }
-  await away(devendra.userId, false);
-  await away(mark.userId, false);
 });
 
 test("a name in passing and an unclear day are asked about, once each", async () => {
