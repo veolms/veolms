@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { useHaptics } from "../native-bridge";
 
 /** Pulled this far, letting go acts (WhatsApp: about a thumb's width). */
 const TRIGGER_PX = 64;
@@ -37,10 +38,10 @@ interface Gesture {
  * WhatsApp's swipe on a message (touch screens): drag a bubble right and
  * let go to reply; drag your own message left for its info (WhatsApp on
  * iPhone). The bubble follows the finger, a round icon grows in the gap it
- * leaves, a short buzz says it is far enough (Android), and the bubble
- * snaps back when the finger lifts. A gesture that starts up or down is a
- * scroll and is left alone; the row's `touch-action: pan-y` keeps the page
- * from moving sideways.
+ * leaves, a short haptic says it is far enough (and another that it no
+ * longer is, inside the app), and the bubble snaps back when the finger
+ * lifts. A gesture that starts up or down is a scroll and is left alone;
+ * the row's `touch-action: pan-y` keeps the page from moving sideways.
  *
  * The bubble and icon are moved by transform, frame by frame, without
  * re-rendering the message.
@@ -57,6 +58,7 @@ export function useSwipeToReply({
   const [icon, setIcon] = useState<SwipeIcon | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const haptic = useHaptics();
 
   const paint = useCallback(() => {
     const current = gesture.current;
@@ -149,12 +151,16 @@ export function useSwipeToReply({
           : Math.min(MAX_PX, TRIGGER_PX + (pulled - TRIGGER_PX) * 0.35);
       current.offset = current.action === "reply" ? eased : -eased;
       const armed = pulled >= TRIGGER_PX;
-      if (armed && !current.armed) navigator.vibrate?.(10);
+      if (armed !== current.armed) {
+        // A browser buzzes only when the swipe arms, as it always has.
+        if (armed) haptic("threshold-activate", 10);
+        else haptic("threshold-deactivate");
+      }
       current.armed = armed;
       if (!current.frame) current.frame = requestAnimationFrame(paint);
       return true;
     },
-    [canReply, canInfo, paint],
+    [canReply, canInfo, haptic, paint],
   );
 
   /**
