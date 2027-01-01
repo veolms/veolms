@@ -27,7 +27,8 @@ const { checkReleasedPlayer } = (await import(SCRIPT.href)) as {
 const PATCHED =
   "Math.abs($[0].pts/9e4-h)<1;r?($t.kd=!0,i=1):0;" +
   "o&&(s=o.next().value),s||=t.segmentIndex.Ib(),s?n:0;" +
-  "l=t,u=function(n,r){l=t;var u=n;for(n+=r,r={};u<n;r={wd:void 0,Xf:void 0,mf:void 0}){}};";
+  "l=t,u=function(n,r){l=t;var u=n;for(n+=r,r={};u<n;r={wd:void 0,Xf:void 0,mf:void 0}){}};" +
+  "(a===0||o===0)&&(a=1e9,o=0);";
 const BUILD = "/assets/lessonProgress-aaaaaaa1.js";
 
 describe("released player check", () => {

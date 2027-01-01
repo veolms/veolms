@@ -24,12 +24,14 @@ const APPEND_FIX = "r?($t.kd=!0,i=e.g.Zb(),a=e.g.W.getDuration()):o.g(1);";
 const PREPARED_FIX = "o&&(s=o.next().value),s||=t.segmentIndex.Ib(),s?n:0;";
 const RANGE_FIX =
   "l=t,u=function(n,r){l=t;var u=n;for(n+=r,r={};u<n;r={wd:void 0,Xf:void 0,mf:void 0}){}};";
-const EVERY_FIX = AUDIO_FIX + APPEND_FIX + PREPARED_FIX + RANGE_FIX;
+const SOUND_FIX = "(a===0||o===0)&&(a=1e9,o=0);";
+const EVERY_FIX = AUDIO_FIX + APPEND_FIX + PREPARED_FIX + RANGE_FIX + SOUND_FIX;
 // Near misses that plain Shaka holds.
 const PLAIN =
   "var n=e.pts?e.pts/9e4:null;n.kd=!0;r?(i=e.g.Zb(),a=e.g.W.getDuration()):o.g(1);" +
   "o&&(s=o.current(),s||=o.next().value),s||=t.segmentIndex.Ib(),s?n:0;" +
-  "l=t,u=function(t,n){var r=t;for(t+=n,n={};r<t;n={wd:void 0,Xf:void 0,mf:void 0}){}};";
+  "l=t,u=function(t,n){var r=t;for(t+=n,n={};r<t;n={wd:void 0,Xf:void 0,mf:void 0}){}};" +
+  "a===0&&(a=1,o=0);";
 
 describe("Shaka patch check", () => {
   let client: string;
@@ -54,6 +56,7 @@ describe("Shaka patch check", () => {
       "streaming_engine.js": APPEND_FIX,
       "preload_manager.js": PREPARED_FIX,
       "clearkey_webcrypto_decryptor.js": RANGE_FIX,
+      decryptSampleCbcs_: SOUND_FIX,
     };
     for (const missing of Object.keys(fixes)) {
       const others = Object.keys(fixes).filter((file) => file !== missing);

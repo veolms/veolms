@@ -210,6 +210,8 @@ decision.
   Since 31 Dec 2026 also a fix for locked lessons that Shaka decrypts itself
   (Apple browsers): it damaged pictures with several protected ranges, as
   AV1 has with several tiles. Fixed in Shaka 5.3.0: drop it when upgrading.
+  Since 2 Jan 2027 it also decrypts sound in one call for each frame, not one
+  for each 16 bytes: same bytes, about a tenth of the processor time in Node.
 - `packages/video-player/src/engines/shaka/ShakaVideoEngine.ts`:
   `selectStepDownVariant` cuts at a piece start (fix C).
 - Tests: `__tests__/step-down-variant.test.ts` (cut position),
