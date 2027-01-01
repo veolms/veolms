@@ -5,6 +5,7 @@ import type { PaymentGateways } from "@veolms/contracts";
 import { createOrderExpirationWorker } from "./order-expiration.worker.ts";
 import { createPaymentRecoveryWorker } from "./payment-recovery.worker.ts";
 import { createRefundReconciliationWorker } from "./refund-reconciliation.worker.ts";
+import { createSettlementWorker } from "./settlement.worker.ts";
 import * as webhookRepo from "../webhooks/webhook.repository.ts";
 import {
   createExtraPaymentRefundService,
@@ -37,6 +38,7 @@ export class CommerceFulfillmentScheduler {
   private readonly refundReconciliationWorker: ReturnType<
     typeof createRefundReconciliationWorker
   >;
+  private readonly settlementWorker: ReturnType<typeof createSettlementWorker>;
   /** Unset while automatic refunds are switched off. */
   private readonly extraPaymentRefunds?: ExtraPaymentRefundService;
   private readonly intervalMs: number;
@@ -58,6 +60,11 @@ export class CommerceFulfillmentScheduler {
       logger: options.logger,
     });
     this.refundReconciliationWorker = createRefundReconciliationWorker({
+      database: options.database,
+      paymentGateways: options.paymentGateways,
+      logger: options.logger,
+    });
+    this.settlementWorker = createSettlementWorker({
       database: options.database,
       paymentGateways: options.paymentGateways,
       logger: options.logger,
@@ -195,6 +202,8 @@ export class CommerceFulfillmentScheduler {
       // it with, or an earlier attempt could not reach the gateway. Each is
       // tried a handful of times over a day, then left to staff.
       this.extraPaymentRefunds?.refundDueExtraPayments(),
+      // What sales in other currencies earned, for the revenue reports.
+      this.settlementWorker.recordSettlements(),
       // Retention: processed webhook events are otherwise kept forever,
       // degrading the (partial-indexed) poll and growing the table without
       // bound. One bounded batch per cycle is enough to keep up.
@@ -209,6 +218,7 @@ export class CommerceFulfillmentScheduler {
       "payment-recovery",
       "refund-reconciliation",
       "extra-payment-refunds",
+      "settlements",
       "webhook-retention",
     ] as const;
     results.forEach((result, i) => {

@@ -10,6 +10,7 @@ import {
   refundResultSchema,
   needsRefundListQuerySchema,
   needsRefundListResponseSchema,
+  exchangeRatesResponseSchema,
   orderCountryOptionsResponseSchema,
   orderCourseOptionsResponseSchema,
   ordersExportQuerySchema,
@@ -156,6 +157,26 @@ const orderRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.listCountryOptions,
+  );
+
+  // 2a'''. GET /orders/exchange-rates - Rates to show revenue in
+  app.get(
+    "/orders/exchange-rates",
+    {
+      preHandler: ctx.requireAuthenticated,
+      schema: {
+        operationId: "getOrderExchangeRates",
+        tags: ["Commerce - Orders"],
+        summary: "Get today's exchange rates",
+        description:
+          "Returns how much of each currency revenue can be shown in one US dollar buys today. A currency whose rate is not known is left out.",
+        response: {
+          200: jsonResponse("Today's rates", exchangeRatesResponseSchema),
+          401: errorResponse("Unauthorized"),
+        },
+      },
+    },
+    controller.getExchangeRates,
   );
 
   // 2a'. GET /orders/export.csv - Every order matching the filters, as CSV
