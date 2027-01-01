@@ -56,17 +56,23 @@ test("typed contact details and picked courses are asked about before they go", 
 
   await test.step("an empty second box does not drop the first one's words", async () => {
     const now = page.url();
-    await more.click();
-    await page.getByRole("menuitem", { name: "Edit contact" }).click();
-    await email.fill("half.typed@example.com");
-    await page.getByRole("button", { name: "Grant course" }).click();
-    await page.getByRole("button", { name: "Previous student" }).click();
-    await stay.click();
-    await expect(email).toHaveValue("half.typed@example.com");
-    expect(page.url()).toBe(now);
-    await page.waitForTimeout(600);
-    await contact.getByRole("button", { name: "Cancel" }).click();
-    await expect(contact).toBeHidden();
+    // Three times: the question was sometimes there once and then never again.
+    for (let round = 0; round < 3; round++) {
+      await more.click();
+      await page.getByRole("menuitem", { name: "Edit contact" }).click();
+      await email.fill("half.typed@example.com");
+      await page.getByRole("button", { name: "Grant course" }).click();
+      await page.getByRole("button", { name: "Previous student" }).click();
+      // It must still be there a moment later: it used to shut by itself.
+      await expect(stay).toBeVisible();
+      await page.waitForTimeout(600);
+      await stay.click();
+      await expect(email).toHaveValue("half.typed@example.com");
+      expect(page.url()).toBe(now);
+      await page.waitForTimeout(600);
+      await contact.getByRole("button", { name: "Cancel" }).click();
+      await expect(contact).toBeHidden();
+    }
   });
 
   await test.step("a picked course in Grant course asks on Escape", async () => {

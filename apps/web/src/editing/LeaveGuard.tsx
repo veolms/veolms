@@ -33,7 +33,7 @@ export interface LeaveGuardProps {
 
 /** The move the question stopped, to make again as the same kind. */
 type StoppedMove =
-  | { kind: "push" | "replace"; location: Location }
+  | { kind: "push" | "replace"; location: Location; from: string }
   | { kind: "pop"; index: number | null };
 
 /** React Router's place in the tab's history, kept in each entry. */
@@ -97,7 +97,7 @@ export function LeaveGuard({
   overlayClassName = "z-250",
 }: LeaveGuardProps) {
   const navigate = useNavigate();
-  const { pathname, key } = useLocation();
+  const { pathname, search: query, key } = useLocation();
 
   // The page Leave was chosen on. The tab's own question stays off for it:
   // the page being left can stay on screen while the next one opens, and a
@@ -134,6 +134,7 @@ export function LeaveGuard({
       stoppedRef.current = {
         kind: historyAction === "REPLACE" ? "replace" : "push",
         location: nextLocation,
+        from: currentLocation.pathname + currentLocation.search,
       };
     }
     return true;
@@ -143,6 +144,22 @@ export function LeaveGuard({
   useEffect(() => {
     if (blocked) leavingRef.current = false;
   }, [blocked]);
+
+  // The router drops its stop when another step arrives: a box closed by the
+  // very press that moves takes its Back entry away a moment later. Neither
+  // Stay nor Leave was chosen, so the move is made again, and asked about.
+  useEffect(() => {
+    const stopped = stoppedRef.current;
+    if (blocked || !active || leavingRef.current) return;
+    if (!stopped || stopped.kind === "pop" || stopped.from !== pathname + query)
+      return;
+    stoppedRef.current = null;
+    const { pathname: to, search, hash, state } = stopped.location;
+    void navigate(
+      { pathname: to, search, hash },
+      { replace: stopped.kind === "replace", state },
+    );
+  }, [blocked, active, pathname, query, navigate]);
 
   // The router undoes a stopped Back with a step forward, which takes a
   // moment. The dialog waits for it: its own Back entry, added before that
