@@ -67,6 +67,7 @@ import {
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import { isShortLinkPath } from "../../links/index.ts";
+import { addListConsents } from "../../whatsapp/index.ts";
 import { recordWebhookEvents } from "../../outgoing-webhooks/index.ts";
 import { createTaSignInService } from "../../ta-accounts/index.ts";
 
@@ -873,6 +874,7 @@ export function createAuthService({
     userId: string,
     phoneNo: string,
     code: string,
+    agreesToWhatsAppOffers = false,
   ): Promise<void> {
     await assertProfileEditable(userId);
     const normalizedPhoneNo = normalizePhoneIdentifier(phoneNo);
@@ -932,12 +934,19 @@ export function createAuthService({
       code,
     );
 
-    const updatedUser = await userRepository.updateUserPhoneNumber(
-      database,
-      currentUser,
-      normalizedPhoneNo,
-      new Date(),
-    );
+    const verifiedAt = new Date();
+    const updatedUser = await database.transaction().execute(async (trx) => {
+      const updated = await userRepository.updateUserPhoneNumber(
+        trx,
+        currentUser,
+        normalizedPhoneNo,
+        verifiedAt,
+      );
+      if (updated && agreesToWhatsAppOffers) {
+        await addListConsents(trx, [normalizedPhoneNo], verifiedAt);
+      }
+      return updated;
+    });
     if (!updatedUser) {
       // Nothing written: the account is gone, or a different number was
       // confirmed on it since the check above.
@@ -1231,6 +1240,7 @@ export function createAuthService({
     phoneCode?: string | undefined;
     username: string;
     displayName: string;
+    agreesToWhatsAppOffers?: boolean | undefined;
     request: {
       ip: string;
       userAgent: string | null;
@@ -1380,7 +1390,12 @@ export function createAuthService({
         emailVerified: Boolean(input.email),
         phoneVerified: Boolean(input.phoneNo),
       },
-      consumeCodes,
+      async (transaction) => {
+        await consumeCodes(transaction);
+        if (input.phoneNo && input.agreesToWhatsAppOffers) {
+          await addListConsents(transaction, [input.phoneNo], new Date());
+        }
+      },
     );
     const user = await requireUser(userId);
     const session = await sessionService.establishSession(user, input.request);

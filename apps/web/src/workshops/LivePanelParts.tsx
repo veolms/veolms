@@ -26,7 +26,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { getApiError } from "../lib/api-error";
 import { StudentAvatar } from "../students/StudentAvatar";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { CoverFileError, uploadCover, type CoverValue } from "./coverUpload";
 import { LivePicture, type LivePictureProps } from "./LivePicture";
 

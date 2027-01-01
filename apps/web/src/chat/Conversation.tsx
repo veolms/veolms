@@ -118,6 +118,8 @@ import type { ToastMessage } from "../ToastNotification";
 import { useUpdateAnyTask } from "../services/tasks";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import {
   setPendingPrivateReply,
@@ -218,6 +220,7 @@ export function Conversation({
 }) {
   const client = useQueryClient();
   const thread = useChatThread(room.id);
+  const offline = !useOnlineStatus();
   // The chat assistant's own chat: its cards, header and welcome.
   const assistant = useAssistantInfo(room.kind === "direct");
   const isAssistantRoom =
@@ -1473,6 +1476,10 @@ export function Conversation({
             recording={recording}
             reading={agentReads}
           />
+        ) : offline ? (
+          <div className="relative flex flex-1">
+            <NeedsInternet />
+          </div>
         ) : thread.isError ? (
           <div className="relative flex flex-1">
             <LoadError

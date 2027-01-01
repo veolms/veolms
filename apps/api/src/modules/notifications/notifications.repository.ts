@@ -219,12 +219,14 @@ export async function markLinkRead(
 export async function markAllRead(
   database: DatabaseExecutor,
   userId: string,
+  upTo: Date,
 ): Promise<number> {
   const result = await database
     .updateTable("notifications")
     .set({ read_at: new Date() })
     .where("recipient_user_id", "=", userId)
     .where("read_at", "is", null)
+    .where("created_at", "<=", upTo)
     .where("archived_at", "is", null)
     .executeTakeFirst();
   return Number(result.numUpdatedRows);

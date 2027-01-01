@@ -54,7 +54,7 @@ import { useAuthStore } from "../store/auth.store";
 import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
 import { TaskMenu } from "../tasks/TaskMenu";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import {
   absoluteClassUrl,
   googleCalendarUrl,

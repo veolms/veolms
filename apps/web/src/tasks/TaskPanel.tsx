@@ -86,7 +86,7 @@ import {
   taskRestingClasses,
   taskSendClasses,
   taskFaceClasses,
-} from "./taskStyles";
+} from "./taskPageStyles";
 import type { TaskChanges } from "./useTaskChanges";
 
 export interface TaskPanelProps {

@@ -14,12 +14,18 @@ import type {
   UserAvatarListResponse,
   SetupStatusResponse,
 } from "@veolms/contracts";
+import { getOfflineDataProvider } from "@veolms/web-core";
 import type { ApiError } from "../../lib/api-error";
+import { getConnectionState, subscribeConnection } from "../../lib/connection";
 import {
+  isNetworkFailure,
+  noteAnsweredFromDevice,
   OFFLINE_FALLBACK_META,
   withOfflineFallback,
 } from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
+import { restoreOfflinePages } from "../offlinePageCopies";
+import { forgetOfflinePages } from "../../store/accountBrowserState";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
 import { authService } from "./auth.service";
@@ -38,10 +44,74 @@ export function forgetPreviousAccount(
   previousUserId = authStore.getLastSignedInUserId(),
 ) {
   if (previousUserId && previousUserId !== userId) {
+    forgetOfflinePages();
     queryClient.removeQueries({
       predicate: (query) => query.queryKey[0] !== authKeys.all[0],
     });
   }
+}
+
+/** The server's answer that came after the device's had been taken. */
+let lateMe: Promise<CurrentUserResponse> | null = null;
+
+/** Settles once the server takes long to answer, or cannot be reached. */
+const whenSilent = () =>
+  new Promise<void>((resolve) => {
+    if (getConnectionState() !== "online") return resolve();
+    const unsubscribe = subscribeConnection(() => {
+      if (getConnectionState() === "online") return;
+      unsubscribe();
+      resolve();
+    });
+  });
+
+/**
+ * The server says who is signed in. While it does not answer, the device
+ * does, so that the page opens; what the server says then still counts.
+ */
+async function askWhoIsSignedIn(
+  queryClient: QueryClient,
+): Promise<CurrentUserResponse> {
+  const late = lateMe;
+  lateMe = null;
+  if (late) return late;
+  const asked = (async () => {
+    // Any auth write since the page opened makes the head's answer old.
+    const early = await takeHeadStarted("currentUser");
+    const me = early === undefined ? await authService.getMe() : early;
+    // The server answered: sign-in failures this browser kept from
+    // when it could not reach it can be reported now.
+    void sendPendingSignInFailures();
+    return me;
+  })();
+  if (!getOfflineDataProvider()) return asked;
+  const silent = Symbol();
+  const first = await Promise.race([asked, whenSilent().then(() => silent)]);
+  if (first !== silent) return first as CurrentUserResponse;
+  const kept = await keptUser(queryClient);
+  if (!kept) return asked;
+  const settled = (error?: unknown) => {
+    // Without the internet it is asked again once that is back.
+    if (isNetworkFailure(error)) return;
+    // Signed out here meanwhile: an answer from before that is void.
+    if (authStore.getState().user?.id !== kept.id) return;
+    lateMe = asked;
+    void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+  };
+  asked.then(() => settled(), settled);
+  noteAnsweredFromDevice();
+  return kept;
+}
+
+/** Who was signed in, and with it what their pages last showed. */
+async function keptUser(
+  queryClient: QueryClient,
+): Promise<CurrentUserResponse> {
+  const kept = (await getOfflineDataProvider()
+    ?.currentUser()
+    .catch(() => null)) as CurrentUserResponse | undefined;
+  if (kept) await restoreOfflinePages(queryClient, kept.id);
+  return kept ?? null;
 }
 
 export function currentUserQueryOptions(queryClient: QueryClient) {
@@ -51,16 +121,8 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
       const generation = authStore.getWriteGeneration();
       // Offline, a plugin that keeps downloads may know who was signed in.
       const profile = await withOfflineFallback(
-        async () => {
-          // Any auth write since the page opened makes the head's answer old.
-          const early = await takeHeadStarted("currentUser");
-          const me = early === undefined ? await authService.getMe() : early;
-          // The server answered: sign-in failures this browser kept from
-          // when it could not reach it can be reported now.
-          void sendPendingSignInFailures();
-          return me;
-        },
-        (offline) => offline.currentUser(),
+        () => askWhoIsSignedIn(queryClient),
+        () => keptUser(queryClient),
       );
 
       if (generation !== authStore.getWriteGeneration()) {

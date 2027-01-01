@@ -4,6 +4,12 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type { ApiError } from "../../lib/api-error";
+import { OFFLINE_FALLBACK_META } from "../../lib/offline-data";
+import {
+  getQuizAttempt,
+  isOnThisDevice,
+  listMyQuizzes,
+} from "./on-this-device";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService, type StaffQuizParams } from "./quizzes.service";
 export function useMyQuizzes(options?: { enabled?: boolean }) {
@@ -38,7 +44,8 @@ export function useMyQuizAssignments(options?: { enabled?: boolean }) {
     ApiError
   >({
     queryKey: quizKeys.mineAssignments(),
-    queryFn: quizzesService.listMineAssignments,
+    queryFn: listMyQuizzes,
+    meta: OFFLINE_FALLBACK_META,
     enabled: options?.enabled ?? true,
     staleTime: 15_000,
   });
@@ -46,11 +53,21 @@ export function useMyQuizAssignments(options?: { enabled?: boolean }) {
 export function useQuizAttempt(id: string | null | undefined) {
   return useQuery({
     queryKey: id ? quizKeys.attempt(id) : [...quizKeys.all, "attempt", null],
-    queryFn: () => quizzesService.getAttempt(id!),
+    queryFn: () => getQuizAttempt(id!),
     enabled: Boolean(id),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+}
+/** Whether this try is kept on this device (kept-quizzes.ts). */
+export function useIsQuizOnDevice(attemptId: string | null) {
+  const { data } = useQuery({
+    queryKey: [...quizKeys.all, "on-device", attemptId],
+    queryFn: () => isOnThisDevice(attemptId!),
+    enabled: Boolean(attemptId),
+    staleTime: 0,
+  });
+  return data ?? false;
 }
 export function useQuizResult(id: string | null | undefined) {
   return useQuery({

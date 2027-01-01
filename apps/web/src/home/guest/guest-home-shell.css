@@ -43,3 +43,14 @@
     padding-bottom: calc(104px + var(--app-viewport-safe-area-max-bottom));
   }
 }
+
+/* Their pages have no padding, so the "No internet" line brings its own. */
+.courses-main:has(.guest-home-page, .learner-home-page) [data-offline-line] {
+  margin: 8px;
+}
+
+@media (max-width: 640px) {
+  .courses-main:has(.guest-home-page, .learner-home-page) [data-offline-line] {
+    margin-top: calc(8px + var(--app-inset-top));
+  }
+}
