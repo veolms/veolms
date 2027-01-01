@@ -1,6 +1,6 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowsInSimpleIcon as ArrowsInSimple } from "@phosphor-icons/react/ArrowsInSimple";
-import { ArrowsOutIcon as ArrowsOut } from "@phosphor-icons/react/ArrowsOut";
+import { ArrowsOutSimpleIcon as ArrowsOutSimple } from "@phosphor-icons/react/ArrowsOutSimple";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CaretUpIcon as CaretUp } from "@phosphor-icons/react/CaretUp";
@@ -753,7 +753,7 @@ export function PhoneViewer({
                     {wide ? (
                       <ArrowsInSimple size={20} />
                     ) : (
-                      <ArrowsOut size={20} />
+                      <ArrowsOutSimple size={20} />
                     )}
                   </span>
                 </button>
