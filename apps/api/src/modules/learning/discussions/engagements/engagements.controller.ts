@@ -5,6 +5,7 @@ import type {
   LockThreadRequest,
   ToggleLikeRequest,
   UserAutocompleteQuery,
+  WantedStateRequest,
 } from "@veolms/contracts";
 import type { EngagementsService } from "./engagements.service.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
@@ -21,17 +22,26 @@ export interface EngagementsController {
   ): Promise<void>;
 
   toggleBookmark(
-    request: FastifyRequest<{ Params: { threadId: string } }>,
+    request: FastifyRequest<{
+      Params: { threadId: string };
+      Body: WantedStateRequest;
+    }>,
     reply: FastifyReply,
   ): Promise<void>;
 
   toggleNoteBookmark(
-    request: FastifyRequest<{ Params: { noteId: string } }>,
+    request: FastifyRequest<{
+      Params: { noteId: string };
+      Body: WantedStateRequest;
+    }>,
     reply: FastifyReply,
   ): Promise<void>;
 
   toggleFollow(
-    request: FastifyRequest<{ Params: { threadId: string } }>,
+    request: FastifyRequest<{
+      Params: { threadId: string };
+      Body: WantedStateRequest;
+    }>,
     reply: FastifyReply,
   ): Promise<void>;
 
@@ -96,6 +106,7 @@ export function createEngagementsController({
         database,
         discussionActor(user),
         threadId,
+        request.body?.wanted,
       );
       await reply.status(200).send(result);
     },
@@ -108,6 +119,7 @@ export function createEngagementsController({
         database,
         discussionActor(user),
         noteId,
+        request.body?.wanted,
       );
       await reply.status(200).send(result);
     },
@@ -120,6 +132,7 @@ export function createEngagementsController({
         database,
         discussionActor(user),
         threadId,
+        request.body?.wanted,
       );
       await reply.status(200).send(result);
     },

@@ -89,6 +89,8 @@ export interface BubbleContext {
   onAssistantError?: (message: string) => void;
   /** In the Veo Agent chat: its cards by the number of their message. */
   agentCards?: ReadonlyMap<number, VeoAgentCardData>;
+  /** Someone from the team answers in its place now. */
+  agentPaused?: boolean;
   /** A card's action failed. */
   onAgentError?: (message: string) => void;
   /** File messages a reply shows inline (its pictures): not drawn again. */
@@ -181,6 +183,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     a.knownPerson === b.knownPerson &&
     a.onAssistantError === b.onAssistantError &&
     a.onAgentError === b.onAgentError &&
+    a.agentPaused === b.agentPaused &&
     a.agentCards?.get(seq) === b.agentCards?.get(seq) &&
     a.onCopyCode === b.onCopyCode &&
     a.assistantCards?.get(seq) === b.assistantCards?.get(seq) &&
@@ -351,7 +354,7 @@ export const MessageBubble = memo(function MessageBubble({
       // when unselected, and a tall last message threw the chat upwards.
       "[contain-intrinsic-size:auto_56px]",
       showReactionBar
-        ? "z-30 [content-visibility:visible]"
+        ? "z-30 [contain:none]! [content-visibility:visible]"
         : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.
@@ -713,6 +716,7 @@ export const MessageBubble = memo(function MessageBubble({
               <div>
                 <VeoAgentCard
                   card={agentCard}
+                  paused={ctx.agentPaused ?? false}
                   onError={ctx.onAgentError ?? (() => {})}
                 />
                 <Meta

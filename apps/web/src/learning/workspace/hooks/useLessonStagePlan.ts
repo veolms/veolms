@@ -65,6 +65,7 @@ const EXPECTED_BOOTSTRAP_REFUSALS = new Set([
 ]);
 
 export interface UseLessonStagePlanArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   onUnlockCourse: () => void;
   onOpenLogin: () => void;
@@ -123,6 +124,7 @@ export interface UseLessonStagePlanResult {
 }
 
 export function useLessonStagePlan({
+  awaitedLessonUuid,
   courseSlug,
   onUnlockCourse,
   onOpenLogin,
@@ -190,7 +192,10 @@ export function useLessonStagePlan({
   const requestsLessonAudio = lessonStagePlan.requestsAudio;
   const audioLink = useLessonAudioLink(
     requestsLessonAudio ? courseOverview?.course?.id : undefined,
-    requestsLessonAudio ? stageLesson?.id : undefined,
+    requestsLessonAudio &&
+      (!awaitedLessonUuid || stageLesson?.id === awaitedLessonUuid)
+      ? stageLesson?.id
+      : undefined,
   );
 
   useEffect(() => {

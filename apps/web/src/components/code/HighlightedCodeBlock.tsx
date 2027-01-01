@@ -63,6 +63,11 @@ interface HighlightedCodeBlockProps {
    * colours; a plain terminal session has its commands coloured as shell.
    */
   quiet?: boolean;
+  /**
+   * With `quiet`: Copy stands in a column of its own, so it never lies over
+   * the code, and shows by itself where nothing can hover.
+   */
+  copyBeside?: boolean;
   /** The coding labs' colours instead of GitHub's (lesson notes). */
   labColours?: boolean;
 }
@@ -75,6 +80,7 @@ export function HighlightedCodeBlock({
   fileName,
   lineNumbers = false,
   quiet = false,
+  copyBeside = false,
   labColours = false,
 }: HighlightedCodeBlockProps) {
   const pageTheme = useResolvedCodeTheme();
@@ -179,7 +185,11 @@ export function HighlightedCodeBlock({
     return (
       <div
         ref={frameRef}
-        className={cn(CODE_BLOCK_QUIET_FRAME_CLASS, className)}
+        className={cn(
+          CODE_BLOCK_QUIET_FRAME_CLASS,
+          copyBeside && "grid grid-cols-[minmax(0,1fr)_auto]",
+          className,
+        )}
       >
         {fileName ? (
           <p className="px-6 pt-4 font-mono text-xs text-(--muted)">
@@ -189,15 +199,30 @@ export function HighlightedCodeBlock({
         <button
           type="button"
           onClick={copyCode}
-          className="absolute top-2.5 right-2.5 inline-flex h-7 items-center gap-1.5 rounded-md bg-(--canvas) px-2 text-[11px] font-medium text-(--muted) opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-(--accent)"
+          aria-label={copyBeside ? "Copy" : undefined}
+          className={cn(
+            "inline-flex items-center rounded-md text-(--muted) opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-(--text) focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-(--accent)",
+            copyBeside
+              ? "col-start-2 row-start-1 size-11 justify-center [@media(hover:none)]:opacity-100"
+              : "absolute top-2.5 right-2.5 h-7 gap-1.5 bg-(--canvas) px-2 text-[11px] font-medium",
+          )}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-          {copied ? "Copied" : "Copy"}
+          {copyBeside ? (
+            <span role="status" className="sr-only">
+              {copied ? "Copied" : ""}
+            </span>
+          ) : copied ? (
+            "Copied"
+          ) : (
+            "Copy"
+          )}
         </button>
         <pre
           className={cn(
             "max-w-full px-6 py-5 font-mono text-[0.86em] leading-[1.75]",
             fileName && "pt-2",
+            copyBeside && "col-start-1 row-start-1 pr-2",
             wrap
               ? "[overflow-wrap:anywhere] whitespace-pre-wrap"
               : "overflow-x-auto [overflow-wrap:normal] [scrollbar-width:thin]",

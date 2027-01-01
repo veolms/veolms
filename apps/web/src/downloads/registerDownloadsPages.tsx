@@ -10,6 +10,13 @@ import {
 } from "@veolms/web-core";
 import { lazy, Suspense } from "react";
 import { CourseCatalogueLoadingSkeleton } from "../courses/CourseCatalogueSkeleton";
+import {
+  authenticatedHomeBody,
+  courseCatalogueBody,
+  courseOverviewBody,
+  learnerHomeBody,
+} from "../routing/prerenderedBodies";
+import { loadProfileMenuModule } from "../shell/academyLazyPages";
 
 const load = () =>
   import("./DownloadsListPage").then((module) => ({
@@ -18,8 +25,8 @@ const load = () =>
 const Pages = lazy(load);
 
 /**
- * Fetches everything a downloaded lesson loads on demand, so that it is there
- * without the internet. One failure does not stop the others; it rejects for
+ * Fetches everything a downloaded lesson, and Home and Courses, load on
+ * demand, so that it is there without the internet. One failure does not stop the others; it rejects for
  * the plugin to try again.
  */
 async function preload() {
@@ -31,6 +38,14 @@ async function preload() {
     import("../components/code/shikiTokens").then((code) =>
       code.preloadCodeColours(),
     ),
+    authenticatedHomeBody.preload(),
+    learnerHomeBody.preload(),
+    courseCatalogueBody.preload(),
+    courseOverviewBody.preload(),
+    import("./offlineCoursePath"),
+    // Signing out works without the internet too.
+    import("../shell/LogoutConfirmModal"),
+    loadProfileMenuModule(),
   ]);
   const failed = results.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;

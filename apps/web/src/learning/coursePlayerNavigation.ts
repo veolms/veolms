@@ -351,17 +351,72 @@ export function getCoursePlayerPath(
   return `/learn/${encodeURIComponent(courseId)}/${getLessonSlug(lessonId)}${query ? `?${query}` : ""}`;
 }
 
+/** The lesson's address, or the course's own without a lesson. */
+export function getCourseOpeningPath(
+  courseId: string,
+  lessonNumber: number | undefined,
+): string {
+  return lessonNumber === undefined
+    ? `/learn/${encodeURIComponent(courseId)}`
+    : getCoursePlayerPath(courseId, lessonNumber);
+}
+
+export interface StoredCourseLesson {
+  /** Its number when it was open: lessons can have moved since. */
+  number: number | null;
+  /** Null in an entry kept before ids were, or with the list not loaded. */
+  uuid: string | null;
+}
+
+const getStoredLessonKey = (courseId: string) =>
+  `veolms-last-lesson-${encodeURIComponent(courseId)}`;
+// Under the number's key, so that `claimLastOpenedLessons` removes both. No
+// course's own key ends like this: a colon in a course's name is encoded.
+const getStoredLessonUuidKey = (courseId: string) =>
+  `${getStoredLessonKey(courseId)}:id`;
+
+/** The lesson of the course this browser had open last. */
+export function getStoredCourseLesson(
+  courseId: string,
+  storage: CoursePlayerStorage | null = getBrowserStorage(),
+): StoredCourseLesson {
+  try {
+    return {
+      number: resolveLessonIdentifier(
+        storage?.getItem(getStoredLessonKey(courseId)),
+      ),
+      uuid: storage?.getItem(getStoredLessonUuidKey(courseId)) || null,
+    };
+  } catch {
+    return { number: null, uuid: null };
+  }
+}
+
 export function getStoredCourseLessonId(
   courseId: string,
   storage: CoursePlayerStorage | null = getBrowserStorage(),
 ): number {
+  return getStoredCourseLesson(courseId, storage).number ?? 1;
+}
+
+/** `lessonUuid` is undefined until the course's lessons are loaded. */
+export function storeCourseLesson(
+  courseId: string,
+  lessonNumber: number,
+  lessonUuid: string | undefined,
+  storage: CoursePlayerStorage | null = getBrowserStorage(),
+): void {
   try {
-    const courseKey = encodeURIComponent(courseId);
-    const savedLesson =
-      storage?.getItem(`veolms-last-lesson-${courseKey}`) ?? 1;
-    return resolveLessonIdentifier(savedLesson) ?? 1;
+    const isOtherNumber =
+      getStoredCourseLesson(courseId, storage).number !== lessonNumber;
+    storage?.setItem(getStoredLessonKey(courseId), String(lessonNumber));
+    if (lessonUuid) {
+      storage?.setItem(getStoredLessonUuidKey(courseId), lessonUuid);
+    } else if (isOtherNumber) {
+      storage?.removeItem(getStoredLessonUuidKey(courseId));
+    }
   } catch {
-    return 1;
+    // Lesson selection remains usable when browser storage is unavailable.
   }
 }
 

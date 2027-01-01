@@ -97,6 +97,7 @@ export async function keepChatFiles(
 export interface SentAttachment {
   id: string;
   kind: string;
+  name: string;
   mimeType: string;
   durationMs: number | null;
 }
@@ -105,6 +106,7 @@ export interface SentMessage {
   seq: number;
   clientId?: string | null;
   body: string;
+  sender?: { id: string } | null;
   forwarded?: boolean;
   attachments: SentAttachment[];
 }

@@ -52,6 +52,11 @@ export interface VideoQuality {
   id: string;
   label: string;
   active: boolean;
+  /**
+   * Held back in this lesson because the browser failed to play it here.
+   * Picking it lifts that and tries it again.
+   */
+  limited?: boolean;
   bandwidth?: number;
   width?: number;
   height?: number;
@@ -238,6 +243,25 @@ export interface VideoStreamingConfiguration {
    */
   holdVideoHeight?: number;
   abrRestrictions?: AbrRestrictions;
+  /**
+   * After a quality was picked by hand, automatic quality chooses among all
+   * of them again, and replaces a lower picture already buffered when the
+   * connection carries a better one with another codec string (one Shaka
+   * kept from it before). On unless `false`: the switch to turn
+   * this off should it misbehave (Shaka then keeps automatic quality to the
+   * picked height wherever each height has its own codec string, as AV1).
+   */
+  autoKeepsAllQualities?: boolean;
+  /**
+   * When automatic quality steps down because the device cannot keep up, the
+   * taller picture already buffered is cut a few seconds ahead at every
+   * speed (not only above normal speed), so the lower one shows within
+   * seconds; no strain is read before a lesson's first frames; and the
+   * lowered limit goes up one step after two clean minutes, and is kept for
+   * the browser session. On unless `false`: the switch to turn all of it off
+   * should it misbehave. Needs `autoKeepsAllQualities`.
+   */
+  stepDownReachesScreen?: boolean;
   /** Whether Shaka disables video variants when dropped frame ratio exceeds threshold. */
   abrDroppedFrames?: boolean;
   /**
@@ -258,6 +282,38 @@ export interface VideoStreamingConfiguration {
   videoCodecs?: readonly string[];
   /** Sound codecs, best first ("opus", "mp4a"). Left out: Opus, then AAC. */
   audioCodecs?: readonly string[];
+  /**
+   * Show the loader over a video that should be playing and stands still
+   * (`VideoEngineSnapshot.frozen`). On unless set to false.
+   */
+  loaderOnFreeze?: boolean;
+  /**
+   * The loader stays until a picture of the video is drawn and moves
+   * (`VideoEngineSnapshot.awaitingPicture` and `frozen`), and `playing`
+   * waits for the video to play. On unless `false`: the switch to turn all
+   * of it off should it misbehave.
+   */
+  loaderUntilPicture?: boolean;
+  /**
+   * A playlist request that got no answer for 2 s is sent once more beside
+   * the first (silent-playlist.ts). On unless `false`: the switch to turn it
+   * off should it misbehave.
+   */
+  silentPlaylistAskedAgain?: boolean;
+
+  /**
+   * A lesson prepared before it is opened is kept: the next lesson's is not
+   * given up for one the pointer rests on, and a mouse press on a lesson has
+   * its first pieces fetched (the web app's part).
+   * On unless `false`: the switch to turn all of it off should it misbehave.
+   */
+  preparedLessonKept?: boolean;
+
+  /**
+   * Whether the last picture stays on screen while the same lesson is
+   * loaded again as a repair (see reload-still.ts). On unless false.
+   */
+  keepPictureOnReload?: boolean;
 }
 
 export interface VideoSource {

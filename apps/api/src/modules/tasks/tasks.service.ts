@@ -11,6 +11,7 @@ import {
   type TaskFromMessageRequest,
   type TaskListQuery,
   type TaskListResponse,
+  type TaskPerson,
   type TaskPriority,
   type TaskStatsResponse,
   type TaskSavedChange,
@@ -25,10 +26,15 @@ import type {
   TaskGiving,
   TaskStanding,
 } from "@veolms/database";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
+import { listPlatformPermissionHolders } from "../authorization/index.ts";
+import {
+  tellTicketOwner,
+  ticketOfTask,
+} from "../support/support-developer-task.ts";
 import type { AppServices } from "../../services/index.ts";
 import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
@@ -39,7 +45,7 @@ import {
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
 import { markdownToPlainText, snippetFrom } from "../support/support.text.ts";
-import { createTasksAccess } from "./tasks.access.ts";
+import { createTasksAccess, type TasksAccess } from "./tasks.access.ts";
 import { assertRealDay, indiaClock } from "./tasks.dates.ts";
 import {
   STATUS_WORDS,
@@ -115,6 +121,20 @@ const PRIORITY_WORDS: Record<TaskPriority, string> = {
   high: "High",
   urgent: "Urgent",
 };
+
+/** A task as it is first saved. */
+export interface NewTask {
+  title: string;
+  description: string;
+  priority?: TaskCreateRequest["priority"];
+  category?: TaskCreateRequest["category"];
+  dueOn?: string | null | undefined;
+  assigneeId: string | null;
+  /** The chat messages it comes from, the one it belongs to first. */
+  from?: { roomId: string; seqs: readonly number[] };
+  /** It was for the owner of an area, and none is there: admins are told. */
+  nobodyThere?: boolean;
+}
 
 /**
  * Tasks (TASK_MODULE_PLAN.md): make, list, change, forward and discuss a
@@ -222,9 +242,12 @@ export function createTasksService({
   }
 
   /** The assignee must be on the team (or nobody). */
-  async function assertAssignable(assigneeId: string | null | undefined) {
+  async function assertAssignable(
+    assigneeId: string | null | undefined,
+    on: TasksAccess = access,
+  ) {
     if (!assigneeId) return;
-    if (!(await access.isTeamMember(assigneeId))) {
+    if (!(await on.isTeamMember(assigneeId))) {
       throw httpError(
         400,
         "TASK_ASSIGNEE_NOT_TEAM",
@@ -251,11 +274,12 @@ export function createTasksService({
     taskId: string,
   ): Promise<TaskDetailResponse> {
     const task = await loadVisible(database, viewerId, taskId);
-    const [events, comments, attachments, can] = await Promise.all([
+    const [events, comments, attachments, can, ticket] = await Promise.all([
       repository.listEvents(database, taskId),
       repository.listComments(database, taskId),
       repository.listAttachments(database, taskId),
       powers(viewerId, task),
+      ticketOfTask(database, viewerId, taskId),
     ]);
     const people = await peopleFor(database, [
       ...peopleIn([task]),
@@ -292,8 +316,114 @@ export function createTasksService({
       canChange: can.canChange,
       canForward: can.canForward,
       canManage: can.canManage,
+      ...(ticket ? { supportTicket: ticket } : {}),
     };
   }
+
+  /** Saves a new task, its history and the note to whoever gets it. */
+  async function insertNew(
+    trx: Transaction<Database>,
+    userId: string,
+    task: NewTask,
+  ): Promise<string> {
+    const { assigneeId, title, from } = task;
+    const created = await repository.insertTask(trx, {
+      title,
+      description: task.description,
+      plainText: markdownToPlainText(task.description),
+      priority: task.priority ?? "medium",
+      category: task.category ?? null,
+      dueOn: task.dueOn ?? null,
+      assigneeId,
+      createdBy: userId,
+      ...(from
+        ? {
+            sourceKind: "chat",
+            sourceRoomId: from.roomId,
+            sourceMessageSeq: from.seqs[0]!,
+          }
+        : { sourceKind: "manual" }),
+    });
+    const id = String(created.id);
+    await repository.addEvent(trx, {
+      taskId: id,
+      actorId: userId,
+      kind: "created",
+      to: title,
+    });
+    if (assigneeId && assigneeId !== userId) {
+      const people = await peopleFor(trx, [assigneeId]);
+      await repository.addEvent(trx, {
+        taskId: id,
+        actorId: userId,
+        kind: "assigned",
+        to: people.get(assigneeId)?.name ?? null,
+      });
+    }
+    if (task.nobodyThere && !assigneeId) {
+      const can = createTasksAccess(trx);
+      const admins = await listPlatformPermissionHolders(
+        trx,
+        "platform.settings.update",
+        200,
+      );
+      const recipients = [];
+      for (const adminId of admins) {
+        recipients.push({
+          id: adminId,
+          maySee: adminId === userId || (await can.canReadAll(adminId)),
+        });
+      }
+      await taskNotes.nobodyThere(trx, { taskId: id, title, recipients });
+    }
+    for (const seq of from?.seqs ?? []) {
+      await repository.copyChatFilesToTask(trx, id, from!.roomId, seq);
+    }
+    await taskNotes.assigned(trx, {
+      taskId: id,
+      title,
+      actorId: userId,
+      actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+      recipientId: assigneeId,
+      forwarded: false,
+    });
+    return id;
+  }
+
+  /**
+   * Makes a task in the caller's transaction, so what the caller saves with
+   * it is there exactly when the task is. `from`: the chat messages whose
+   * files come along; the first has one task, which is answered if it is
+   * there. Tell the chat with `announceCreated` once it is saved.
+   */
+  async function createIn(
+    trx: Transaction<Database>,
+    userId: string,
+    task: NewTask,
+  ): Promise<string> {
+    // Asked on the caller's connection: it holds one already.
+    const within = createTasksAccess(trx);
+    if (!(await within.isTeamMember(userId))) throw forbidden();
+    assertRealDay(task.dueOn);
+    await assertAssignable(task.assigneeId, within);
+    if (task.from) {
+      const { roomId, seqs } = task.from;
+      const seq = seqs[0]!;
+      if (!(await repository.findChatMessageFor(trx, userId, roomId, seq))) {
+        throw httpError(
+          404,
+          "TASK_MESSAGE_NOT_FOUND",
+          "We couldn't find that message.",
+        );
+      }
+      const existing = await repository.findTaskBySource(trx, roomId, seq);
+      if (existing) return String(existing.id);
+    }
+    return await insertNew(trx, userId, task);
+  }
+
+  const announceCreated = async (userId: string, taskId: string) =>
+    void (await announce("created", await detail(userId, taskId), userId));
 
   async function create(
     userId: string,
@@ -306,42 +436,15 @@ export function createTasksService({
     await assertAssignable(assigneeId);
     const description = body.description?.trim() ?? "";
     const taskId = await database.transaction().execute(async (trx) => {
-      const created = await repository.insertTask(trx, {
+      const id = await insertNew(trx, userId, {
         title: body.title,
         description,
-        plainText: markdownToPlainText(description),
-        priority: body.priority ?? "medium",
-        category: body.category ?? null,
-        dueOn: body.dueOn ?? null,
+        priority: body.priority,
+        category: body.category,
+        dueOn: body.dueOn,
         assigneeId,
-        createdBy: userId,
-        sourceKind: "manual",
       });
-      const id = String(created.id);
-      await repository.addEvent(trx, {
-        taskId: id,
-        actorId: userId,
-        kind: "created",
-        to: body.title,
-      });
-      if (assigneeId && assigneeId !== userId) {
-        const people = await peopleFor(trx, [assigneeId]);
-        await repository.addEvent(trx, {
-          taskId: id,
-          actorId: userId,
-          kind: "assigned",
-          to: people.get(assigneeId)?.name ?? null,
-        });
-      }
       await claimFiles(trx, userId, body.attachmentIds, { taskId: id });
-      await taskNotes.assigned(trx, {
-        taskId: id,
-        title: body.title,
-        actorId: userId,
-        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
-        recipientId: assigneeId,
-        forwarded: false,
-      });
       return id;
     });
     return await detail(userId, taskId);
@@ -680,16 +783,25 @@ export function createTasksService({
       const actorName =
         (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
       if (patch.status === "done") {
+        const told = await tellTicketOwner(trx, {
+          taskId,
+          eventId,
+          actorId: userId,
+          actorName,
+        });
         await taskNotes.done(trx, {
           taskId,
           title: task.title,
           actorId: userId,
           actorName,
-          recipientIds: await onTeam(trx, [
-            task.created_by,
-            task.assigned_by,
-            task.forwarded_by,
-          ]),
+          // Told of the ticket already, which says the same.
+          recipientIds: (
+            await onTeam(trx, [
+              task.created_by,
+              task.assigned_by,
+              task.forwarded_by,
+            ])
+          ).filter((id) => !told.includes(id)),
         });
       }
       if (patch.assignee) {
@@ -877,14 +989,11 @@ export function createTasksService({
   /**
    * Makes a task from a chat message the person is in: its text becomes the
    * description, its files come along by reference. A message has one task:
-   * asking again answers the existing one. `alsoSeqs`: other messages of
-   * that chat whose files come along too (the agent's: a voice message
-   * saying what a photo sent before it is about).
+   * asking again answers the existing one.
    */
   async function createFromMessage(
     userId: string,
     body: TaskFromMessageRequest,
-    alsoSeqs: readonly number[] = [],
   ): Promise<{ detail: TaskDetailResponse; created: boolean }> {
     if (!(await access.isTeamMember(userId))) throw forbidden();
     assertRealDay(body.dueOn);
@@ -930,49 +1039,17 @@ export function createTasksService({
           : userId
         : body.assigneeId;
     await assertAssignable(assigneeId);
-    const taskId = await database.transaction().execute(async (trx) => {
-      const created = await repository.insertTask(trx, {
+    const taskId = await database.transaction().execute((trx) =>
+      insertNew(trx, userId, {
         title,
         description,
-        plainText: markdownToPlainText(description),
-        priority: body.priority ?? "medium",
-        category: body.category ?? null,
-        dueOn: body.dueOn ?? null,
+        priority: body.priority,
+        category: body.category,
+        dueOn: body.dueOn,
         assigneeId,
-        createdBy: userId,
-        sourceKind: "chat",
-        sourceRoomId: body.roomId,
-        sourceMessageSeq: body.seq,
-      });
-      const id = String(created.id);
-      await repository.addEvent(trx, {
-        taskId: id,
-        actorId: userId,
-        kind: "created",
-        to: title,
-      });
-      if (assigneeId && assigneeId !== userId) {
-        const people = await peopleFor(trx, [assigneeId]);
-        await repository.addEvent(trx, {
-          taskId: id,
-          actorId: userId,
-          kind: "assigned",
-          to: people.get(assigneeId)?.name ?? null,
-        });
-      }
-      for (const seq of [body.seq, ...alsoSeqs]) {
-        await repository.copyChatFilesToTask(trx, id, body.roomId, seq);
-      }
-      await taskNotes.assigned(trx, {
-        taskId: id,
-        title,
-        actorId: userId,
-        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
-        recipientId: assigneeId,
-        forwarded: false,
-      });
-      return id;
-    });
+        from: { roomId: body.roomId, seqs: [body.seq] },
+      }),
+    );
     return {
       detail: await announce("created", await detail(userId, taskId), userId),
       created: true,
@@ -1176,14 +1253,37 @@ export function createTasksService({
     };
   }
 
-  /** An open task of the assignee that looks like `title` (the agent's duplicate check). */
+  /**
+   * An open task of the assignee that looks like `title` and that this
+   * person may open (the agent's duplicate check).
+   */
   async function similarOpen(
     userId: string,
     assigneeId: string | null,
     title: string,
   ): Promise<{ id: string; title: string } | null> {
     if (!(await access.isTeamMember(userId))) throw forbidden();
-    return await repository.findSimilarOpen(database, assigneeId, title);
+    return await repository.findSimilarOpen(
+      database,
+      assigneeId,
+      title,
+      (await access.canReadAll(userId)) ? null : userId,
+    );
+  }
+
+  /** Those of these people who may be given tasks, in the same order. */
+  async function assignable(
+    userIds: readonly string[],
+    executor: DatabaseExecutor = database,
+  ): Promise<TaskPerson[]> {
+    const team = createTasksAccess(executor);
+    const rows = await repository.getPeople(executor, userIds);
+    const people: TaskPerson[] = [];
+    for (const id of userIds) {
+      const row = rows.find((one) => one.id === id && !one.is_deleted);
+      if (row && (await team.isTeamMember(id))) people.push(presentPerson(row));
+    }
+    return people;
   }
 
   /** Whether this person is on the team (may make and be given tasks). */
@@ -1193,8 +1293,13 @@ export function createTasksService({
 
   return {
     create,
+    createIn,
+    announceCreated,
     createFromMessage,
     similarOpen,
+    assignable,
+    leastBusy: async (userIds: readonly string[]) =>
+      await repository.findLeastBusy(database, userIds),
     isTeamMember,
     uploadAttachment,
     openAttachment,

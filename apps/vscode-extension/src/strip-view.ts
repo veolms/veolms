@@ -221,6 +221,7 @@ export function createStripView(deps: StripDeps) {
           site: state.site,
           courseId: state.courseId,
           lessonId,
+          labId: state.assignmentId,
           ...(outline?.labPosts && { assignmentId: state.assignmentId }),
         }
       : undefined;
@@ -494,6 +495,7 @@ export function createStripView(deps: StripDeps) {
           ...helpFor(cur, who).model({
             help: suite.help,
             hints: suite.hints,
+            hintsAt: suite.hintsAt,
             attempts,
             known,
           }),
@@ -799,9 +801,7 @@ export function createStripView(deps: StripDeps) {
       else closePosts(labKey);
     } else if (m.type === "askOpen") {
       const me = await deps.api.account(current.state.site);
-      const thread = me
-        ? writing(current.labKey, me)?.entry.posted?.threadId
-        : undefined;
+      const thread = me ? writing(current.labKey, me)?.entry.posted : undefined;
       const outline = await outlineOf(placeOf(current));
       const lessonId = postAt(current.state, outline)?.lessonId;
       const lesson = outline?.sections

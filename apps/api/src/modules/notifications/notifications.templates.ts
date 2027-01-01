@@ -620,6 +620,12 @@ export function renderNotificationTemplate(
         body: stringValue(data, "taskTitle"),
       };
       break;
+    case "task.unassigned":
+      inApp = {
+        title: "A new task has nobody to do it",
+        body: `${stringValue(data, "taskTitle")}. Its area has no owner or backup who is there now.`,
+      };
+      break;
     case "task.reminder": {
       const count = Number(data.openCount);
       const late = Number(data.overdueCount ?? 0);
@@ -648,9 +654,16 @@ export function renderNotificationTemplate(
         stringValue(data, "ticketKind") === "feedback"
           ? "feedback"
           : "support report";
+      const number = stringValue(data, "ticketNumber");
       inApp = {
-        title: "New " + label + " #" + stringValue(data, "ticketNumber"),
-        body: stringValue(data, "ticketTitle"),
+        title: data["reports"]
+          ? `${numberValue(data, "reports")} people report the same, #${number} is the latest`
+          : optionalString(data, "nobodyThere")
+            ? `New ${label} #${number} has no owner: they are away`
+            : `New ${label} #${number}`,
+        body: optionalString(data, "outside")
+          ? "Set who gets these under Platform, AI."
+          : stringValue(data, "ticketTitle"),
       };
       break;
     }
@@ -666,6 +679,12 @@ export function renderNotificationTemplate(
         body: stringValue(data, "replySnippet"),
       };
       break;
+    case "support.learner_replied":
+      inApp = {
+        title: `${stringValue(data, "learnerName")} replied on ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
+        body: stringValue(data, "replySnippet"),
+      };
+      break;
     case "access.validity_extended": {
       const until = stringValue(data, "validUntil");
       inApp = {
@@ -678,8 +697,16 @@ export function renderNotificationTemplate(
     }
     case "support.assigned":
       inApp = {
-        title: `${stringValue(data, "assignedByName")} assigned ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")} to you`,
+        title: data["reports"]
+          ? `${numberValue(data, "reports")} people report the same, all assigned to you`
+          : `${stringValue(data, "assignedByName")} assigned ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")} to you`,
         body: stringValue(data, "ticketTitle"),
+      };
+      break;
+    case "support.task_done":
+      inApp = {
+        title: `The developer task of ticket #${stringValue(data, "ticketNumber")} is done`,
+        body: `${stringValue(data, "actorName")} finished it. The learner was not told: answer them when you have checked.`,
       };
       break;
     case "quiz.attempt_passed":
@@ -826,6 +853,30 @@ export function renderNotificationTemplate(
         title: "A learner unsubscribed",
         body: `${name}${email ? ` (${email})` : ""} unsubscribed from "${stringValue(data, "groupLabel")}" emails. They will not get these emails again; in-app notices continue.`,
       };
+      break;
+    }
+    case "veo_agent.failing":
+      inApp = {
+        title: "Veo can't read some messages",
+        body: `${numberValue(data, "failed")} of ${numberValue(data, "total")} messages failed in the last ${numberValue(data, "minutes")} minutes. People can still use the support form. Check the AI settings.`,
+      };
+      break;
+    case "veo_agent.takeover": {
+      const learner = stringValue(data, "learnerName");
+      const reason = stringValue(data, "reason");
+      inApp =
+        reason === "message"
+          ? {
+              title: `${learner} wrote in Veo's chat`,
+              body: "You took over this chat, so Veo does not answer. Open it to reply.",
+            }
+          : {
+              title: `${learner}'s chat with Veo is still taken over`,
+              body:
+                reason === "idle"
+                  ? "Nobody has written there for 30 minutes and Veo stays quiet. Reply, or hand it back."
+                  : "Nobody from the team has written there for 2 hours and Veo stays quiet. Reply, or hand it back.",
+            };
       break;
     }
     case "webhook.held": {

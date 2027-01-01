@@ -585,3 +585,27 @@ test("the panel opened again shows an emoji just used as a reaction", async ({
   await expect(panel.getByText("Recently Used")).toBeVisible();
   await expect(panel.getByRole("gridcell").first()).toHaveText("🚀");
 });
+
+test("the panel opened a second time puts its emoji into the message", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  const { panel, toggle } = emojiPanel(page);
+  const search = panel.getByPlaceholder("Search emoji");
+  await box.pressSequentially("Lift off ");
+  await toggle.click();
+  await expect(search).toBeVisible();
+  await toggle.click();
+  await expect(panel).toBeHidden();
+
+  await toggle.click();
+  await search.fill("rocket");
+  await panel.getByText("🚀", { exact: true }).click();
+  await expect(box).toHaveValue("Lift off 🚀");
+  await toggle.click();
+  await expect(panel).toBeHidden();
+
+  await toggle.click();
+  await expect(search).toHaveValue("");
+});

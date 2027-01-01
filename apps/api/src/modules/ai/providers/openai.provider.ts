@@ -142,7 +142,7 @@ function createResponsesProvider(
 }
 
 /** The answer with strict mode's stand-in nulls taken out again. */
-function normalise(text: string, schema: Record<string, unknown>) {
+export function normalise(text: string, schema: Record<string, unknown>) {
   try {
     return JSON.stringify(dropNulls(JSON.parse(text), schema));
   } catch {
@@ -159,7 +159,10 @@ function providerSentence(error: InstanceType<typeof OpenAI.APIError>) {
     : error.message.replace(/^\d{3}\s+/, "");
 }
 
-function toProviderError(error: unknown, label: string): AiProviderError {
+export function toProviderError(
+  error: unknown,
+  label: string,
+): AiProviderError {
   if (error instanceof AiProviderError) return error;
   if (error instanceof OpenAI.APIUserAbortError)
     return new AiProviderError("cancelled", "Stopped.");

@@ -209,7 +209,10 @@ export interface NotesRepository {
   updateNote(
     db: DatabaseExecutor,
     noteId: string,
-    updates: Omit<UpdateLearningNoteRequest, "attachmentIds" | "doc"> & {
+    updates: Omit<
+      UpdateLearningNoteRequest,
+      "attachmentIds" | "doc" | "basedOn" | "otherVersionId" | "ageMs"
+    > & {
       plainText?: string;
       doc?: LessonNoteDoc;
     },

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { FOCUS_RING, IconAction, MONO } from "../shared/ui";
@@ -108,25 +108,34 @@ function Keys({ keys, mac }: { keys: string; mac: boolean }) {
 
 /**
  * The editor's keyboard shortcuts, as VS Code lists them: grouped, with key
- * caps, searchable. It opens from the keyboard button in the top bar.
+ * caps, searchable. A press outside it or Escape closes it.
  */
-export function ShortcutsButton() {
-  const [open, setOpen] = useState(false);
+export function ShortcutsBox({
+  onClose,
+  opener,
+}: {
+  onClose: () => void;
+  /** Its own presses open and close the box. */
+  opener?: RefObject<HTMLElement | null>;
+}) {
   const [query, setQuery] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const mac = useMemo(() => isMac(), []);
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
-    if (!open) return undefined;
     search.current?.focus();
     const onDown = (event: PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!box.current?.contains(target) && !opener?.current?.contains(target))
+        close.current();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        setOpen(false);
+        close.current();
       }
     };
     window.addEventListener("pointerdown", onDown);
@@ -135,7 +144,7 @@ export function ShortcutsButton() {
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open]);
+  }, [opener]);
 
   const wanted = query.trim().toLowerCase();
   const groups = GROUPS.map((group) => ({
@@ -150,75 +159,82 @@ export function ShortcutsButton() {
   })).filter((group) => group.items.length > 0);
 
   return (
-    <div ref={box} className="relative @max-2xl:hidden">
+    <div
+      ref={box}
+      role="dialog"
+      aria-label="Keyboard shortcuts"
+      className="absolute top-10 right-0 z-40 flex max-h-[min(34rem,calc(100dvh-6rem))] w-[26rem] flex-col overflow-hidden rounded-xl bg-(--surface) shadow-xl ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+    >
+      <div className="grid gap-2 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-3">
+        <p className="text-sm font-semibold text-(--text)">
+          Keyboard shortcuts
+        </p>
+        <label className="relative block">
+          <span className="sr-only">Search shortcuts</span>
+          <MagnifyingGlass
+            size={15}
+            weight="bold"
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-(--muted)"
+          />
+          <input
+            ref={search}
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search, e.g. comment or Ctrl+D"
+            className={`h-9 w-full rounded-lg bg-[color-mix(in_srgb,var(--text)_5%,transparent)] pr-3 pl-8 text-sm! text-(--text) placeholder:text-(--muted) ${FOCUS_RING}`}
+          />
+        </label>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+        {groups.length === 0 ? (
+          <p className="py-6 text-center text-sm text-(--muted)">
+            No shortcut matches “{query}”.
+          </p>
+        ) : (
+          groups.map((group) => (
+            <section key={group.name} className="pt-3">
+              <h3 className="mb-1 text-[0.6875rem] font-bold tracking-[0.12em] text-(--muted) uppercase">
+                {group.name}
+              </h3>
+              <dl className="grid">
+                {group.items.map((item) => (
+                  <div
+                    key={item.keys}
+                    className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-(--hover)"
+                  >
+                    <dt className="min-w-0 flex-1 text-sm text-(--text-secondary)">
+                      {item.what}
+                    </dt>
+                    <dd>
+                      <Keys keys={item.keys} mac={mac} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Opens the shortcuts from the keyboard button in the top bar. */
+export function ShortcutsButton() {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={wrapper} className="relative @max-2xl:hidden">
       <IconAction
         label="Keyboard shortcuts"
-        onClick={() => {
-          setQuery("");
-          setOpen((value) => !value);
-        }}
+        onClick={() => setOpen((value) => !value)}
       >
         <Keyboard size={17} weight="bold" aria-hidden="true" />
       </IconAction>
       {open ? (
-        <div
-          role="dialog"
-          aria-label="Keyboard shortcuts"
-          className="absolute top-10 right-0 z-40 flex max-h-[min(34rem,calc(100dvh-6rem))] w-[26rem] flex-col overflow-hidden rounded-xl bg-(--surface) shadow-xl ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)]"
-        >
-          <div className="grid gap-2 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-3">
-            <p className="text-sm font-semibold text-(--text)">
-              Keyboard shortcuts
-            </p>
-            <label className="relative block">
-              <span className="sr-only">Search shortcuts</span>
-              <MagnifyingGlass
-                size={15}
-                weight="bold"
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-(--muted)"
-              />
-              <input
-                ref={search}
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search, e.g. comment or Ctrl+D"
-                className={`h-9 w-full rounded-lg bg-[color-mix(in_srgb,var(--text)_5%,transparent)] pr-3 pl-8 text-sm! text-(--text) placeholder:text-(--muted) ${FOCUS_RING}`}
-              />
-            </label>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-            {groups.length === 0 ? (
-              <p className="py-6 text-center text-sm text-(--muted)">
-                No shortcut matches “{query}”.
-              </p>
-            ) : (
-              groups.map((group) => (
-                <section key={group.name} className="pt-3">
-                  <h3 className="mb-1 text-[0.6875rem] font-bold tracking-[0.12em] text-(--muted) uppercase">
-                    {group.name}
-                  </h3>
-                  <dl className="grid">
-                    {group.items.map((item) => (
-                      <div
-                        key={item.keys}
-                        className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-(--hover)"
-                      >
-                        <dt className="min-w-0 flex-1 text-sm text-(--text-secondary)">
-                          {item.what}
-                        </dt>
-                        <dd>
-                          <Keys keys={item.keys} mac={mac} />
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-              ))
-            )}
-          </div>
-        </div>
+        <ShortcutsBox opener={wrapper} onClose={() => setOpen(false)} />
       ) : null}
     </div>
   );

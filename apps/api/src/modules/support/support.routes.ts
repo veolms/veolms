@@ -10,8 +10,10 @@ import {
   supportMessageParamsSchema,
   supportNoteParamsSchema,
   supportTeamResponseSchema,
+  supportAwayParamsSchema,
   supportRouteParamsSchema,
   supportRoutesResponseSchema,
+  updateSupportAwayRequestSchema,
   updateSupportRouteRequestSchema,
   updateSupportMessageRequestSchema,
   supportAdminListResponseSchema,
@@ -34,6 +36,8 @@ import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
 import { createChatAssistantBridge } from "../chat/index.ts";
 import { createVeoAgentNotifier } from "../veo-agent/veo-agent.notify.ts";
+import { createTasksService } from "../tasks/tasks.service.ts";
+import { createDeveloperTasks } from "./support-developer-task.ts";
 import { createSupportController } from "./support.controller.ts";
 import { createSupportService } from "./support.service.ts";
 
@@ -67,7 +71,16 @@ const supportRoutes: RoutePlugin = async (app, options) => {
     services: options.services,
     onTicketFinished: (ticket) => notifier.ticketFinished(ticket),
   });
-  const controller = createSupportController({ service });
+  const controller = createSupportController({
+    service,
+    makeDeveloperTask: createDeveloperTasks({
+      database: options.database,
+      tasks: createTasksService({
+        database: options.database,
+        services: options.services,
+      }),
+    }),
+  });
   const tags = ["Support"];
 
   app.post(
@@ -273,10 +286,40 @@ const supportRoutes: RoutePlugin = async (app, options) => {
     controller.deleteMessage,
   );
 
+  app.post(
+    "/support/tickets/:ticketId/developer-task",
+    {
+      config: { rateLimit: perUser(30, "1 minute") },
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "createSupportDeveloperTask",
+        tags,
+        summary: "Make a developer task from a ticket",
+        description:
+          "A ticket has one task at a time: asked again, the ticket is answered as it is. The learner is told nothing.",
+        params: supportTicketParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The ticket, with its task.",
+            supportTicketDetailSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Support staff only"),
+          404: errorResponse("Ticket not found"),
+        },
+      },
+    },
+    controller.createDeveloperTask,
+  );
+
   app.get(
     "/support/admin/team",
     {
-      preHandler: requires("support.manage"),
+      // Also read by admins who set the owners.
+      preHandler: requires(
+        ["support.manage", "platform.settings.update"],
+        "academy",
+      ),
       schema: {
         operationId: "listSupportTeam",
         tags,
@@ -296,7 +339,11 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/support/admin/routes",
     {
-      preHandler: requires("support.manage"),
+      // Also read by admins who set the owners.
+      preHandler: requires(
+        ["support.manage", "platform.settings.update"],
+        "academy",
+      ),
       schema: {
         operationId: "listSupportRoutes",
         tags,
@@ -317,13 +364,14 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   app.put(
     "/support/admin/routes/:category",
     {
-      preHandler: requires("support.manage"),
+      // Owners are set on the admins' page; the team can read them.
+      preHandler: requires("platform.settings.update"),
       schema: {
         operationId: "setSupportRoute",
         tags,
         summary: "Set who new tickets of a category go to",
         description:
-          "Replaces the people for this category; an empty list clears it. Everyone listed needs support.manage.",
+          "Replaces the people for this category, and its backup when one is given; an empty list clears them. Everyone listed needs support.manage.",
         params: supportRouteParamsSchema,
         body: updateSupportRouteRequestSchema,
         response: {
@@ -338,6 +386,32 @@ const supportRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.setRoute,
+  );
+
+  app.put(
+    "/support/admin/away/:userId",
+    {
+      preHandler: requires("platform.settings.update"),
+      schema: {
+        operationId: "setSupportAway",
+        tags,
+        summary: "Say whether someone on the support team is away",
+        description:
+          "While they are away, new tickets of their categories go to the backup.",
+        params: supportAwayParamsSchema,
+        body: updateSupportAwayRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Categories with people set, and who is away.",
+            supportRoutesResponseSchema,
+          ),
+          400: errorResponse("Not on the support team"),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Missing platform.settings.update"),
+        },
+      },
+    },
+    controller.setAway,
   );
 
   app.get(

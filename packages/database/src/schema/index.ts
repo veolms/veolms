@@ -36,6 +36,7 @@ export * from "./image-uploads.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
+export * from "./coding-challenge.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./veo-ai.schema.ts";
 export * from "./question-generation.schema.ts";
@@ -207,10 +208,16 @@ import type {
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
 import type {
+  SupportAwayTable,
   SupportRouteTable,
   VeoAgentAuditTable,
+  VeoAgentCorrectionTable,
   VeoAgentConversationTable,
+  VeoAgentFeatureTable,
+  VeoAgentJobTable,
   VeoAgentProposalTable,
+  VeoAgentTeamMessageTable,
+  VeoHelpAnswerTable,
 } from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
@@ -294,9 +301,20 @@ import type {
   ChatTaskReminderRunTable,
   ChatTaskEventTable,
   ChatTaskTable,
+  ChatScheduledMessageTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
+import type {
+  CodingChallengeCompletionTable,
+  CodingChallengeEnrolmentTable,
+  CodingChallengeItemTable,
+  CodingChallengeMockStartTable,
+  CodingChallengePickTable,
+  CodingQuickCheckTable,
+  CodingChallengeSolveTable,
+  CodingChallengeTable,
+} from "./coding-challenge.schema.ts";
 import type {
   CodingAssignmentTable,
   CodingDraftTable,
@@ -309,6 +327,8 @@ import type {
   AiCustomModelTable,
   AiProviderKeyTable,
   AiSettingsTable,
+  AiProviderHealthTable,
+  AiUsageMonthlyTable,
   AiUsageTable,
 } from "./ai.schema.ts";
 import type {
@@ -507,8 +527,14 @@ export interface Database {
   // The Veo Agent (tasks and tickets in plain words)
   veo_agent_conversations: VeoAgentConversationTable;
   veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_features: VeoAgentFeatureTable;
+  veo_agent_jobs: VeoAgentJobTable;
+  veo_agent_team_messages: VeoAgentTeamMessageTable;
   veo_agent_audit: VeoAgentAuditTable;
+  veo_agent_corrections: VeoAgentCorrectionTable;
+  veo_help_answers: VeoHelpAnswerTable;
   support_routes: SupportRouteTable;
+  support_away: SupportAwayTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;
@@ -556,6 +582,7 @@ export interface Database {
   chat_members: ChatMemberTable;
   chat_messages: ChatMessageTable;
   chat_uploads: ChatUploadTable;
+  chat_scheduled_messages: ChatScheduledMessageTable;
   chat_profiles: ChatProfileTable;
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
@@ -577,10 +604,20 @@ export interface Database {
   coding_drafts: CodingDraftTable;
   coding_submissions: CodingSubmissionTable;
   coding_learner_states: CodingLearnerStateTable;
+  coding_challenges: CodingChallengeTable;
+  coding_challenge_items: CodingChallengeItemTable;
+  coding_challenge_enrolments: CodingChallengeEnrolmentTable;
+  coding_challenge_completions: CodingChallengeCompletionTable;
+  coding_challenge_mock_starts: CodingChallengeMockStartTable;
+  coding_challenge_solves: CodingChallengeSolveTable;
+  coding_challenge_picks: CodingChallengePickTable;
+  coding_quick_checks: CodingQuickCheckTable;
 
   // AI features (shared settings and the usage ledger)
   ai_settings: AiSettingsTable;
   ai_usage: AiUsageTable;
+  ai_usage_monthly: AiUsageMonthlyTable;
+  ai_provider_health: AiProviderHealthTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
   // VeoAI: what confuses each lecture's learners

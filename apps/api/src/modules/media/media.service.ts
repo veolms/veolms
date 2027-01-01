@@ -22,7 +22,7 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
-import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
+import { PLAYER_SWITCHES, SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
 import {
   IMAGE_SIZE_HEAD_BYTES,
@@ -61,8 +61,14 @@ import {
 } from "../../services/veo-media.ts";
 import {
   createMasterManifestCache,
+  isInlinableMasterManifest,
   MASTER_MANIFEST_MAX_BYTES,
 } from "./master-manifest-cache.ts";
+import {
+  createPlaybackFileLog,
+  NO_ANSWER,
+  type PlaybackFile,
+} from "./playback-file-log.ts";
 import {
   createStoryboardPresenceCache,
   STORYBOARD_INDEX_MAX_BYTES,
@@ -141,17 +147,37 @@ const accessService = createAccessService();
 const MASTER_MANIFEST_CACHE = createMasterManifestCache();
 // Likewise for storyboards; see storyboard-presence-cache.ts.
 const STORYBOARD_PRESENCE_CACHE = createStoryboardPresenceCache();
+// Likewise, so a cause is logged once and not per request.
+const PLAYBACK_FILE_LOG = createPlaybackFileLog();
 
-/** Reads a small text object, giving up past `maxBytes`. */
+/**
+ * How long a read of a lesson start's file may go on after the start went
+ * out without it. Far above a slow but good one (450ms); past it the read is
+ * closed, so that a later start asks again.
+ */
+const PLAYBACK_FILE_READ_LIMIT_MS = 5_000;
+
+/** Reads a small text object, giving up past `maxBytes` or on `signal`. */
 async function readStorageText(
   storage: AppServices["storage"],
   key: string,
   maxBytes: number,
+  signal: AbortSignal,
+  onNone: (reason: "not there" | "too large") => void,
 ): Promise<string | null> {
-  const file = await storage.getObject(key);
-  if (!file) return null;
+  const file = await storage.getObject(key, { signal });
+  if (!file) {
+    onNone("not there");
+    return null;
+  }
+  if (signal.aborted) {
+    file.body.destroy();
+    return null;
+  }
+  signal.addEventListener("abort", () => file.body.destroy());
   if (file.contentLength !== undefined && file.contentLength > maxBytes) {
     file.body.destroy();
+    onNone("too large");
     return null;
   }
   const chunks: Buffer[] = [];
@@ -161,6 +187,7 @@ async function readStorageText(
     bytes += buffer.length;
     if (bytes > maxBytes) {
       file.body.destroy();
+      onNone("too large");
       return null;
     }
     chunks.push(buffer);
@@ -621,6 +648,12 @@ export function createMediaService({
   const veoMedia = createVeoMediaClient(services.config);
   /** When each encoding Veo Media video's percentage was last asked for. */
   const veoMediaProgressAskedAt = new Map<string, number>();
+  const switchedOff = PLAYER_SWITCHES.filter((name) =>
+    services.config?.PLAYER_SWITCHES_OFF?.includes(name),
+  );
+  /** Left out of a start answer while every player change is on. */
+  const playerSwitchesOff =
+    switchedOff.length > 0 ? { playerSwitchesOff: switchedOff } : {};
   const veoMediaSigner =
     services.config?.VEO_MEDIA_PLAYBACK_KEY_ID &&
     services.config.VEO_MEDIA_PLAYBACK_KEY_SECRET &&
@@ -2609,6 +2642,7 @@ export function createMediaService({
   function notePlayback(
     context: { course_id: string; lesson_id: string },
     user: PlaybackUser | undefined,
+    renewal: boolean,
     logger?: FastifyBaseLogger,
   ): void {
     if (!user || !lessonPlayback) return;
@@ -2618,6 +2652,7 @@ export function createMediaService({
         lessonId: context.lesson_id,
         courseId: context.course_id,
         tokenSeconds: services.storage.getCdnHlsTokenTtlSeconds(),
+        renewal,
       })
       .catch((error: unknown) => {
         logger?.warn({ err: error }, "Playback was not recorded.");
@@ -2669,6 +2704,53 @@ export function createMediaService({
     return { token, expiresAt };
   }
 
+  function playbackFile(file: PlaybackFile["file"], key: string): PlaybackFile {
+    const { storage } = services;
+    return {
+      file,
+      storage:
+        storage.getBucket(key) === storage.getBucket() ? "first" : "second",
+    };
+  }
+
+  /**
+   * `readStorageText` with a limit, that logs why there is no text; it still
+   * throws.
+   */
+  async function readPlaybackFile(
+    file: PlaybackFile,
+    key: string,
+    maxBytes: number,
+    mediaId: string,
+    logger?: FastifyBaseLogger,
+  ): Promise<string | null> {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(Object.assign(new Error("No answer."), { name: NO_ANSWER }));
+        controller.abort();
+      }, PLAYBACK_FILE_READ_LIMIT_MS);
+    });
+    try {
+      return await Promise.race([
+        readStorageText(
+          services.storage,
+          key,
+          maxBytes,
+          controller.signal,
+          (reason) => PLAYBACK_FILE_LOG.leftOut(logger, file, mediaId, reason),
+        ),
+        limit,
+      ]);
+    } catch (error) {
+      PLAYBACK_FILE_LOG.readFailed(logger, file, mediaId, error);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
    * The HLS master playlist or DASH MPD to hand the player with its
    * bootstrap, when it can be had within a few hundred milliseconds. Never
@@ -2677,20 +2759,32 @@ export function createMediaService({
   async function readInlinedMasterManifest(
     manifestKey: string,
     outputVersion: string,
+    mediaId: string,
     logger?: FastifyBaseLogger,
   ): Promise<string | undefined> {
     if (!/\.(?:m3u8|mpd)$/iu.test(manifestKey)) return undefined;
     try {
+      const file = playbackFile("playlist", manifestKey);
+      const leftOut = (reason: string) =>
+        PLAYBACK_FILE_LOG.leftOut(logger, file, mediaId, reason);
       // Keyed by output too: a re-transcode writes the same key, and the
       // cached copy of the old manifest must not outlive it.
       const text = await MASTER_MANIFEST_CACHE.resolve(
         `${manifestKey}#${outputVersion}`,
-        () =>
-          readStorageText(
-            services.storage,
+        async () => {
+          const read = await readPlaybackFile(
+            file,
             manifestKey,
             MASTER_MANIFEST_MAX_BYTES,
-          ),
+            mediaId,
+            logger,
+          );
+          if (read !== null && !isInlinableMasterManifest(read)) {
+            leftOut("not a playlist");
+          }
+          return read;
+        },
+        () => leftOut("slow storage"),
       );
       if (text === undefined) {
         logger?.debug(
@@ -2715,6 +2809,7 @@ export function createMediaService({
   async function readStoryboardUrl(
     manifestKey: string,
     outputId: string,
+    mediaId: string,
     logger?: FastifyBaseLogger,
   ): Promise<string | undefined> {
     const indexKey = storyboardIndexKeyFor(manifestKey);
@@ -2723,7 +2818,13 @@ export function createMediaService({
         indexKey,
         outputId,
         (key) =>
-          readStorageText(services.storage, key, STORYBOARD_INDEX_MAX_BYTES),
+          readPlaybackFile(
+            playbackFile("storyboard index", key),
+            key,
+            STORYBOARD_INDEX_MAX_BYTES,
+            mediaId,
+            logger,
+          ),
       );
       if (indexPath === false) return undefined;
       // Not known yet (slow or failed read) is offered too, as the folder's
@@ -2822,6 +2923,8 @@ export function createMediaService({
       subtitles?: boolean;
       /** The page can renew a token kept in the URL path (Veo Media). */
       pathToken?: boolean;
+      /** Include the player changes that are turned off. */
+      playerSwitches?: boolean;
       logger?: FastifyBaseLogger;
     } = {},
   ): Promise<VideoPlaybackBootstrap> {
@@ -2889,21 +2992,36 @@ export function createMediaService({
         ? veoMediaPlayback.token
         : null
       : createPlaybackSegmentToken(manifestKey, forensicViewer(context, user));
-    notePlayback(context, user, options.logger);
+    notePlayback(context, user, false, options.logger);
     // Read alongside the chapters; access has already been checked above.
     const playbackJob = await mediaRepo.findVideoJobStateByVideoId(
       database,
       context.content_media_id!,
     );
+    const mediaId = context.content_media_id!;
+    const wantsManifest = options.inlineManifest && !veoMediaVideoId;
+    // "ready" plays while its other sizes are still being made.
+    const stillEncoding = playbackJob?.status === "ready";
+    if (wantsManifest && stillEncoding) {
+      PLAYBACK_FILE_LOG.leftOut(
+        options.logger,
+        playbackFile("playlist", manifestKey),
+        mediaId,
+        "sizes still being made",
+      );
+    }
     const inlinedMasterManifestPromise =
-      options.inlineManifest &&
-      !veoMediaVideoId &&
-      playbackJob?.status !== "ready"
-        ? readInlinedMasterManifest(manifestKey, outputVersion, options.logger)
+      wantsManifest && !stillEncoding
+        ? readInlinedMasterManifest(
+            manifestKey,
+            outputVersion,
+            mediaId,
+            options.logger,
+          )
         : Promise.resolve(undefined);
     const storyboardUrlPromise =
       options.storyboard && !veoMediaVideoId
-        ? readStoryboardUrl(manifestKey, outputId, options.logger)
+        ? readStoryboardUrl(manifestKey, outputId, mediaId, options.logger)
         : Promise.resolve(undefined);
     // Where this learner left the video, from whichever device. Optional:
     // a failure (undefined) plays from wherever this browser says.
@@ -2992,6 +3110,7 @@ export function createMediaService({
           }
         : {}),
       ...(subtitles.length > 0 ? { subtitles } : {}),
+      ...(options.playerSwitches ? playerSwitchesOff : {}),
     };
   }
 
@@ -3029,7 +3148,7 @@ export function createMediaService({
         "This lesson does not require a protected playback token.",
       );
     }
-    notePlayback(context, user, logger);
+    notePlayback(context, user, true, logger);
     return playbackToken;
   }
 
@@ -3826,7 +3945,11 @@ export function createMediaService({
     }
     const playbackToken = createPlaybackSegmentToken(manifestKey);
     // The seek previews, as a lesson's (read from a cache, never failing).
-    const storyboardUrl = await readStoryboardUrl(manifestKey, outputId);
+    const storyboardUrl = await readStoryboardUrl(
+      manifestKey,
+      outputId,
+      media.id,
+    );
     return {
       mediaKey: details.mediaKey,
       manifestUrl,
@@ -3841,6 +3964,7 @@ export function createMediaService({
         : {}),
       ...(details.title ? { title: details.title } : {}),
       ...(storyboardUrl ? { storyboardUrl } : {}),
+      ...playerSwitchesOff,
     };
   }
 

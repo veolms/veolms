@@ -15,6 +15,11 @@ export const AV_LAG_DRIFT_SECONDS = 0.25;
 /** Maximum effective target FPS below which 60Hz display drops are unexpected. */
 const DISPLAY_REFRESH_SAFE_FPS = 58;
 const HAVE_FUTURE_DATA = 3;
+/**
+ * Samples without pressure (two minutes of watching) before a lowered limit
+ * goes up one step; doubled each time a raise did not hold that long.
+ */
+export const STEP_UP_CLEAN_TICKS = 120;
 
 export interface AdaptationSample {
   now: number;
@@ -49,6 +54,11 @@ export type AdaptationAction =
   | {
       type: "switch-codec-h264";
       reason: string;
+    }
+  | {
+      /** The limit went up to `toHeight`; gone when that is the tallest. */
+      type: "step-up";
+      toHeight: number;
     };
 
 export interface SamplePressureAssessment {
@@ -159,6 +169,23 @@ export function assessSamplePressure(
   };
 }
 
+/** A stretch of the video, in seconds of it. */
+interface PlayedSpan {
+  from: number;
+  to: number;
+}
+
+function playsWithin(
+  span: PlayedSpan | null,
+  sample: AdaptationSample,
+): boolean {
+  return (
+    span !== null &&
+    sample.currentTime >= span.from &&
+    sample.currentTime < span.to
+  );
+}
+
 /** Picks the next lower height below `currentCap`, or null if already at bottom. */
 export function nextLowerAutoHeight(
   availableHeights: readonly number[],
@@ -178,9 +205,28 @@ export function nextLowerAutoHeight(
   return uniqueDescending.find((h) => h < ceiling) ?? null;
 }
 
+export { keepAutoLimit, keptAutoLimit } from "./start-limit";
+
+/**
+ * The limit to hold Auto to when the picture strains: the one it already
+ * has while a taller picture is still there, else the next lower height.
+ * Null at the lowest.
+ */
+export function nextAutoLimit(
+  availableHeights: readonly number[],
+  currentHeight: number | null,
+  limit: number | null,
+): number | null {
+  if (limit !== null && currentHeight !== null && currentHeight > limit) {
+    return limit;
+  }
+  return nextLowerAutoHeight(availableHeights, currentHeight, limit);
+}
+
 /**
  * Tracks sustained decode/playback pressure once per second to coordinate:
- * 1) Auto quality step-downs (`abr.restrictions.maxHeight`),
+ * 1) Auto quality step-downs (`abr.restrictions.maxHeight`) and the step
+ *    back up after clean minutes,
  * 2) AV1 -> H.264 codec fallback (only when AV1 pressure persists),
  * 3) Gating `PlaybackStrainNotice` until adaptations fail or exhaust.
  */
@@ -194,6 +240,46 @@ export class AutoQualityPressureController {
   #stepDownCount = 0;
   #codecFallbackTried = false;
   #lastPressuredAt = 0;
+  /** Waits for the first frames and raises the limit again (see `reset`). */
+  #recovers = true;
+  #framesShown = false;
+  #cleanTicks = 0;
+  #cleanTicksNeeded = STEP_UP_CLEAN_TICKS;
+  #cleanRate = 0;
+  /** Samples since the last raise was seen; null once that raise was judged. */
+  #ticksSinceRaise: number | null = null;
+  /**
+   * Where the picture loaded before the last raise still plays (seconds of
+   * video): the taller one follows it, minutes later on a good line.
+   */
+  #raiseUnseen: PlayedSpan | null = null;
+  /** Where the picture a step down gave up still plays (see `holdReadings`). */
+  #hold: PlayedSpan | null = null;
+
+  readonly #onCapChange: (height: number | null) => void;
+
+  /** `onCapChange`: told of every limit set here, not of a new lesson. */
+  constructor(onCapChange: (height: number | null) => void = () => {}) {
+    this.#onCapChange = onCapChange;
+  }
+
+  #setCap(height: number | null): void {
+    this.#adaptationCapHeight = height;
+    this.#onCapChange(height);
+  }
+
+  /**
+   * Starts a lesson at a limit kept from before: at the tallest of its own
+   * heights the limit allows (between two of them, the picture would always
+   * be under the limit, and the limit would never go up again).
+   */
+  restoreCap(limit: number, heights: readonly number[]): void {
+    const allowed = heights.filter((height) => height <= limit);
+    const cap = allowed.length ? Math.max(...allowed) : Math.min(...heights);
+    this.#adaptationCapHeight = heights.some((height) => height > cap)
+      ? cap
+      : null;
+  }
 
   get adaptationCapHeight(): number | null {
     return this.#adaptationCapHeight;
@@ -207,16 +293,33 @@ export class AutoQualityPressureController {
     return this.#lastPressuredAt;
   }
 
-  reset(now = 0): void {
+  /**
+   * A new lesson. `recovers: false` is the lesson's switch turned off
+   * (`stepDownReachesScreen`): readings start with the lesson and a lowered
+   * limit stays, as before.
+   */
+  reset(now = 0, recovers = true): void {
     this.#previous = null;
     this.#window = [];
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     this.#cooldownUntil = Number.NEGATIVE_INFINITY;
+    // Clean seconds under a limit count on in the next lesson: with lessons
+    // of a minute the limit, kept for the session, would never go up.
+    if (this.#adaptationCapHeight === null) {
+      this.#cleanTicks = 0;
+      this.#cleanRate = 0;
+    }
     this.#adaptationCapHeight = null;
     this.#stepDownCount = 0;
     this.#codecFallbackTried = false;
     this.#lastPressuredAt = 0;
+    this.#recovers = recovers;
+    this.#framesShown = !recovers;
+    this.#cleanTicksNeeded = STEP_UP_CLEAN_TICKS;
+    this.#ticksSinceRaise = null;
+    this.#raiseUnseen = null;
+    this.#hold = null;
   }
 
   /** Resets transient window after seek, play, speed change, or manual re-enable. */
@@ -229,20 +332,22 @@ export class AutoQualityPressureController {
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     if (options.clearCap) {
-      this.#adaptationCapHeight = null;
+      this.#hold = null;
+      this.#setCap(null);
       this.#stepDownCount = 0;
     }
   }
 
   markCodecFallbackApplied(now: number, resetHeightCap = true): void {
     this.#codecFallbackTried = true;
+    this.#hold = null;
     this.#previous = null;
     this.#window = [];
     this.#consecutiveSevere = 0;
     this.#cooldownUntil = now + ADAPTATION_COOLDOWN_MS;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     if (resetHeightCap) {
-      this.#adaptationCapHeight = null;
+      this.#setCap(null);
       this.#stepDownCount = 0;
     }
   }
@@ -252,18 +357,93 @@ export class AutoQualityPressureController {
    * (such as a decoder freeze or strain-detector fallback).
    */
   recordStepDownCap(height: number, now: number): void {
-    this.#adaptationCapHeight = height;
-    this.#stepDownCount += 1;
+    this.#lowerCap(height, now);
     this.#previous = null;
+    this.#graceUntil = now + ADAPTATION_GRACE_MS;
+  }
+
+  #lowerCap(height: number, now: number): void {
+    // A raise that did not hold as long as it was waited for: the next one
+    // waits twice as long, so the limit does not go up and down all lesson.
+    if (
+      this.#ticksSinceRaise !== null &&
+      this.#ticksSinceRaise < this.#cleanTicksNeeded
+    ) {
+      this.#cleanTicksNeeded *= 2;
+    }
+    this.#ticksSinceRaise = null;
+    this.#raiseUnseen = null;
+    this.#hold = null;
+    this.#cleanTicks = 0;
+    this.#setCap(height);
+    this.#stepDownCount += 1;
+    this.#cooldownUntil = now + ADAPTATION_COOLDOWN_MS;
     this.#window = [];
     this.#consecutiveSevere = 0;
-    this.#cooldownUntil = now + ADAPTATION_COOLDOWN_MS;
-    this.#graceUntil = now + ADAPTATION_GRACE_MS;
+  }
+
+  /**
+   * No readings while the playhead is between `from` and `to` (seconds of
+   * video): a step down cut the buffer at `to`, or could not cut it, and
+   * what plays up to it is still the picture given up. By the playhead, so a pause does not use it
+   * up and a seek away ends it.
+   */
+  holdReadings(from: number, to: number): void {
+    this.#hold = { from, to };
+  }
+
+  /** What `holdReadings` waited for is no longer loaded. */
+  endHold(): void {
+    this.#hold = null;
+  }
+
+  /**
+   * Whether the lesson's picture has still to start. Loaded and asked to
+   * play, with the decoder starting or the key on its way, the still
+   * playhead read as a picture that cannot keep up.
+   */
+  #awaitsFirstFrames(sample: AdaptationSample): boolean {
+    if (this.#framesShown) return false;
+    if (!sample.playing || !sample.visible) return true;
+    // Where frames cannot be counted, the element saying it has them stands in.
+    this.#framesShown =
+      sample.totalVideoFrames === null
+        ? sample.readyState >= HAVE_FUTURE_DATA
+        : sample.totalVideoFrames > (sample.droppedVideoFrames ?? 0);
+    return !this.#framesShown;
+  }
+
+  /** One step up for a lowered limit after enough clean samples in a row. */
+  #raiseCapWhenClean(sample: AdaptationSample): AdaptationAction {
+    const cap = this.#adaptationCapHeight;
+    if (
+      !this.#recovers ||
+      cap === null ||
+      !sample.autoQuality ||
+      this.#cleanTicks < this.#cleanTicksNeeded
+    ) {
+      return { type: "none" };
+    }
+    const taller = sample.availableHeights.filter((height) => height > cap);
+    this.#cleanTicks = 0;
+    if (!taller.length) {
+      this.#setCap(null);
+      return { type: "none" };
+    }
+    const toHeight = Math.min(...taller);
+    this.#setCap(toHeight < Math.max(...taller) ? toHeight : null);
+    this.#ticksSinceRaise = 0;
+    this.#raiseUnseen = {
+      from: sample.currentTime,
+      to: sample.currentTime + sample.bufferedAhead,
+    };
+    return { type: "step-up", toHeight };
   }
 
   /**
    * Whether `PlaybackStrainNotice` should still wait because Auto adaptation
    * or AV1->H.264 fallback can still run or just ran within cooldown.
+   * `currentHeight`: the taller of the picture on screen and the one fetched.
    */
   shouldSuppressStrainNotice(params: {
     now: number;
@@ -274,9 +454,11 @@ export class AutoQualityPressureController {
     canSwitchToH264: boolean;
   }): boolean {
     if (params.now < this.#cooldownUntil) return true;
+    // The picture stepped down to is not on screen yet.
+    if (this.#hold !== null) return true;
     if (
       params.autoQuality &&
-      nextLowerAutoHeight(
+      nextAutoLimit(
         params.availableHeights,
         params.currentHeight,
         this.#adaptationCapHeight,
@@ -295,13 +477,17 @@ export class AutoQualityPressureController {
   }
 
   evaluateTick(sample: AdaptationSample): AdaptationAction {
+    if (!playsWithin(this.#hold, sample)) this.#hold = null;
+    const held = this.#awaitsFirstFrames(sample) || this.#hold !== null;
     if (
       !sample.playing ||
       !sample.visible ||
+      held ||
       sample.now < this.#graceUntil ||
       sample.now < this.#cooldownUntil
     ) {
-      this.#previous = sample.playing && sample.visible ? sample : null;
+      this.#previous =
+        sample.playing && sample.visible && !held ? sample : null;
       this.#consecutiveSevere = 0;
       return { type: "none" };
     }
@@ -323,13 +509,27 @@ export class AutoQualityPressureController {
       this.#window.shift();
     }
 
+    // Clean seconds at a lower speed say nothing about this one.
+    if (sample.playbackRate > this.#cleanRate) this.#cleanTicks = 0;
+    this.#cleanRate = sample.playbackRate;
+    // Until the raised picture plays, clean seconds are the lower one's.
+    if (!playsWithin(this.#raiseUnseen, sample)) this.#raiseUnseen = null;
+    const raiseSeen = this.#raiseUnseen === null;
+    if (this.#ticksSinceRaise !== null && raiseSeen) this.#ticksSinceRaise += 1;
+    // Nor do they count while the line holds the picture under the limit.
+    const underLimit =
+      this.#adaptationCapHeight !== null &&
+      sample.currentHeight !== null &&
+      sample.currentHeight < this.#adaptationCapHeight;
     if (assessment.pressured) {
       this.#lastPressuredAt = sample.now;
       this.#consecutiveSevere = assessment.severe
         ? this.#consecutiveSevere + 1
         : 0;
+      this.#cleanTicks = 0;
     } else {
       this.#consecutiveSevere = 0;
+      if (raiseSeen && !underLimit) this.#cleanTicks += 1;
     }
 
     const pressuredCount = this.#window.filter(
@@ -338,9 +538,7 @@ export class AutoQualityPressureController {
     const sustained =
       pressuredCount >= PRESSURE_TICKS_REQUIRED ||
       this.#consecutiveSevere >= SEVERE_TICKS_REQUIRED;
-    if (!sustained) {
-      return { type: "none" };
-    }
+    if (!sustained) return this.#raiseCapWhenClean(sample);
 
     const primaryReason =
       this.#window.findLast((entry) => entry.pressured)?.reason ?? "pressure";
@@ -358,17 +556,13 @@ export class AutoQualityPressureController {
 
     // 2. Prefer resolution step-down when Auto is enabled and a lower tier exists.
     if (sample.autoQuality) {
-      const nextHeight = nextLowerAutoHeight(
+      const nextHeight = nextAutoLimit(
         sample.availableHeights,
         sample.currentHeight,
         this.#adaptationCapHeight,
       );
       if (nextHeight !== null) {
-        this.#adaptationCapHeight = nextHeight;
-        this.#stepDownCount += 1;
-        this.#cooldownUntil = sample.now + ADAPTATION_COOLDOWN_MS;
-        this.#window = [];
-        this.#consecutiveSevere = 0;
+        this.#lowerCap(nextHeight, sample.now);
         return {
           type: "step-down",
           toHeight: nextHeight,

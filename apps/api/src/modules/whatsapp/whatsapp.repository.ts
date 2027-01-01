@@ -627,8 +627,9 @@ export async function setMarketingConsents(
 }
 
 /**
- * People the academy says agreed to offers. What they told us themselves
- * stays: a stop is never undone by this, nor that of a deleted account.
+ * People who agreed to offers by signing up or adding their number, or who the
+ * academy says agreed. What they told us themselves stays: a stop is never
+ * undone by this, nor that of a deleted account.
  */
 export async function addListConsents(
   database: Executor,

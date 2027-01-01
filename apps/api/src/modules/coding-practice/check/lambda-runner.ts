@@ -11,31 +11,38 @@ export function createLambdaRunner(
   client: Pick<LambdaClient, "send">,
   functionName: string,
 ): CodeCheckRunner {
+  async function invoke(input: CheckInput) {
+    let report: CheckReport & { nodeVersion?: string };
+    try {
+      const response = await client.send(
+        new InvokeCommand({
+          FunctionName: functionName,
+          InvocationType: "RequestResponse",
+          Payload: JSON.stringify(input),
+        }),
+        { abortSignal: AbortSignal.timeout(TIMEOUT_MS) },
+      );
+      if (response.FunctionError)
+        throw new Error(`Lambda ${response.FunctionError}`);
+      report = JSON.parse(Buffer.from(response.Payload ?? []).toString());
+    } catch (error) {
+      throw new CheckUnavailableError(
+        `The check could not run: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (!Array.isArray(report?.results) || report.error)
+      throw new CheckUnavailableError(
+        report?.error ?? "The check returned no results.",
+      );
+    return report;
+  }
   return {
     kind: "lambda",
+    report: invoke,
     async check(input: CheckInput) {
-      let report: CheckReport & { nodeVersion?: string };
-      try {
-        const response = await client.send(
-          new InvokeCommand({
-            FunctionName: functionName,
-            InvocationType: "RequestResponse",
-            Payload: JSON.stringify(input),
-          }),
-          { abortSignal: AbortSignal.timeout(TIMEOUT_MS) },
-        );
-        if (response.FunctionError)
-          throw new Error(`Lambda ${response.FunctionError}`);
-        report = JSON.parse(Buffer.from(response.Payload ?? []).toString());
-      } catch (error) {
-        throw new CheckUnavailableError(
-          `The check could not run: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (!Array.isArray(report?.results) || report.error)
-        throw new CheckUnavailableError(
-          report?.error ?? "The check returned no results.",
-        );
+      const report = await invoke(input);
+      const broken = report.results.find((result) => result.broken);
+      if (broken) throw new CheckUnavailableError(broken.message);
       return runFromResults(
         resultsFromReport(input.tests, report),
         report.nodeVersion ?? "lambda",

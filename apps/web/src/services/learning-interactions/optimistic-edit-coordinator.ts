@@ -3,6 +3,7 @@ import type {
   LessonNoteDoc,
 } from "@veolms/contracts";
 import { authStore } from "../../store/auth.store";
+import { isEntryWaiting } from "../waitingActions";
 
 export type OptimisticEditKind = "thread" | "reply" | "note";
 
@@ -101,10 +102,14 @@ export class OptimisticEditCoordinator {
     this.pruneStaleGenerations();
     const key = editKey(args.kind, args.clientId);
     const existing = this.records.get(key);
-    if (existing?.status === "pending") return undefined;
+    const isPending = existing?.status === "pending";
+    // One that waits for internet may be changed again before it is sent.
+    if (isPending && !isEntryWaiting(args.serverId)) return undefined;
 
     const record: OptimisticEditRecord = {
       ...args,
+      // What the server has is still what was there before the first one.
+      ...(isPending ? { baseline: existing.baseline } : null),
       authGeneration: authStore.getWriteGeneration(),
       status: "pending",
     };
@@ -178,8 +183,10 @@ export class OptimisticEditCoordinator {
     return undefined;
   }
 
+  /** On its way to the server; one that waits for internet may be changed. */
   isEditing(kind: OptimisticEditKind, clientId: string): boolean {
-    return this.get(kind, clientId)?.status === "pending";
+    const record = this.get(kind, clientId);
+    return record?.status === "pending" && !isEntryWaiting(record.serverId);
   }
 
   getActiveRecords(kind?: OptimisticEditKind): OptimisticEditRecord[] {

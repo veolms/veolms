@@ -616,6 +616,7 @@ export function createModerationService(runtime: ChatRuntime) {
         speechToTextEnabled?: boolean | undefined;
         speechMinutesPerDay?: number | undefined;
         speechKeyterms?: string[] | undefined;
+        maxScheduledPerPerson?: number | undefined;
       },
     ) {
       if (!(await access.isManager(database, actorId)))
@@ -644,6 +645,9 @@ export function createModerationService(runtime: ChatRuntime) {
           ...(patch.speechKeyterms !== undefined
             ? { speech_keyterms: uniqueTerms(patch.speechKeyterms) }
             : {}),
+          ...(patch.maxScheduledPerPerson !== undefined
+            ? { max_scheduled_per_person: patch.maxScheduledPerPerson }
+            : {}),
         },
         actorId,
       );
@@ -665,6 +669,7 @@ function presentSettings(row: {
   speech_to_text_enabled: boolean;
   speech_minutes_per_day: number;
   speech_keyterms: string[];
+  max_scheduled_per_person: number;
 }) {
   return {
     directPolicy: row.direct_policy,
@@ -674,6 +679,7 @@ function presentSettings(row: {
     speechToTextEnabled: row.speech_to_text_enabled,
     speechMinutesPerDay: row.speech_minutes_per_day,
     speechKeyterms: row.speech_keyterms,
+    maxScheduledPerPerson: row.max_scheduled_per_person,
   };
 }
 

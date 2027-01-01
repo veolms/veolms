@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { OfflineLine } from "../components/OfflineLine";
 import { cn } from "../lib/utils";
 import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../shell/academyShellConstants";
 import { useChatPrefs } from "../store/chatPrefs.store";
@@ -119,6 +120,7 @@ export function ChatFrame({
             paneOpen ? "hidden" : "flex",
           )}
         >
+          <OfflineLine className="m-2 mb-0" />
           {list}
           <div
             {...handleProps}

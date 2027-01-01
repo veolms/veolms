@@ -191,6 +191,19 @@ export function createStorageGuard() {
     },
 
     /**
+     * For a file that takes no space of its sender's (sent to support, or to
+     * the Veo Agent): only someone whose uploads are blocked is refused.
+     */
+    async assertNotBlocked(
+      db: DatabaseExecutor,
+      input: { userId: string; roles: readonly string[] },
+    ) {
+      if (!isStorageLimited(input.userId, input.roles)) return;
+      const row = await repository.find(db, input.userId);
+      if (row.blocked_at) throw StorageErrors.blocked();
+    },
+
+    /**
      * An early answer, without locking, for a file that is streamed to the
      * API before its size is known (`bytes` 0): blocked, or already full.
      * Saves receiving a file that would be refused; `assertCanStore` still

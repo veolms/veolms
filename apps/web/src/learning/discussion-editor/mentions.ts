@@ -33,6 +33,7 @@ interface MentionCompletion extends Completion {
 /** Creates the existing CodeMirror @mention completion source. */
 export function createMentionCompletionSource(
   courseId: string,
+  codingAssignmentId?: string,
   fetchFn?: (query: string) => Promise<UserAutocompleteItem[]>,
 ): CompletionSource {
   const cache = new Map<string, UserAutocompleteItem[]>();
@@ -106,6 +107,7 @@ export function createMentionCompletionSource(
         : (
             await learningInteractionsService.autocompleteUsers({
               courseId,
+              ...(codingAssignmentId ? { codingAssignmentId } : {}),
               query: normalizedQuery,
               limit: 10,
             })

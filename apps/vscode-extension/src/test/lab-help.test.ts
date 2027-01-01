@@ -1,35 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { answerState, failedCount, hintRows, labPassed } from "../lab-help.ts";
+import { answerState, hintRows, labPassed } from "../lab-help.ts";
 
 const known = (o: object = {}) => ({
   failedAttempts: 0,
   passed: false,
   solutionAvailable: false,
   ...o,
-});
-const fail = { status: "waiting" as const, passed: 1, total: 3 };
-
-describe("failedCount", () => {
-  it("is the higher of the server's count and the local failed runs", () => {
-    assert.equal(
-      failedCount([fail, fail, fail], known({ failedAttempts: 1 })),
-      3,
-    );
-    assert.equal(failedCount([fail, fail], known({ failedAttempts: 4 })), 4);
-    assert.equal(failedCount([fail]), 1);
-  });
-  it("never counts a restored attempt or a run with no checks", () => {
-    assert.equal(
-      failedCount([
-        { status: "local", passed: 0, total: 3 },
-        { status: "waiting", passed: 0, total: 0 },
-        { status: "waiting", passed: 3, total: 3 },
-      ]),
-      0,
-    );
-  });
 });
 
 describe("labPassed", () => {
@@ -65,6 +43,17 @@ describe("hintRows", () => {
   });
   it("passing unlocks all", () => {
     assert.ok(hintRows(hints, 0, true).every((r) => r.body && !r.left));
+  });
+
+  it("never shows a placeholder: an open hint whose text was not fetched waits", () => {
+    const at = { failedAttempts: 0, passed: false };
+    assert.deepEqual(hintRows(hints, 1, false, at), [
+      { n: 1, body: "hint 0" },
+      { n: 2, waiting: true },
+      { n: 3, left: 2, counted: true },
+    ]);
+    const all = { failedAttempts: 0, passed: true };
+    assert.ok(hintRows(hints, 3, false, all).every((r) => r.body));
   });
 
   it("hintRows says when a failed try is already counted", () => {
