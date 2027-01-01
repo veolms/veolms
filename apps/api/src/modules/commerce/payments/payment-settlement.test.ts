@@ -104,6 +104,31 @@ await test("a sale not on the balance yet is never taken as final", async () => 
   });
 });
 
+await test("a key that may not read the balance still gives an estimate", async () => {
+  const { gateway } = dodo({ [`/payments/${PAYMENT}`]: payment });
+  assert.deepEqual(await gateway.fetchEarnings(PAYMENT), {
+    net: { amount: 3456, currency: "USD" },
+    feesKnown: false,
+    paidOut: null,
+  });
+});
+
+await test("a key that may not read the payouts keeps the estimate", async () => {
+  const { gateway } = dodo({
+    "/balances/ledger": {
+      items: [
+        entry("payment", 4359, true, "pyt_1"),
+        entry("tax", 665, false, "pyt_1"),
+        entry("payment_fees", 238, false, "pyt_1"),
+      ],
+    },
+    [`/payments/${PAYMENT}`]: payment,
+  });
+  const earnings = await gateway.fetchEarnings(PAYMENT);
+  assert.equal(earnings.net.amount, 3456);
+  assert.equal(earnings.paidOut, null);
+});
+
 const paidOutAnswers = (status: string) => ({
   "/balances/ledger": {
     items: [

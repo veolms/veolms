@@ -102,6 +102,19 @@ export class DodoApiError extends AppError {
   }
 }
 
+/** `instead`, when Dodo refuses the request; a failure is thrown on. */
+function whenRefused<T>(instead: T) {
+  return (error: unknown): T => {
+    if (
+      error instanceof DodoApiError &&
+      [403, 404].includes(error.statusCode)
+    ) {
+      return instead;
+    }
+    throw error;
+  };
+}
+
 interface DodoRefund {
   refund_id: string;
   payment_id: string;
@@ -395,13 +408,15 @@ export class DodoPaymentGateway implements PaymentGateway {
   async fetchEarnings(
     gatewayPaymentId: string,
   ): Promise<GatewayPaymentEarnings> {
+    // A key that may not read the balance or the payouts still gives the
+    // estimate the payment's own figures make.
     const { items: ledger } = await this.request<{ items: DodoLedgerEntry[] }>(
       `/balances/ledger?${new URLSearchParams({
         reference_object_id: gatewayPaymentId,
         page_size: String(PAGE_SIZE),
       })}`,
       { method: "GET" },
-    );
+    ).catch(whenRefused({ items: [] }));
     const sale = ledger.find((entry) => entry.event_type === "payment");
     const payment = await this.request<DodoPayment>(
       `/payments/${encodeURIComponent(gatewayPaymentId)}`,
@@ -447,7 +462,9 @@ export class DodoPaymentGateway implements PaymentGateway {
     amount = Math.max(0, amount);
 
     const payout = sale.payout_id
-      ? await this.payoutRate(sale.payout_id, gatewayPaymentId, sale)
+      ? await this.payoutRate(sale.payout_id, gatewayPaymentId, sale).catch(
+          whenRefused(null),
+        )
       : null;
     return {
       net: { amount, currency },
