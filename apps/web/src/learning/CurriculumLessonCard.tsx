@@ -387,7 +387,10 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
                 : undefined,
             }
           : { type: "button", disabled: !isAvailable || offlineMissing })}
-        ref={activeLessonRef}
+        // A link or a button, whichever the tag is.
+        ref={
+          activeLessonRef as RefObject<HTMLButtonElement & HTMLAnchorElement>
+        }
         title={isAvailable ? undefined : "Log in to watch this lecture"}
         aria-current={isActive ? "true" : undefined}
         onPointerEnter={hoverPreload?.onPointerEnter}
