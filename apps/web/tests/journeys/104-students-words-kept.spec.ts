@@ -75,6 +75,24 @@ test("typed contact details and picked courses are asked about before they go", 
     }
   });
 
+  await test.step("a cancelled second box leaves the first one's words guarded", async () => {
+    await more.click();
+    await page.getByRole("menuitem", { name: "Edit contact" }).click();
+    await email.fill("half.typed@example.com");
+    await page.getByRole("button", { name: "Grant course" }).click();
+    const grant = page.getByRole("dialog", { name: "Grant course access" });
+    await grant.getByRole("checkbox", { name: `Course ${label}` }).check();
+    await grant.getByRole("button", { name: "Cancel" }).click();
+    await expect(grant).toBeHidden();
+    await more.click();
+    await page.getByRole("menuitem", { name: "Make team member" }).click();
+    await stay.click();
+    await expect(email).toHaveValue("half.typed@example.com");
+    await page.waitForTimeout(600);
+    await contact.getByRole("button", { name: "Cancel" }).click();
+    await expect(contact).toBeHidden();
+  });
+
   await test.step("a picked course in Grant course asks on Escape", async () => {
     await page.getByRole("button", { name: "Grant course" }).click();
     const grant = page.getByRole("dialog", { name: "Grant course access" });

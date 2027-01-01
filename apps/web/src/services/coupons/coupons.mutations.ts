@@ -52,23 +52,28 @@ export function useUpdateCoupon() {
 
 type StatusChange = { id: string; isActive: boolean };
 
-/** The row switch: on or off, one press after the other in the order made. */
+/** The row switch: on or off, a coupon's presses in the order made. */
 export function useSetCouponActive() {
   const queryClient = useQueryClient();
 
-  return useMutation<Coupon, ApiError, StatusChange>({
-    mutationKey: statusKey,
-    networkMode,
-    scope: { id: "coupon-status" },
-    mutationFn: ({ id, isActive }) =>
-      couponsService.updateCoupon(id, { isActive }),
-    // Waited for, so the switch does not fall back while the list is read.
-    onSuccess: (_, { id }) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: couponKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: couponKeys.detail(id) }),
-      ]),
-  });
+  // Not `useMutation`: its one scope would let a slow coupon hold up the rest.
+  return (change: StatusChange) =>
+    queryClient
+      .getMutationCache()
+      .build<Coupon, ApiError, StatusChange, unknown>(queryClient, {
+        mutationKey: statusKey,
+        networkMode,
+        scope: { id: `coupon-status-${change.id}` },
+        mutationFn: ({ id, isActive }) =>
+          couponsService.updateCoupon(id, { isActive }),
+        // Waited for, so the switch does not fall back while the list is read.
+        onSuccess: (_, { id }) =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: couponKeys.lists() }),
+            queryClient.invalidateQueries({ queryKey: couponKeys.detail(id) }),
+          ]),
+      })
+      .execute(change);
 }
 
 /** What each coupon was last asked to be, while that is still being saved. */

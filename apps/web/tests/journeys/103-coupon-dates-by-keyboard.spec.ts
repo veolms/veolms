@@ -26,7 +26,7 @@ test("a coupon's expiry day is chosen and cleared with the keyboard alone", asyn
   // A week on, then a day on; the panel does not step to another coupon.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowRight");
-  start.setDate(start.getDate() + 8);
+  start.setUTCDate(start.getUTCDate() + 8);
   await expect(focused).toHaveAttribute(
     "data-day",
     start.toISOString().slice(0, 10),

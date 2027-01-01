@@ -80,6 +80,49 @@ test("two presses on a row's switch end where they began, and offline says so", 
   });
 });
 
+test("a coupon whose save hangs does not hold up another one's switch", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const word = newCode("TWO");
+  const ids: string[] = [];
+  for (const code of [`${word}A`, `${word}B`]) {
+    const created = await page.request.post(`${API}/coupons`, {
+      headers: { origin: WEB_URL },
+      data: {
+        code,
+        discountType: "percentage",
+        discountValue: 20,
+        startsAt: new Date(Date.now() - DAY).toISOString(),
+        expiresAt: new Date(Date.now() + 30 * DAY).toISOString(),
+      },
+    });
+    expect(created.ok(), await created.text()).toBe(true);
+    ids.push((await created.json()).data.id);
+  }
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(`**/v1/coupons/${ids[0]}`, async (route) => {
+    if (route.request().method() === "PATCH") await held;
+    await route.fallback();
+  });
+  await page.goto(`/coupons?q=${word}`);
+  const flip = (letter: string) =>
+    page.getByRole("switch", { name: `${word}${letter} active` });
+  await flip("A").click({ timeout: 60_000 });
+  await flip("B").click();
+  const isActive = async (id: string) =>
+    (await (await page.request.get(`${API}/coupons/${id}`)).json()).data
+      .isActive as boolean;
+  await expect.poll(() => isActive(ids[1]!)).toBe(false);
+  expect(await isActive(ids[0]!)).toBe(true);
+  answer();
+  await expect.poll(() => isActive(ids[0]!)).toBe(false);
+  await expect(flip("A")).not.toBeChecked();
+  await expect(flip("B")).not.toBeChecked();
+});
+
 test("a coupon created with the net off is refused, not sent after leaving", async ({
   page,
   context,

@@ -120,7 +120,7 @@ export function CouponsPage({
 
   const handleToggleStatus = async (coupon: CouponListItem) => {
     try {
-      await setActive.mutateAsync({
+      await setActive({
         id: coupon.id,
         isActive: !coupon.isActive,
       });

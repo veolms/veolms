@@ -178,7 +178,7 @@ const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
 // The date fields take the other fields' colours (inputClass).
 const dateFieldClass = `h-11 rounded-xl! text-sm! ${dateFieldFill}`;
 // A box around an input shows the input's focus, as the other fields do.
-const boxedFieldClass = `${fieldClass} flex w-full items-center gap-2 has-[input:focus]:border-(--accent) has-[input:focus]:ring-2 has-[input:focus]:ring-(--accent)/20`;
+const boxedFieldClass = `${fieldClass} flex w-full items-center gap-2 focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)/20`;
 const lineClass =
   "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
