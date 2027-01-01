@@ -53,6 +53,8 @@ import {
 } from "../../keyboardShortcuts";
 import { useShortcutPlatform } from "../../useShortcutPlatform";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { ScreenLock } from "../../components/video/ScreenLock";
+import { usePhone } from "../../components/video/usePhone";
 import {
   layoutQuery,
   layoutQueryMatches,
@@ -576,6 +578,8 @@ export interface LessonPlayerControlsProps {
   autoplayEnabled: boolean;
   showAutoplayControl?: boolean;
   circularSettingsControl?: boolean;
+  /** False leaves the settings button out (a chat's videos). */
+  showSettingsControl?: boolean;
   showLessonNavigation?: boolean;
   canGoNext: boolean;
   canGoPrevious: boolean;
@@ -1358,6 +1362,7 @@ export function LessonPlayerControls({
   autoplayEnabled,
   showAutoplayControl = true,
   circularSettingsControl = false,
+  showSettingsControl = true,
   showLessonNavigation: lessonNavigationOffered = true,
   canGoNext,
   canGoPrevious,
@@ -1468,6 +1473,7 @@ export function LessonPlayerControls({
     fullscreen,
     lifecycle,
     previewing,
+    screenLocked,
     scrubbing,
     settingsView,
   } = usePlayerState(
@@ -1480,6 +1486,7 @@ export function LessonPlayerControls({
       // Whether a moment is previewed, not which: the time changes on every
       // move over the timeline, and this whole bar re-rendered for each.
       previewing: ui.previewTime !== null,
+      screenLocked: ui.screenLocked,
       scrubbing: ui.scrubbing,
       settingsView: ui.settingsView,
     }),
@@ -1490,6 +1497,7 @@ export function LessonPlayerControls({
       left.fullscreen === right.fullscreen &&
       left.lifecycle === right.lifecycle &&
       left.previewing === right.previewing &&
+      left.screenLocked === right.screenLocked &&
       left.scrubbing === right.scrubbing &&
       left.settingsView === right.settingsView,
   );
@@ -1517,14 +1525,16 @@ export function LessonPlayerControls({
   // Held up for data (not the raw buffering flag: see isPlaybackStalled).
   const loading = lifecycle !== "ready" || stalled;
   const visible =
-    !controlsSuppressed && (controlsVisible || settingsOpen || endScreenOpen);
+    !controlsSuppressed &&
+    !screenLocked &&
+    (controlsVisible || settingsOpen || endScreenOpen);
   // Moving the timeline means the learner is going back into the video:
   // the end screen goes as the drag starts, not once it is let go.
   useEffect(() => {
     if (endScreenOpen && scrubbing) onEndScreenDismiss?.();
   }, [endScreenOpen, onEndScreenDismiss, scrubbing]);
   const minimizeVisible =
-    !controlsSuppressed && (visible || loading || hasError);
+    !controlsSuppressed && !screenLocked && (visible || loading || hasError);
   const mobileFullscreen = mobileInteraction && fullscreen;
   // Pointer devices on a wide viewport keep the top edge for chapters only;
   // settings and autoplay join the bottom control row.
@@ -1556,6 +1566,15 @@ export function LessonPlayerControls({
     mobileLandscapeFullscreen || (fullscreen && desktopLayout);
   const fullscreenCoursePanelVisible =
     fullscreenLessonsBeside && courseLessonsOpen && Boolean(courseLessonsPanel);
+  // The lock: on a phone held sideways in full screen, last in the top
+  // right corner, with the buttons there one place further in.
+  const phone = usePhone();
+  const lockOffered = phone && fullscreen && landscapeOrientation;
+  const lockScreen = (locked: boolean) => {
+    // The lessons beside the video go with the other controls.
+    if (locked && fullscreenCoursePanelVisible) onCourseLessonsToggle?.("side");
+    controller.setScreenLocked(locked);
+  };
   const mobileTimelineGeometry = scrubbing
     ? "max-sm:[&_[data-timeline-track]]:!h-0.75"
     : "max-sm:[&_[data-timeline-track]]:!h-0.5";
@@ -1859,79 +1878,81 @@ export function LessonPlayerControls({
           onEnabledChange={onAutoplayEnabledChange}
         />
       ) : null}
-      <SettingsMenu
-        includePictureInPicture={!audioOnly}
-        mobilePresentation={settingsPresentation}
-        forceSheet={desktopSettingsAsSheet}
-        mobileSheetPanelClassName={mobileSheetPanelClassName}
-        mobileSheetPortalTarget={mobileSheetPortalTarget}
-        // In full screen on a phone the sheet can be pulled up to fill the
-        // screen, so a long list can be shown in full.
-        mobileSheetExpandable={mobileFullscreen}
-        mobileSheetStyle={
-          desktopSettingsSheet && !mobileInteraction
-            ? {
-                // The theme fixes the panel radius from this variable.
-                ["--video-player-menu-radius" as string]:
-                  desktopSettingsSheet.bottomRadius,
-                bottom: desktopSettingsSheet.bottom,
-                left: desktopSettingsSheet.left,
-                right: "auto",
-                width: desktopSettingsSheet.width,
-              }
-            : undefined
-        }
-        triggerClassName={cn(
-          getPlayerIconPillClass(mobileInteraction, circularSettingsControl),
-          circularSettingsControl &&
-            "!inline-flex !size-9 !w-9 !items-center !justify-center !p-0 !rounded-full !leading-none [&>svg]:!block [&>svg]:!shrink-0",
-        )}
-        advanced={getAdvancedSettings({
-          preferences: layoutPreferences,
-          themed: playerTheme.id !== "youtube",
-          lessonsShortcut: getRightPanelShortcutLabel(shortcutPlatform),
-          hasLessons: Boolean(onCourseLessonsToggle),
-          hasChapters,
-          hasLessonNavigation: lessonNavigationOffered,
-          hasMinimize: Boolean(onMinimize),
-          icons: playerTheme.icons,
-          mobileInteraction,
-        })}
-        toggles={
-          autoplayInSettings || showAmbientControl
-            ? [
-                ...(autoplayInSettings
-                  ? [
-                      {
-                        id: "autoplay",
-                        label: "Autoplay",
-                        description: "Play the next lesson",
-                        icon: <AutoplayIcon size={20} active />,
-                        checked: autoplayEnabled,
-                        onCheckedChange: onAutoplayEnabledChange,
-                      },
-                    ]
-                  : []),
-                ...(showAmbientControl
-                  ? [
-                      {
-                        id: "ambient",
-                        label: "Ambient mode",
-                        description: "Glow around the player",
-                        icon: <AmbientModeIcon enabled={ambientEnabled} />,
-                        checked: ambientEnabled,
-                        onCheckedChange: onAmbientEnabledChange,
-                      },
-                    ]
-                  : []),
-              ]
-            : undefined
-        }
-        side={inBottomRow ? "top" : "bottom"}
-        onQualityChange={rememberQualityChoice}
-        onThemeChange={rememberThemeChoice}
-        onThemePreview={previewPlayerTheme}
-      />
+      {showSettingsControl ? (
+        <SettingsMenu
+          includePictureInPicture={!audioOnly}
+          mobilePresentation={settingsPresentation}
+          forceSheet={desktopSettingsAsSheet}
+          mobileSheetPanelClassName={mobileSheetPanelClassName}
+          mobileSheetPortalTarget={mobileSheetPortalTarget}
+          // In full screen on a phone the sheet can be pulled up to fill the
+          // screen, so a long list can be shown in full.
+          mobileSheetExpandable={mobileFullscreen}
+          mobileSheetStyle={
+            desktopSettingsSheet && !mobileInteraction
+              ? {
+                  // The theme fixes the panel radius from this variable.
+                  ["--video-player-menu-radius" as string]:
+                    desktopSettingsSheet.bottomRadius,
+                  bottom: desktopSettingsSheet.bottom,
+                  left: desktopSettingsSheet.left,
+                  right: "auto",
+                  width: desktopSettingsSheet.width,
+                }
+              : undefined
+          }
+          triggerClassName={cn(
+            getPlayerIconPillClass(mobileInteraction, circularSettingsControl),
+            circularSettingsControl &&
+              "!inline-flex !size-9 !w-9 !items-center !justify-center !p-0 !rounded-full !leading-none [&>svg]:!block [&>svg]:!shrink-0",
+          )}
+          advanced={getAdvancedSettings({
+            preferences: layoutPreferences,
+            themed: playerTheme.id !== "youtube",
+            lessonsShortcut: getRightPanelShortcutLabel(shortcutPlatform),
+            hasLessons: Boolean(onCourseLessonsToggle),
+            hasChapters,
+            hasLessonNavigation: lessonNavigationOffered,
+            hasMinimize: Boolean(onMinimize),
+            icons: playerTheme.icons,
+            mobileInteraction,
+          })}
+          toggles={
+            autoplayInSettings || showAmbientControl
+              ? [
+                  ...(autoplayInSettings
+                    ? [
+                        {
+                          id: "autoplay",
+                          label: "Autoplay",
+                          description: "Play the next lesson",
+                          icon: <AutoplayIcon size={20} active />,
+                          checked: autoplayEnabled,
+                          onCheckedChange: onAutoplayEnabledChange,
+                        },
+                      ]
+                    : []),
+                  ...(showAmbientControl
+                    ? [
+                        {
+                          id: "ambient",
+                          label: "Ambient mode",
+                          description: "Glow around the player",
+                          icon: <AmbientModeIcon enabled={ambientEnabled} />,
+                          checked: ambientEnabled,
+                          onCheckedChange: onAmbientEnabledChange,
+                        },
+                      ]
+                    : []),
+                ]
+              : undefined
+          }
+          side={inBottomRow ? "top" : "bottom"}
+          onQualityChange={rememberQualityChoice}
+          onThemeChange={rememberThemeChoice}
+          onThemePreview={previewPlayerTheme}
+        />
+      ) : null}
       {inBottomRow && !circularSettingsControl ? (
         <FullscreenButton
           className={getPlayerIconPillClass(mobileInteraction)}
@@ -2139,6 +2160,15 @@ export function LessonPlayerControls({
           </div>
         </div>
       ) : null}
+      {lockOffered || screenLocked ? (
+        <ScreenLock
+          locked={screenLocked}
+          onLockedChange={lockScreen}
+          visible={visible}
+          fullscreen={fullscreen}
+          className={`absolute! top-1.75 right-[calc(var(--player-fullscreen-edge)+3px)] z-40 ${FULLSCREEN_EDGE_CLASS}`}
+        />
+      ) : null}
       <div
         className={`pointer-events-none absolute inset-0 ${settingsOpen ? "z-180" : "z-30"} text-white transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none ${EXPAND_MOTION_HIDDEN_CLASS} ${
           visible
@@ -2213,9 +2243,19 @@ export function LessonPlayerControls({
                   staticActionsPlacement ? STATIC_ACTIONS_TOP_CLASS : "contents"
                 }
               >
-                {renderPlayerActions(false)}
+                {showSettingsControl || autoplayInBar || mobileInteraction
+                  ? renderPlayerActions(false)
+                  : null}
               </span>
             )}
+            {lockOffered ? (
+              // The lock's place: it stands by itself, as it stays when
+              // these buttons go.
+              <span
+                aria-hidden="true"
+                className={mobileFullscreen ? "w-8" : "w-17"}
+              />
+            ) : null}
           </div>
 
           {!mobileInteraction ? (
@@ -2297,17 +2337,20 @@ export function LessonCentralControls({
   // outlasts the media being ready by a moment on a lesson just opened (next
   // and previous lesson), and the button must not come back under it.
   const loaderVisible = useLoaderVisible(controller);
-  const { mediaLoading, controlsVisible, scrubbing } = usePlayerState(
-    ({ media, ui }) => ({
-      mediaLoading: isLoaderUp(media),
-      controlsVisible: ui.controlsVisible,
-      scrubbing: ui.scrubbing,
-    }),
-    (left, right) =>
-      left.mediaLoading === right.mediaLoading &&
-      left.controlsVisible === right.controlsVisible &&
-      left.scrubbing === right.scrubbing,
-  );
+  const { mediaLoading, controlsVisible, screenLocked, scrubbing } =
+    usePlayerState(
+      ({ media, ui }) => ({
+        mediaLoading: isLoaderUp(media),
+        controlsVisible: ui.controlsVisible,
+        screenLocked: ui.screenLocked,
+        scrubbing: ui.scrubbing,
+      }),
+      (left, right) =>
+        left.mediaLoading === right.mediaLoading &&
+        left.controlsVisible === right.controlsVisible &&
+        left.screenLocked === right.screenLocked &&
+        left.scrubbing === right.scrubbing,
+    );
   const loading = mediaLoading || loaderVisible;
   const mobileInteraction = usePlayerMobileInteraction();
   const { hiddenPlayerControls } = usePlayerLayoutPreferences();
@@ -2318,6 +2361,7 @@ export function LessonCentralControls({
   const visible =
     !controlsSuppressed &&
     !loading &&
+    !screenLocked &&
     (controlsVisible || endScreenOpen) &&
     !scrubbing;
 

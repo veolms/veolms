@@ -168,6 +168,13 @@ async function removalLookedUp(page: Page, courseId: string) {
   await page.waitForTimeout(1_000);
 }
 
+/**
+ * The mini player shows a moment before the app has left the lesson page. A
+ * reload in that moment reloads the lesson, which opens the full player.
+ */
+const expectLessonPageLeft = (page: Page) =>
+  expect(page).not.toHaveURL(/\/learn\//u);
+
 /** Goes there as a link in the app does: without loading the page anew. */
 const goInApp = (page: Page, path: string) =>
   page.evaluate((to) => {
@@ -683,6 +690,7 @@ test("a mini player brought back after a reload names its lesson only if it may 
     name: "Mini player for Breathing",
   });
   await expect(miniPlayer).toBeVisible();
+  await expectLessonPageLeft(page);
 
   await page.reload();
   await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
@@ -856,6 +864,7 @@ test("opening a lesson from a mini player brought back after a reload never clea
   const bringBack = async () => {
     await page.getByRole("button", { name: /^Minimize/u }).click();
     await expect(miniPlayer).toBeVisible();
+    await expectLessonPageLeft(page);
     await page.reload();
     await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
     await expect.poll(() => lastTitle(page)).toBe("Breathing");
