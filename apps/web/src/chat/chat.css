@@ -166,8 +166,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  /* One line of message text: the bubble is one message line tall. */
-  height: calc(var(--chat-text, 0.92rem) * 1.4);
+  height: 10px;
 }
 
 .chat-typing-dots span {

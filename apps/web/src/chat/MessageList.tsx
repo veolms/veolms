@@ -857,7 +857,7 @@ export function MessageList({
                 }
               >
                 {ctx.isGroup ? (
-                  <span className="mb-0.5 block max-w-48 truncate text-[0.8rem] font-semibold text-(--accent-ink)">
+                  <span className="mb-1 block max-w-48 truncate text-[0.72rem] font-semibold text-(--accent-ink)">
                     {typing.length === 1
                       ? typing[0]
                       : `${typing.slice(0, 2).join(", ")}${typing.length > 2 ? " +" + (typing.length - 2) : ""}`}
