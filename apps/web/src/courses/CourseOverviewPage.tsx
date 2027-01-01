@@ -312,6 +312,9 @@ interface CoursePurchaseSectionProps {
   pendingPrice?: { paid: boolean };
 }
 
+/** The lowest minimum, in rupees, among the banks Razorpay has on for EMI. */
+const EMI_MIN_RUPEES = 1500;
+
 function CoursePurchaseSection({
   course,
   pricing: pricingForAllRegions,
@@ -377,6 +380,7 @@ function CoursePurchaseSection({
   const [phoneGate, setPhoneGate] = useState<{
     amount: number | undefined;
     couponCode: string | undefined;
+    emi: boolean;
   } | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
@@ -919,12 +923,15 @@ function CoursePurchaseSection({
       phoneChecked = false,
       couponCode: couponOverride,
       resumed = false,
+      emi = false,
     }: {
       phoneChecked?: boolean;
       /** The coupon to buy with, when it is not (yet) the applied one. */
       couponCode?: string;
       /** Carried on after signing in; the press was counted then. */
       resumed?: boolean;
+      /** "Pay with EMI": the window opens on EMI. */
+      emi?: boolean;
     } = {},
   ) => {
     if (isReadOnlyPreview) return;
@@ -954,6 +961,7 @@ function CoursePurchaseSection({
           ...(!isFree && appliedCoupon
             ? { couponCode: appliedCoupon.code }
             : {}),
+          ...(emi ? { emi } : {}),
         });
         onNavigatePage("/login");
       } else setPaymentError("Please log in before enrolling.");
@@ -1075,6 +1083,7 @@ function CoursePurchaseSection({
       stopGatewayCheckoutRef.current = await openGatewayCheckout(
         {
           gateway: order.gateway,
+          ...(emi ? { emi } : {}),
           name: productName,
           description:
             (voluntaryContributionAmount ?? 0) > baseNumericPrice ||
@@ -1174,6 +1183,7 @@ function CoursePurchaseSection({
         setPhoneGate({
           amount: voluntaryContributionAmount,
           couponCode: couponOverride,
+          emi,
         });
         trackAnalyticsEvent("checkout_step", {
           courseId: course.id,
@@ -1223,6 +1233,7 @@ function CoursePurchaseSection({
     }
     void handlePayNow(pending.amount, {
       couponCode: pending.couponCode,
+      emi: pending.emi,
       resumed: true,
     });
   });
@@ -1635,6 +1646,22 @@ function CoursePurchaseSection({
         }
       : undefined;
 
+  // "Pay with EMI" goes under "Pay Now" when a rupee amount large enough for
+  // it is to be paid. No request decides it; until the price and the
+  // visitor's region are known, its place is held.
+  const emiReserved =
+    pricePending ||
+    Boolean(pricingForAllRegions?.international && priceRegion === null);
+  const offersEmi =
+    isPaidPurchase &&
+    !isPreview &&
+    !isEnrolled &&
+    !includingCourse &&
+    (emiReserved ||
+      ((appliedCoupon?.currency ?? courseCurrency) === "INR" &&
+        (appliedCoupon?.totalAmount ??
+          Math.max(voluntaryAmount, baseNumericPrice)) >= EMI_MIN_RUPEES));
+
   return (
     <CoursePriceBar
       panelRef={buyPanelRef}
@@ -1729,6 +1756,21 @@ function CoursePurchaseSection({
           ? { link: { href: includingCoursePath, eyebrow: "Enroll in" } }
           : {}),
       }}
+      emi={
+        offersEmi
+          ? {
+              reserved: emiReserved,
+              disabled: ctaDisabled || !ctaOnClick,
+              onClick: () =>
+                void handlePayNow(
+                  voluntaryAmount > baseNumericPrice
+                    ? voluntaryAmount
+                    : undefined,
+                  { emi: true },
+                ),
+            }
+          : undefined
+      }
       closedMessage={
         isInvitationOnly && !includingCourse
           ? INVITATION_ONLY_MESSAGE
@@ -1792,9 +1834,13 @@ function CoursePurchaseSection({
             }
             onClose={() => setPhoneGate(null)}
             onVerified={() => {
-              const { amount, couponCode } = phoneGate;
+              const { amount, couponCode, emi } = phoneGate;
               setPhoneGate(null);
-              void handlePayNow(amount, { phoneChecked: true, couponCode });
+              void handlePayNow(amount, {
+                phoneChecked: true,
+                couponCode,
+                emi,
+              });
             }}
           />
         </Suspense>

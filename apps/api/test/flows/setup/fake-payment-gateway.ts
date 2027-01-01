@@ -4,7 +4,6 @@ import { AppError } from "@veolms/api-core";
 
 import type {
   CreateGatewayRefundInput,
-  GatewayEmiBank,
   GatewayOrderStatus,
   GatewayPaymentDetails,
   GatewayRefundDetails,
@@ -56,7 +55,7 @@ export class FakePaymentGateway implements PaymentGateway {
   /** The buyer pays a gateway order, in full, successfully. */
   pay(
     gatewayOrderId: string,
-    emi?: GatewayPaymentDetails["emi"],
+    method?: string,
   ): {
     gatewayPaymentId: string;
     gatewaySignature: string;
@@ -77,8 +76,7 @@ export class FakePaymentGateway implements PaymentGateway {
           }),
       status: "captured",
       captured: true,
-      method: emi ? "emi" : order.currency === "INR" ? "upi" : "card",
-      ...(emi ? { emi } : {}),
+      method: method ?? (order.currency === "INR" ? "upi" : "card"),
     };
     order.payments.push(payment);
     this.#payments.set(payment.gatewayPaymentId, payment);
@@ -132,22 +130,6 @@ export class FakePaymentGateway implements PaymentGateway {
 
   checkoutUrl(): undefined {
     return undefined;
-  }
-
-  /** One bank, from ₹3,000 up, so cheaper test courses offer no EMI. */
-  async listEmiPlans(): Promise<GatewayEmiBank[]> {
-    return [
-      {
-        code: "HDFC",
-        name: "HDFC Bank",
-        type: "credit",
-        plans: [3, 6].map((months) => ({
-          months,
-          annualRate: 13,
-          minAmount: 300_000,
-        })),
-      },
-    ];
   }
 
   async fetchOrder(gatewayOrderId: string): Promise<GatewayOrderStatus> {
@@ -348,7 +330,7 @@ export class FakePaymentGateway implements PaymentGateway {
       gatewayPaymentId: payload.gatewayPaymentId,
       amount: payment?.amount,
       currency: payment?.currency,
-      // Razorpay's webhook names the method, never the EMI plan.
+      // As Razorpay's webhook names how it was paid.
       ...(payment?.method ? { paymentMethod: { method: payment.method } } : {}),
       // As Razorpay's webhook names what a payment in another currency
       // settles for.

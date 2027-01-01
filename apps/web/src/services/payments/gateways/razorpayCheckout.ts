@@ -42,6 +42,17 @@ async function loadRazorpay(): Promise<void> {
   });
 }
 
+/** EMI and no other way to pay; the buyer picks bank and months there. */
+const EMI_ONLY = {
+  display: {
+    blocks: {
+      emi: { name: "Pay with EMI", instruments: [{ method: "emi" }] },
+    },
+    sequence: ["block.emi"],
+    preferences: { show_default_blocks: false },
+  },
+};
+
 /**
  * Razorpay's window, opened with the order's id and key.
  *
@@ -53,7 +64,7 @@ async function loadRazorpay(): Promise<void> {
  * page watches it, and a close nobody answered is reported as such.
  */
 export async function openRazorpayCheckout(
-  { gateway, name, description, prefill }: GatewayCheckoutRequest,
+  { gateway, name, description, prefill, emi }: GatewayCheckoutRequest,
   callbacks: GatewayCheckoutCallbacks,
 ): Promise<StopGatewayCheckout> {
   await loadRazorpay();
@@ -79,6 +90,7 @@ export async function openRazorpayCheckout(
     name,
     description,
     order_id: gateway.gatewayOrderId,
+    ...(emi ? { config: EMI_ONLY } : {}),
     // The window closes itself, so a payment cannot be completed in it
     // long after the server has let the buyer start another one.
     timeout: CHECKOUT_WINDOW_SECONDS,

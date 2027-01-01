@@ -9,6 +9,8 @@ export type CheckoutGateway = NonNullable<
 >;
 
 export interface GatewayCheckoutRequest {
+  /** Opens Razorpay's window on EMI; other gateways ignore it. */
+  emi?: boolean;
   gateway: CheckoutGateway;
   /** What the window is headed with: the academy's name. */
   name: string;

@@ -8,6 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { API } from "./support/chatFiles";
 import {
   expect,
   expectNoVideo,
@@ -247,33 +248,81 @@ test("a payment found after its window was closed is waited for once, also when 
   await expect(page).toHaveURL(new RegExp(`/learn/${course.slug}`, "u"));
 });
 
-test("a learner pays by EMI: they choose a bank and tenure, and can still pay at once after closing the window", async ({
+/** What the payment window was opened with, besides the order. */
+function windowConfig(page: Page) {
+  return page.evaluate(
+    () =>
+      (window as unknown as { journeyRazorpayConfig: unknown })
+        .journeyRazorpayConfig,
+  );
+}
+
+test("'Pay with EMI' opens the payment window on EMI: after closing it, 'Pay Now' works as ever, and paying by EMI opens the course", async ({
   page,
   academy,
 }) => {
   const course = await academy.createCourse({ price: 12000 });
   await academy.signedInLearner("instalments");
   await openCoursePage(page, course);
+  const emi = pricing(page).getByRole("button", { name: "Pay with EMI" });
+  const emiOnly = {
+    display: {
+      blocks: {
+        emi: { name: "Pay with EMI", instruments: [{ method: "emi" }] },
+      },
+      sequence: ["block.emi"],
+      preferences: { show_default_blocks: false },
+    },
+  };
 
-  await pricing(page)
-    .getByRole("button", { name: /^EMI from ₹/u })
-    .click();
-  const chooser = page.getByRole("dialog", { name: "Pay by EMI" });
-  await chooser.getByRole("radio", { name: /6 months/u }).check();
-  await expect(chooser).toContainText("Choose 6 months in the next window.");
-  await chooser.getByRole("button", { name: "Continue" }).click();
-
-  await expect(paymentWindow(page)).toContainText("EMI only: HDFC credit");
+  await emi.click();
   await expect(paymentWindow(page)).toContainText("Amount: ₹12,000");
+  expect(await windowConfig(page)).toEqual(emiOnly);
   await paymentWindow(page).getByRole("button", { name: "Cancel" }).click();
   await expect(pricing(page)).toContainText(
-    "Pay Now offers the other ways to pay.",
+    "closed before the payment was completed",
   );
 
   await pricing(page).getByRole("button", { name: "Pay Now" }).click();
-  await expect(paymentWindow(page)).not.toContainText("EMI only");
+  await expect(paymentWindow(page)).toBeVisible();
+  expect(await windowConfig(page)).toBeNull();
+  await paymentWindow(page).getByRole("button", { name: "Cancel" }).click();
+
+  await emi.click();
+  await expect(paymentWindow(page)).toBeVisible();
+  expect(await windowConfig(page)).toEqual(emiOnly);
   await paymentWindow(page).getByRole("button", { name: "Pay" }).click();
   await expectWholeCourseOpen(page, course);
+});
+
+test("'Pay with EMI' is offered from ₹1,500, and for rupees only", async ({
+  page,
+  academy,
+}) => {
+  const below = await academy.createCourse({ price: 1499 });
+  const from = await academy.createCourse({ price: 1500 });
+  const dollars = await academy.createCourse({ price: 2000 });
+  await academy.signInAsAdmin();
+  const saved = await page.request.put(`${API}/courses/${dollars.id}/pricing`, {
+    data: { price: 2000, salePrice: 2000, currency: "USD" },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await academy.signedInLearner("emilimits");
+  const emi = pricing(page).getByRole("button", { name: "Pay with EMI" });
+  const payNow = pricing(page).getByRole("button", { name: "Pay Now" });
+
+  await openCoursePage(page, from);
+  await expect(emi).toBeVisible();
+  for (const [course, price] of [
+    [below, "₹1,499"],
+    [dollars, "$2,000"],
+  ] as const) {
+    await openCoursePage(page, course);
+    // The price is in: until then the button's place is only held.
+    await expect(pricing(page)).toContainText(price);
+    await expect(payNow).toBeVisible();
+    await expect(emi).toHaveCount(0);
+  }
 });
 
 test("a free course: 'Enroll for Free' opens every lesson at once, with no payment window", async ({

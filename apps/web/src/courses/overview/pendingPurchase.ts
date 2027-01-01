@@ -22,6 +22,8 @@ export interface PendingPurchase {
   amount?: number;
   /** The coupon applied when the button was pressed. */
   couponCode?: string;
+  /** "Pay with EMI" was the button pressed. */
+  emi?: boolean;
 }
 
 interface StoredPurchase extends PendingPurchase {
@@ -47,6 +49,7 @@ function read(): StoredPurchase | null {
       ...(typeof stored.couponCode === "string"
         ? { couponCode: stored.couponCode }
         : {}),
+      ...(stored.emi === true ? { emi: true } : {}),
     };
   } catch {
     return null;
