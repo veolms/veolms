@@ -94,7 +94,8 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
         onSelectLesson(number);
         onClose?.();
       }}
-      className={`${className} learning-curriculum__lesson ${isActive ? "is-active" : ""} ${!isAvailable ? "cursor-not-allowed opacity-50" : ""}`}
+      // A link's words can be selected by dragging; a button's are not.
+      className={`${className} learning-curriculum__lesson select-none ${isActive ? "is-active" : ""} ${!isAvailable ? "cursor-not-allowed opacity-50" : ""}`}
     >
       {completed ? (
         <span

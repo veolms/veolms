@@ -370,10 +370,24 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             `${LESSON_CARD_REST_SURFACE} [&:not([data-unavailable],[data-offline-missing])]:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]`
       }`}
     >
-      <button
-        type="button"
+      <Main
+        {...(lessonHref
+          ? {
+              href: lessonHref,
+              // A dragged link would be picked up whole: its text is to be
+              // selected instead, as on the button.
+              draggable: false,
+              "aria-disabled": !isAvailable || offlineMissing || undefined,
+              tabIndex: !isAvailable || offlineMissing ? -1 : undefined,
+              // Takes the corners a button gets from the roundness setting.
+              "data-control-radius-surface": "",
+              // A middle click is no `click`: nothing to open offline.
+              onAuxClick: offlineMissing
+                ? (event: MouseEvent<HTMLElement>) => event.preventDefault()
+                : undefined,
+            }
+          : { type: "button", disabled: !isAvailable || offlineMissing })}
         ref={activeLessonRef}
-        disabled={!isAvailable || offlineMissing}
         title={isAvailable ? undefined : "Log in to watch this lecture"}
         aria-current={isActive ? "true" : undefined}
         onPointerEnter={hoverPreload?.onPointerEnter}
@@ -384,7 +398,9 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         onPointerDown={hoverPreload?.onPointerDown}
         onClick={(event: MouseEvent<HTMLElement>) => {
           if (lessonHref) {
-            if (leavesClickToBrowser(event)) return;
+            // A lesson that is not on this device opens nowhere without
+            // internet, in this tab or another.
+            if (!offlineMissing && leavesClickToBrowser(event)) return;
             event.preventDefault();
           }
           // The card's text can be selected like any text; a drag, or a
