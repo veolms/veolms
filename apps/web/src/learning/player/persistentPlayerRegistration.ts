@@ -22,16 +22,23 @@ export const shouldDemoteDetachedPersistentPlayer = ({
 /**
  * Playing the same course that is already in the mini player should expand
  * into the full lesson player instead of leaving a hollow learning page.
+ * Not when another of its lessons was picked: that one is opened.
  */
 export const shouldRestoreMiniPlayerForMatchingCourse = ({
   presentation,
   activeCourseRouteKey,
   requestedCourseRouteKey,
+  activeLesson,
+  pickedLesson,
 }: {
   presentation: LearningPlayerPresentation;
   activeCourseRouteKey?: string | null;
   requestedCourseRouteKey?: string | null;
+  activeLesson?: number;
+  /** The lesson picked in a list; left out, any way into the course. */
+  pickedLesson?: number;
 }) =>
   presentation === "mini" &&
   Boolean(activeCourseRouteKey) &&
-  activeCourseRouteKey === requestedCourseRouteKey;
+  activeCourseRouteKey === requestedCourseRouteKey &&
+  (pickedLesson === undefined || pickedLesson === activeLesson);

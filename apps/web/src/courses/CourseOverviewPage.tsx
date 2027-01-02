@@ -2609,7 +2609,9 @@ function CourseOverviewContent({
     onSelectLesson?.(lessonNumber);
     if (!onNavigatePage) return;
     lessonRowsIntent.open(lessonNumber, (opened) =>
-      onNavigatePage(getCoursePlayerPath(getCourseRouteKey(course), opened)),
+      onNavigatePage(getCoursePlayerPath(getCourseRouteKey(course), opened), {
+        pickedLesson: opened,
+      }),
     );
   };
   const locationHash =
