@@ -653,6 +653,7 @@ export function CoursesPage({
 
   const { settingsWarmed } = useShellWarmUpEffects({
     compactNavigation,
+    isAuthenticated,
     isGuest: !isAuthenticated && !accountStatusUnknown,
     mobileMenuOpen,
     mobileNavigationSheetMounted,

@@ -100,6 +100,30 @@ async function told(ids: readonly string[]) {
     .filter(({ ticketId }) => ids.includes(ticketId));
 }
 
+const settingsAdmin = await signedUpLearner(flow, "ob_settings");
+{
+  const id = crypto.randomUUID();
+  await flow.database
+    .insertInto("roles")
+    .values({ id, name: `settings_${Date.now()}` })
+    .execute();
+  const permission = await flow.database
+    .selectFrom("permissions")
+    .select("id")
+    .where("permission_key", "=", "platform.settings.update")
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("role_permissions")
+    .values({ role_id: id, permission_id: permission.id, effect: "allow" })
+    .execute();
+  await flow.database
+    .insertInto("user_roles")
+    .values({ user_id: settingsAdmin.userId, role_id: id })
+    .execute();
+  // Written past the app, which may have read their roles a moment ago.
+  clearAllCaches();
+}
+
 test("only an admin sets owners, a backup and who is away", async () => {
   const people = { userIds: [owner.userId], backupId: backup.userId };
   assert.equal((await owner.client.get(ROUTE)).status, 200);
@@ -128,30 +152,6 @@ test("only an admin sets owners, a backup and who is away", async () => {
     routes: [{ category: "video", ...people }],
   });
 });
-
-const settingsAdmin = await signedUpLearner(flow, "ob_settings");
-{
-  const id = crypto.randomUUID();
-  await flow.database
-    .insertInto("roles")
-    .values({ id, name: `settings_${Date.now()}` })
-    .execute();
-  const permission = await flow.database
-    .selectFrom("permissions")
-    .select("id")
-    .where("permission_key", "=", "platform.settings.update")
-    .executeTakeFirstOrThrow();
-  await flow.database
-    .insertInto("role_permissions")
-    .values({ role_id: id, permission_id: permission.id, effect: "allow" })
-    .execute();
-  await flow.database
-    .insertInto("user_roles")
-    .values({ user_id: settingsAdmin.userId, role_id: id })
-    .execute();
-  // Written past the app, which may have read their roles a moment ago.
-  clearAllCaches();
-}
 
 test("an admin outside support sets owners, and a stale screen changes nothing", async () => {
   const { client } = settingsAdmin;

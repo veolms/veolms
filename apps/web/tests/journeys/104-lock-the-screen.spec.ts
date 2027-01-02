@@ -195,3 +195,46 @@ test("a locked lesson runs into the next one and stays locked", async ({
   ).toBeVisible();
   expect((await video(page)).playing).toBe(true);
 });
+
+test("with the lessons open beside the video, Settings and the lock both answer", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("screen_lock_lessons");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await watchSideways(page);
+
+  // Paused, the buttons stay on screen.
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  await expect(async () => {
+    if ((await pause.count()) === 0) await tapPicture(page);
+    await pause.tap({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  // Offered once the player knows the phone is sideways: before that, the
+  // lessons open as a sheet and not beside the video.
+  await expect(
+    page.getByRole("button", { name: "Lock the screen" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Open lessons", exact: true })
+    .tap({ timeout: 5_000 });
+  await expect(
+    page.getByRole("button", { name: "Close lessons", exact: true }).first(),
+  ).toBeVisible();
+
+  // A tap on the middle of Settings, as a finger does it.
+  await page
+    .getByRole("button", { name: "Settings", exact: true })
+    .tap({ timeout: 5_000 });
+  await expect(page.getByText("Playback speed").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page
+    .getByRole("button", { name: "Lock the screen" })
+    .tap({ timeout: 5_000 });
+  await expect(
+    page.getByRole("button", { name: "Unlock the screen" }),
+  ).toBeVisible();
+});

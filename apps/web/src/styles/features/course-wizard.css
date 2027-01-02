@@ -106,6 +106,12 @@
     box-sizing: border-box !important;
   }
 
+  /* The editor's frame already leaves the 8px at the sides. */
+  .courses-main:has([data-course-wizard]) [data-offline-line],
+  :root[data-course-wizard-active="true"] .courses-main [data-offline-line] {
+    margin-inline: 0;
+  }
+
   [data-course-wizard] {
     display: flex !important;
     flex-direction: column !important;
