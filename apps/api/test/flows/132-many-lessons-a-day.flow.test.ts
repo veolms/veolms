@@ -56,7 +56,9 @@ await test("the 101st different lesson in a day is written down, and not before"
 
   await open(101);
   assert.deepEqual(written, [{ userId, lessonsInHour: 12, lessonsInDay: 101 }]);
-  await open(101, true);
+  // More of them the same day adds no line.
+  await open(102);
+  await open(101);
   assert.equal(written.length, 1);
 });
 

@@ -10,7 +10,7 @@ const TOKEN_RENEWAL_SLACK_SECONDS = 30;
 /**
  * More different lessons in a day than this is written in the server's log:
  * it may be an account that is shared, or that copies a course. Nobody is
- * refused or told.
+ * refused or told. Lessons only made ready (pointed at in the list) count.
  */
 const MANY_LESSONS_A_DAY = 100;
 
@@ -24,6 +24,8 @@ export function createLessonPlaybackRecorder({
 }: {
   database: Kysely<Database>;
 }) {
+  /** What was last written of an account: the day and how many hundreds. */
+  const written = new Map<string, string>();
   return {
     async record(
       input: {
@@ -59,13 +61,18 @@ export function createLessonPlaybackRecorder({
         input.userId,
       );
       if (lessons.day > MANY_LESSONS_A_DAY) {
+        // Once a day for each hundred, not for every lesson after it.
+        const day = new Date().toISOString().slice(0, 10);
+        const line = `${day} ${Math.floor((lessons.day - 1) / MANY_LESSONS_A_DAY)}`;
+        if (written.get(input.userId) === line) return;
+        written.set(input.userId, line);
         logger?.warn(
           {
             userId: input.userId,
             lessonsInHour: lessons.hour,
             lessonsInDay: lessons.day,
           },
-          "An account opened many different lessons in a day.",
+          "An account was given the videos of many different lessons in a day.",
         );
       }
     },
