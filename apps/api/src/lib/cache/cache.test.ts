@@ -302,7 +302,7 @@ await test("a value to be kept is read on the boss, not this server's copy", asy
 
 /** Moves the clock entry ages are measured on. */
 function mockClock(t: TestContext) {
-  let now = performance.now();
+  let now = Math.ceil(performance.now()); // whole: ages come out exact
   t.mock.method(performance, "now", () => now);
   return (ms: number) => {
     now += ms;
