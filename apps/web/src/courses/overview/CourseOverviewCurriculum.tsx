@@ -440,7 +440,7 @@ function CurriculumSectionRow({
 
 interface CourseOverviewCurriculumProps {
   courseSections: CourseSection[];
-  openSections: Set<number>;
+  openSections: ReadonlySet<number>;
   onToggleSection: (index: number) => void;
   /** Opens the first `count` sections (the ones on the page). */
   onExpandAll: (count: number) => void;
@@ -462,8 +462,10 @@ interface CourseOverviewCurriculumProps {
   totalSections?: number;
   /** Whether `courseSections` holds every section. */
   sectionsComplete?: boolean;
-  /** Asks for the sections not yet here. */
-  onRequestAllSections?: () => void;
+  /** Whether every section is shown, not only the first few. */
+  showingAllSections: boolean;
+  /** Shows every section (the page gets those not yet here), or the first. */
+  onShowAllSections: (all: boolean) => void;
   /**
    * On a page selling part of the course (a partial access link): the
    * sections it opens. Each section is marked included or not.
@@ -485,7 +487,8 @@ export function CourseOverviewCurriculum({
   onEdit,
   totalSections,
   sectionsComplete = true,
-  onRequestAllSections,
+  showingAllSections,
+  onShowAllSections,
   includedSectionIds,
 }: CourseOverviewCurriculumProps) {
   const sectionCount = Math.max(courseSections.length, totalSections ?? 0);
@@ -513,7 +516,6 @@ export function CourseOverviewCurriculum({
   }, [prefetchAllSections]);
   // Whether the last change was to every section at once (see `animate`).
   const [changedTogether, setChangedTogether] = useState(false);
-  const [showingAllSections, setShowingAllSections] = useState(false);
   const sectionsCut =
     !showingAllSections && sectionCount > SECTIONS_SHOWN_IN_FULL;
   const shownSections = sectionsCut
@@ -658,13 +660,12 @@ export function CourseOverviewCurriculum({
           {...curriculumIntent}
           onClick={(event) => {
             if (!showingAllSections) {
-              onRequestAllSections?.();
-              setShowingAllSections(true);
+              onShowAllSections(true);
               return;
             }
             const button = event.currentTarget;
             const topBefore = button.getBoundingClientRect().top;
-            flushSync(() => setShowingAllSections(false));
+            flushSync(() => onShowAllSections(false));
             const shrunkBy = topBefore - button.getBoundingClientRect().top;
             if (shrunkBy > 0) {
               scrollApplicationTo({
