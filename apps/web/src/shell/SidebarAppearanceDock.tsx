@@ -1,9 +1,4 @@
-import {
-  Suspense,
-  type RefObject,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { type RefObject, type Dispatch, type SetStateAction } from "react";
 import type {
   CSSProperties,
   MouseEvent as ReactMouseEvent,
@@ -27,7 +22,11 @@ import type {
 } from "../settings/settingsPreferences";
 import type { ReadingModeColors } from "../reading-mode/readingModePreferences";
 import type { ReadingModePreferences } from "../reading-mode/readingModePreferences";
-import { ReadingModeQuickMenu } from "./academyLazyPages";
+import { PartOnTap } from "../lib/lazy-part";
+import {
+  loadReadingModeQuickMenu,
+  ReadingModeQuickMenu,
+} from "./academyLazyPages";
 import { SIDEBAR_DOCK_CLASS } from "./academyShellClasses";
 import type {
   AppearanceOption,
@@ -60,6 +59,7 @@ export interface SidebarAppearanceDockProps {
   finishDockLongPress: (event: ReactPointerEvent<HTMLElement>) => void;
   paletteTriggerRef: RefObject<HTMLButtonElement | null>;
   setReadingModeMenu: Dispatch<SetStateAction<"desktop" | "mobile" | null>>;
+  setNotice: (message: string) => void;
   setPaletteMenuSource: Dispatch<SetStateAction<"appearance" | "theme">>;
   setPaletteMenu: Dispatch<SetStateAction<boolean>>;
   startAppearanceSwipe: (
@@ -132,6 +132,7 @@ export function SidebarAppearanceDock({
   finishDockLongPress,
   paletteTriggerRef,
   setReadingModeMenu,
+  setNotice,
   setPaletteMenuSource,
   setPaletteMenu,
   startAppearanceSwipe,
@@ -442,7 +443,15 @@ export function SidebarAppearanceDock({
         );
       })}
       {readingModeMenu === "desktop" && (
-        <Suspense fallback={null}>
+        <PartOnTap
+          open
+          load={loadReadingModeQuickMenu}
+          needsInternet="This menu needs the internet."
+          onNotLoaded={(message) => {
+            setReadingModeMenu(null);
+            setNotice(message);
+          }}
+        >
           <ReadingModeQuickMenu
             id="desktop-reading-mode-quick-settings"
             className={
@@ -453,7 +462,7 @@ export function SidebarAppearanceDock({
             preferences={readingModePreferences}
             onChange={updateReadingMode}
           />
-        </Suspense>
+        </PartOnTap>
       )}
       {paletteMenu && (
         <AcademyPaletteMenu
