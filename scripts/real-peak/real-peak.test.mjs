@@ -20,16 +20,18 @@ test("the sound is added, and no number is above today's", () => {
   const files = {
     "master.m3u8": `#EXTM3U
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="sound.m3u8"
-#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH=5000000,RESOLUTION=1920x1080
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="b",URI="better.m3u8"
+#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO="a"
 high.m3u8
-#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360
+#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,AUDIO="a"
 low.m3u8
 `,
     "sound.m3u8": list("s"),
+    "better.m3u8": list("b"),
     "high.m3u8": list("h"),
     "low.m3u8": list("l"),
   };
-  const bytes = { s: 25_000, h: 200_000, l: 200_000 };
+  const bytes = { s: 25_000, b: 900_000, h: 200_000, l: 200_000 };
   const found = qualities(
     (name) => files[name],
     (name) => bytes[name[0]],
@@ -40,5 +42,22 @@ low.m3u8
       [1080, 5_000_000, 900_000],
       [360, 500_000, 500_000],
     ],
+  );
+});
+
+test("no number is given where none can be worked out", () => {
+  const two = [
+    { seconds: 4, bytes: 9 },
+    { seconds: 4, bytes: 9 },
+  ];
+  assert.throws(() => peakAndMean(two, 2), /target duration/u);
+  assert.throws(() => peakAndMean(two, Number.NaN), /target duration/u);
+  assert.throws(
+    () =>
+      qualities(
+        () => "#EXT-X-STREAM-INF:RESOLUTION=640x360\nlow.m3u8\n",
+        () => 1,
+      ),
+    /no BANDWIDTH/u,
   );
 });

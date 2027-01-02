@@ -45,6 +45,9 @@ export function peakAndMean(pieces, target) {
       if (seconds >= target * 0.5) peak = Math.max(peak, (bytes * 8) / seconds);
     }
   }
+  if (!(peak > 0)) {
+    throw new Error("No run of pieces fits the playlist's target duration.");
+  }
   const all = (key) => pieces.reduce((sum, piece) => sum + piece[key], 0);
   return { peak, mean: (all("bytes") * 8) / all("seconds") };
 }
@@ -61,20 +64,28 @@ export function qualities(read, size) {
     return peakAndMean(pieces, target);
   };
   const lines = read("master.m3u8").split("\n");
-  const sounds = lines
-    .filter((line) => /^#EXT-X-MEDIA:.*TYPE=AUDIO/u.test(line))
-    .map((line) => /URI="([^"]+)"/u.exec(line)?.[1])
-    .filter(Boolean)
-    .map(measure);
-  const sound = {
-    peak: Math.max(0, ...sounds.map((each) => each.peak)),
-    mean: Math.max(0, ...sounds.map((each) => each.mean)),
+  /** The heaviest sound a quality can be played with: its own group's. */
+  const soundOf = (group) => {
+    const found = lines
+      .filter((line) => /^#EXT-X-MEDIA:.*TYPE=AUDIO/u.test(line))
+      .filter((line) => /GROUP-ID="([^"]*)"/u.exec(line)?.[1] === group)
+      .map((line) => /URI="([^"]+)"/u.exec(line)?.[1])
+      .filter(Boolean)
+      .map(measure);
+    return {
+      peak: Math.max(0, ...found.map((each) => each.peak)),
+      mean: Math.max(0, ...found.map((each) => each.mean)),
+    };
   };
   return lines.flatMap((line, index) => {
     if (!line.startsWith("#EXT-X-STREAM-INF:")) return [];
     const list = lines.slice(index + 1).find((each) => each && each[0] !== "#");
     const today = Number(/[:,]BANDWIDTH=(\d+)/u.exec(line)?.[1]);
+    if (!(today > 0)) {
+      throw new Error(`${list.trim()}: the playlist gives no BANDWIDTH.`);
+    }
     const picture = measure(list.trim());
+    const sound = soundOf(/[:,]AUDIO="([^"]*)"/u.exec(line)?.[1]);
     const peak = Math.ceil(picture.peak + sound.peak);
     return {
       height: Number(/RESOLUTION=\d+x(\d+)/u.exec(line)?.[1]),
@@ -104,7 +115,8 @@ if (import.meta.filename === process.argv[1]) {
       "today (kbit/s)": Math.round(today / 1000),
       "real peak": Math.round(peak / 1000),
       mean: Math.round(mean / 1000),
-      "number to give": Math.round(number / 1000),
+      "number to give (bit/s)": number,
+      note: peak > today ? "today's number is below the real peak" : "",
     })),
   );
 }
