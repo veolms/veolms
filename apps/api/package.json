@@ -19,6 +19,7 @@
     "check:deployment": "node --env-file-if-exists=../../.env src/cli/check-deployment.ts",
     "code-check:parity": "node src/cli/code-check-parity.ts",
     "user:mfa-reset": "node --env-file-if-exists=../../.env src/cli/mfa-reset.ts",
+    "video:learner-code": "node --env-file-if-exists=../../.env src/cli/video-learner-code.ts",
     "encryption-key:rotate": "node --env-file-if-exists=../../.env src/cli/rotate-encryption-key.ts",
     "import:youtube": "node --env-file-if-exists=../../.env src/cli/import-youtube.ts",
     "import:course-manifest": "node --env-file-if-exists=../../.env src/cli/import-course-manifest.ts",
