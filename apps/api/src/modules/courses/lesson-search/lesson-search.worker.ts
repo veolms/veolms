@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
@@ -43,9 +45,11 @@ export async function readNewSubtitles(
         missing.push(track.id);
         continue;
       }
-      const version = `${head.contentLength} ${head.etag}`;
-      if (version === track.search_read_version) {
-        await repo.markRead(database, track.id, version, nextCheck);
+      const unchanged = (version: string) =>
+        version === track.search_read_version;
+      const stored = head.etag ? `${head.contentLength} ${head.etag}` : null;
+      if (stored && unchanged(stored)) {
+        await repo.markRead(database, track.id, stored, nextCheck);
         continue;
       }
       const vtt = await readText(
@@ -55,6 +59,13 @@ export async function readNewSubtitles(
       );
       if (vtt === null) {
         missing.push(track.id);
+        continue;
+      }
+      // Without an ETag only the words themselves tell a replaced file.
+      const version =
+        stored ?? `sha256 ${createHash("sha256").update(vtt).digest("hex")}`;
+      if (unchanged(version)) {
+        await repo.markRead(database, track.id, version, nextCheck);
         continue;
       }
       const pieces = cutIntoPieces(vttToLines(vtt));

@@ -17,7 +17,7 @@ export interface LessonSubtitleTable {
   updated_at: Date;
   /** The lesson search: the file it last looked at; another one is read at once. */
   search_checked_key: string | null;
-  /** Size and ETag of the file whose words it holds: the same name may get new words. */
+  /** Size and ETag (or a hash) of the file whose words it holds: the same name may get new words. */
   search_read_version: string | null;
   /** The same file is looked at again from then on. */
   search_check_at: Date | null;
