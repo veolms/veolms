@@ -55,6 +55,8 @@ export interface CourseOptions {
     description?: string;
     preview?: boolean;
     published?: boolean;
+    /** Which section it is in, from 1, the first when left out. In order. */
+    section?: number;
     video?: "ready" | "processing" | "queued" | "none";
   }[];
 }
