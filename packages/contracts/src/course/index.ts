@@ -7,3 +7,4 @@ export * from "./course-access.ts";
 export * from "./access-period.ts";
 export * from "./lesson-notes.ts";
 export * from "./lesson-note-quiz.ts";
+export * from "./lesson-search.ts";

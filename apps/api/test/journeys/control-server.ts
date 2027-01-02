@@ -17,6 +17,7 @@
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
  *   POST /unpublished-lessons      staff unpublish a lesson
+ *   POST /subtitles                the caption script publishes a lesson's subtitles, and they are read for the search
  *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
  *   POST /note-quizzes             staff write a quiz and publish it, attached to no lesson (a note's quiz)
  *   POST /quiz-removals            staff delete a quiz (a note that used it keeps its block)
@@ -59,6 +60,7 @@ import {
 } from "../flows/setup/flow-courses.ts";
 import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
 import { config } from "../../src/config.ts";
+import { readNewSubtitles } from "../../src/modules/courses/lesson-search/lesson-search.worker.ts";
 import { createNotificationProcessor } from "../../src/modules/notifications/index.ts";
 import { listWorkshopAudienceUserIds } from "../../src/modules/workshops/workshop-audience.ts";
 import { totpCode } from "../flows/setup/flow-mfa.ts";
@@ -780,6 +782,33 @@ export function startControlServer(
       if (saved.status !== 200) {
         throw new Error(`Unpublishing the lesson answered ${saved.status}`);
       }
+      return { ok: true };
+    },
+
+    "POST /subtitles": async (_url, request) => {
+      const { lessonId, mediaId, language, vtt } = await readJson(request);
+      const key = `protected/transcoded/${mediaId}/captions/${language}.vtt`;
+      flow.storage.put(key, Buffer.from(vtt), "text/vtt");
+      await flow.database
+        .insertInto("lesson_subtitles")
+        .values({
+          id: crypto.randomUUID(),
+          lesson_id: lessonId,
+          media_asset_id: mediaId,
+          language,
+          label: language,
+          kind: "captions",
+          storage_key: key,
+          source: "made-up",
+          created_at: new Date(),
+          updated_at: new Date(),
+        })
+        .execute();
+      await readNewSubtitles({
+        database: flow.database,
+        services: flow.services,
+        logger: flow.app.log,
+      });
       return { ok: true };
     },
 
