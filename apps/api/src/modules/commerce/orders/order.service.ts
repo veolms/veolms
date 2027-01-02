@@ -20,6 +20,7 @@ import {
 } from "../../students/index.ts";
 import { createCache } from "@veolms/api-core";
 import { getAcademyId } from "../../auth/index.ts";
+import * as emiRepo from "../emi/emi.repository.ts";
 import * as orderRepo from "./order.repository.ts";
 import * as adminRepo from "./admin-orders.repository.ts";
 import {
@@ -254,6 +255,10 @@ export function createOrderService({
         sumProcessedRefundsByOrderIds(database, [order.id]),
       ]);
 
+    const emi = (await emiRepo.listOrderEmis(database, [order.id])).get(
+      order.id,
+    );
+
     if (scope.type === "user") {
       const [learnerOrder] = await withRefundOptions(
         scope.id,
@@ -261,18 +266,21 @@ export function createOrderService({
           toLearnerOrder(order, items, payments[0], refunded.get(order.id)),
         ]),
       );
-      return learnerOrder!;
+      return { ...learnerOrder!, ...(emi ? { emi } : {}) };
     }
 
     const avatarUrls = await resolveAvatarUrls(users);
-    return toAdminOrder(order, items, {
-      user: users[0],
-      avatarUrl: avatarUrls.get(order.user_id) ?? null,
-      couponCode: coupons[0]?.code,
-      payment: payments[0],
-      refundWaiting: refundWaiting.has(order.id),
-      refundedAmount: refunded.get(order.id),
-    });
+    return {
+      ...toAdminOrder(order, items, {
+        user: users[0],
+        avatarUrl: avatarUrls.get(order.user_id) ?? null,
+        couponCode: coupons[0]?.code,
+        payment: payments[0],
+        refundWaiting: refundWaiting.has(order.id),
+        refundedAmount: refunded.get(order.id),
+      }),
+      ...(emi ? { emi } : {}),
+    };
   }
 
   /** Same avatar the student screens show, resolved for a page of buyers. */
@@ -454,6 +462,12 @@ export function createOrderService({
       itemsByOrderId.set(item.order_id, list);
     }
 
+    const emis = await emiRepo.listOrderEmis(database, orderIds);
+    const emiOf = (orderId: string) => {
+      const emi = emis.get(orderId);
+      return emi ? { emi } : {};
+    };
+
     // One row per order (see listPaymentsForOrders).
     const paymentsByOrderId = new Map(payments.map((p) => [p.order_id, p]));
 
@@ -462,14 +476,15 @@ export function createOrderService({
         orders: await withRefundOptions(
           scope.id,
           await withThumbnails(
-            pageRows.map((order) =>
-              toLearnerOrder(
+            pageRows.map((order) => ({
+              ...toLearnerOrder(
                 order,
                 itemsByOrderId.get(order.id) ?? [],
                 paymentsByOrderId.get(order.id),
                 refunded.get(order.id),
               ),
-            ),
+              ...emiOf(order.id),
+            })),
           ),
         ),
         nextCursor,
@@ -481,8 +496,8 @@ export function createOrderService({
     const avatarUrls = await resolveAvatarUrls(users);
 
     return {
-      orders: pageRows.map((order) =>
-        toAdminOrder(order, itemsByOrderId.get(order.id) ?? [], {
+      orders: pageRows.map((order) => ({
+        ...toAdminOrder(order, itemsByOrderId.get(order.id) ?? [], {
           user: usersById.get(order.user_id),
           avatarUrl: avatarUrls.get(order.user_id) ?? null,
           couponCode: order.coupon_id
@@ -492,7 +507,8 @@ export function createOrderService({
           refundWaiting: refundWaiting.has(order.id),
           refundedAmount: refunded.get(order.id),
         }),
-      ),
+        ...emiOf(order.id),
+      })),
       nextCursor,
     };
   }

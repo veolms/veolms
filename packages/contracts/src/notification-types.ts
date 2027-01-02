@@ -40,7 +40,12 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
     "quiz.attempt.passed",
     "quiz.attempt.failed_final",
   ],
-  purchases: ["purchase.completed", "payment.failed", "refund.completed"],
+  purchases: [
+    "purchase.completed",
+    "payment.failed",
+    "refund.completed",
+    "emi.due",
+  ],
   // In the app only: someone @mentioned you in a chat group.
   // "chat.message": a new chat message, sent as a phone push only (the
   // chat itself is the in-app view). Turning it off for `push` silences

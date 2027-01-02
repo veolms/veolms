@@ -50,7 +50,7 @@ export const startedAccess: RawBuilder<StartedAccess | null> = sql`case
       'sectionIds', (
         select to_jsonb(access.section_ids)
         from access_grants access
-        where new.source = 'linked_course'
+        where (new.source = 'linked_course' or access.source = 'emi')
           and access.user_id = new.user_id
           and access.course_id = new.course_id
       )
@@ -69,12 +69,12 @@ end`;
 export const upgradedAccess: RawBuilder<StartedAccess | null> = sql`case
   when old.status = 'active'
     and (old.valid_until is null or old.valid_until > now())
-    and old.source = 'linked_course'
+    and old.source in ('linked_course', 'emi')
     and old.section_ids is not null
     and new.status = 'active'
     and (new.valid_until is null or new.valid_until > now())
     -- Another source opens all of it, whatever the row still names.
-    and (new.source <> 'linked_course' or new.section_ids is null)
+    and (new.source not in ('linked_course', 'emi') or new.section_ids is null)
   then (
     select jsonb_build_object(
       'userId', new.user_id,

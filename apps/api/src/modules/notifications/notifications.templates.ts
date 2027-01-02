@@ -443,6 +443,12 @@ export function renderNotificationTemplate(
         body: `${formatMoney(numberValue(data, "amount"), { currency: stringValue(data, "currency") })} was refunded for order ${stringValue(data, "orderNumber")}.`,
       };
       break;
+    case "emi.due":
+      inApp = {
+        title: `EMI ${numberValue(data, "number")} of ${numberValue(data, "of")} is due`,
+        body: `Pay ${formatMoney(numberValue(data, "amount"), { currency: "INR" })} for ${stringValue(data, "courseTitle")} to open your next lessons. What you have already opened stays open.`,
+      };
+      break;
     case "video.processing_completed":
       inApp = {
         title: "Video processing completed",

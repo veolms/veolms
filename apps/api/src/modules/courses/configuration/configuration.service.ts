@@ -197,6 +197,9 @@ export function createConfigurationService({
         sale_price: salePrice,
         ...(canStoreBadge ? { show_discount_badge: showDiscountBadge } : {}),
         linked_only: linkedOnly,
+        ...(updates.emiParts === undefined
+          ? {}
+          : { emi_parts: updates.emiParts }),
         international_currency: international?.currency ?? null,
         international_price_minor: international?.priceMinor ?? null,
         international_sale_price_minor: international?.salePriceMinor ?? null,
@@ -235,6 +238,7 @@ export function createConfigurationService({
       sale_price: salePrice,
       show_discount_badge: showDiscountBadge,
       linked_only: linkedOnly,
+      emi_parts: updates.emiParts ?? existing?.emi_parts ?? 3,
       international_currency: international?.currency ?? null,
       international_price_minor: international?.priceMinor ?? null,
       international_sale_price_minor: international?.salePriceMinor ?? null,

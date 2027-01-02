@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { ArrowUpRightIcon as ArrowUpRight } from "@phosphor-icons/react/ArrowUpRight";
+import { CalendarDotsIcon as CalendarDots } from "@phosphor-icons/react/CalendarDots";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { StackIcon as Stack } from "@phosphor-icons/react/Stack";
 import { buttonClassName } from "../../../components/Button";
+import { ChoiceButtons } from "../../../components/lesson-editor/ChoiceButtons";
 import { IconTile } from "../../../components/lesson-editor/IconTile";
 import type { TileColour } from "../../../components/lesson-editor/partIdentity";
 import { Switch } from "../../../home-page-settings/homePageSettingsControls";
@@ -55,6 +57,8 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+import type { EmiPartCount } from "../../course-editor/pricingState";
+
 /** What the "Linked courses" row says while closed. */
 function useLinkedSummary(courseId: string | null, reads: boolean): string {
   const query = useLinkedCourses(courseId, { enabled: reads });
@@ -89,6 +93,9 @@ export function MoreWaysToSell({
   linkedOnly,
   onLinkedOnlyChange,
   linkedOnlyStatus,
+  emiParts,
+  onEmiPartsChange,
+  emiStatus,
   readsSellRows = true,
   couponsHref,
 }: {
@@ -97,6 +104,10 @@ export function MoreWaysToSell({
   onLinkedOnlyChange: (checked: boolean) => void;
   /** "Save failed" beside "Linked course only" when its save failed. */
   linkedOnlyStatus?: ReactNode;
+  emiParts: EmiPartCount;
+  onEmiPartsChange: (emiParts: EmiPartCount) => void;
+  /** "Save failed" beside "EMI" when its save failed. */
+  emiStatus?: ReactNode;
   /**
    * The person may change this course's price: only then are its linked
    * courses and partial access read (they answer 403 otherwise).
@@ -137,6 +148,27 @@ export function MoreWaysToSell({
           onChange={onLinkedOnlyChange}
           label="Linked course only"
           className={SWITCH_PHONE_TOUCH}
+        />
+      </SellRow>
+      <SellRow
+        colour="green"
+        icon={CalendarDots}
+        name="EMI"
+        status={emiStatus}
+        line="No interest. Each EMI opens its share of the lessons."
+      >
+        <ChoiceButtons
+          label="EMI"
+          value={emiParts === 0 ? "off" : emiParts === 2 ? "2" : "3"}
+          onChange={(value) =>
+            onEmiPartsChange(value === "2" ? 2 : value === "3" ? 3 : 0)
+          }
+          options={[
+            { value: "off", label: "Off" },
+            { value: "2", label: "2 EMIs" },
+            { value: "3", label: "3 EMIs" },
+          ]}
+          touchSize
         />
       </SellRow>
       <ClosedSettingsSection

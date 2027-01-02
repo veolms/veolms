@@ -54,6 +54,8 @@ export interface CourseOptions {
     preview?: boolean;
     published?: boolean;
     video?: "ready" | "processing" | "queued" | "none";
+    /** Which section it is in, 1 onwards; a course has one unless said. */
+    section?: number;
   }[];
 }
 

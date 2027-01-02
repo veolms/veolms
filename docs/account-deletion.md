@@ -29,7 +29,7 @@ The audit entry `student.deleted` says which admin did it, when, and the numbers
 
 Moved to a new nameless account (see below). Amounts, dates, tax, currency, refunds and the payment company's own numbers stay.
 
-`orders.user_id`, `credit_notes.user_id`, `coupon_redemptions.user_id`, `order_item_courses.user_id`, `refund_requests.user_id`, `manual_payment_requests.user_id`
+`orders.user_id`, `emi_plans.user_id`, `credit_notes.user_id`, `coupon_redemptions.user_id`, `order_item_courses.user_id`, `refund_requests.user_id`, `manual_payment_requests.user_id`
 
 ### Emptied on what is kept
 

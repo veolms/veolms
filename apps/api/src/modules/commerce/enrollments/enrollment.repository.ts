@@ -77,7 +77,7 @@ export async function listEnrolledCoursesForUser(
   // sections) is measured against those sections only.
   const inScope = (sectionColumn: string) =>
     sql<boolean>`(
-      g.source is distinct from 'linked_course'
+      coalesce(g.source, '') not in ('linked_course', 'emi')
       or g.section_ids is null
       or ${sql.ref(sectionColumn)} = any(g.section_ids)
     )`;

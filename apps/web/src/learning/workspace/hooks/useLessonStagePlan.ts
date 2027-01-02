@@ -93,6 +93,8 @@ export interface UseLessonStagePlanArgs {
   stageLesson: CourseLesson | undefined;
   lessonDescriptionState: LessonDescriptionState;
   retryLessonDescription: () => void;
+  /** Paying by EMI: set when the open lesson waits for one. */
+  emiLock?: { part: number; next: number; status?: string | null } | null;
 }
 
 export interface UseLessonStagePlanResult {
@@ -150,6 +152,7 @@ export function useLessonStagePlan({
   stageLesson,
   lessonDescriptionState,
   retryLessonDescription,
+  emiLock,
 }: UseLessonStagePlanArgs): UseLessonStagePlanResult {
   const lessonStagePlan = useMemo(() => {
     const course = courseOverview?.course;
@@ -187,8 +190,9 @@ export function useLessonStagePlan({
     selectedLessonQuizAttached,
     showingQuiz,
   ]);
-  const requestsLessonPlayback = lessonStagePlan.requestsPlayback;
-  const requestsLessonAudio = lessonStagePlan.requestsAudio;
+  // A lesson that waits for an EMI asks for nothing to play.
+  const requestsLessonPlayback = !emiLock && lessonStagePlan.requestsPlayback;
+  const requestsLessonAudio = !emiLock && lessonStagePlan.requestsAudio;
   const audioLink = useLessonAudioLink(
     requestsLessonAudio ? courseOverview?.course?.id : undefined,
     requestsLessonAudio &&
@@ -301,9 +305,34 @@ export function useLessonStagePlan({
     return () => window.removeEventListener("online", retryPlaybackBootstrap);
   }, [failedOffline, retryPlaybackBootstrap]);
 
+  // A lock is not explained until it is known whose it is: a learner paying
+  // by EMI is never told to get the course they are part way through. The
+  // loader stands until the access answer, and the lesson list it is read
+  // against, say which EMI opens the lesson.
+  const emiPlan = courseAccessQuery.data?.emiPlan;
+  const lockUnexplained =
+    isAuthenticated &&
+    !emiLock &&
+    (courseAccessQuery.isPending ||
+      courseAccessQuery.isFetching ||
+      Boolean(emiPlan && emiPlan.paid < emiPlan.parts.length));
+  const refusedUnexplained =
+    lockUnexplained &&
+    (playbackBootstrapError?.status === 403 ||
+      audioLink.failure?.status === 403);
+
   const playbackAccessError = useMemo<
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {
+    if (emiLock) {
+      return {
+        kind: "access",
+        title: `Opens with EMI ${emiLock.part}`,
+        message: emiLock.status ?? `Opens with EMI ${emiLock.part}`,
+        actionLabel: `Pay EMI ${emiLock.next}`,
+        onAction: onUnlockCourse,
+      };
+    }
     if (courseUnavailable === "no-lessons") {
       return {
         kind: "retry",
@@ -348,6 +377,7 @@ export function useLessonStagePlan({
       actionLabel: "Log in",
       onAction: onOpenLogin,
     } as const;
+    if (refusedUnexplained) return null;
     // A learner holding part of the course is told this lesson is in the
     // rest of it.
     const holdsPart = Boolean(courseAccessQuery.data?.openSectionIds?.length);
@@ -384,6 +414,9 @@ export function useLessonStagePlan({
       );
       // The loader stands in meanwhile; see `lessonTextPending`.
       if (stage.kind === "pending") return null;
+      if (lockUnexplained && (stage.kind === "locked" || "article" in stage)) {
+        return null;
+      }
       if (stage.kind === "locked") {
         return stage.reason === "login" ? loginPrompt : accessPrompt;
       }
@@ -469,7 +502,10 @@ export function useLessonStagePlan({
     isAuthenticated,
     courseOverview?.course?.id,
     courseUnavailable,
+    emiLock,
     lessonDescriptionState,
+    lockUnexplained,
+    refusedUnexplained,
     onUnlockCourse,
     onOpenLogin,
     playbackBootstrapError,
@@ -501,10 +537,11 @@ export function useLessonStagePlan({
     !audioLink.source &&
     !audioLink.failure;
   const playbackBootstrapPending = Boolean(
-    protectedPlayback &&
-    requestsLessonPlayback &&
-    !playbackBootstrap &&
-    !playbackBootstrapError,
+    refusedUnexplained ||
+    (protectedPlayback &&
+      requestsLessonPlayback &&
+      !playbackBootstrap &&
+      !playbackBootstrapError),
   );
   // A video that could not be prepared is an incident too: the learner
   // sees "Something went wrong" (or "This is taking a while") where the
