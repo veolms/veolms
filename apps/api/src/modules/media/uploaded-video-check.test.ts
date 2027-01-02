@@ -1,4 +1,4 @@
-import { after, before, test } from "node:test";
+import { after, before, test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -113,6 +113,10 @@ const ANSWERS: Record<string, { out?: unknown; err?: string }> = {
     err: "[asf @ 0x1] Format not on whitelist 'mov,mp4'\nx: Invalid argument",
   },
 };
+
+// The stand-in for ffprobe below is a script, which Windows does not start as
+// a program. There these tests are left to GitHub, which runs them on Linux.
+const test = process.platform === "win32" ? nodeTest.skip : nodeTest;
 
 let folder = "";
 const ffprobeBefore = process.env["FFPROBE_PATH"];
