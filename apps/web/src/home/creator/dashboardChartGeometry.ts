@@ -164,7 +164,11 @@ export function getActivityTooltipPosition(
   };
 }
 
-export function formatActivityTooltipDate(date: string) {
+/**
+ * A bar lasts until the next one starts, seven to nine hours when the clocks
+ * change in it; the last ends at midnight.
+ */
+export function formatActivityTooltipDate(date: string, nextDate?: string) {
   const value = new Date(date);
   const dateFormatter = new Intl.DateTimeFormat(undefined, {
     month: "short",
@@ -174,7 +178,9 @@ export function formatActivityTooltipDate(date: string) {
     hour: "numeric",
     minute: "2-digit",
   });
-  const end = new Date(value.getTime() + 8 * 60 * 60 * 1000);
+  const end = nextDate
+    ? new Date(nextDate)
+    : new Date(value.getFullYear(), value.getMonth(), value.getDate() + 1);
   const startDate = dateFormatter.format(value);
   const endDate = dateFormatter.format(end);
 

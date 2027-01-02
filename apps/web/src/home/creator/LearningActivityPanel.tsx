@@ -112,8 +112,7 @@ export function LearningActivityPanel({
             </li>
           </ul>
           <p className="creator-panel-info-note">
-            Buckets are created from UTC timestamps and displayed in your
-            device-local time.
+            Days start at midnight in your device&apos;s time zone.
           </p>
         </>
       }

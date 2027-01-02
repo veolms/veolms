@@ -317,7 +317,7 @@ export default function CoursesTab({
 
       <ChartSection
         title="Enrollments Over Time"
-        description="New enrollments per UTC day, every source"
+        description="New enrollments per day, every source"
       >
         <TrendChart
           data={toChartData(courses.dailyEnrollments)}

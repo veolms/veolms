@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { courseSchema } from "./course/course.ts";
+import { timeZoneSchema } from "./learning-goals.ts";
 
 export const dashboardRangeSchema = z.enum(["7d", "30d", "3m", "1y"]);
 export type DashboardRange = z.infer<typeof dashboardRangeSchema>;
 
 export const dashboardQuerySchema = z.object({
   range: dashboardRangeSchema.default("30d"),
+  /** Whose midnight starts a day and a month: "Asia/Kolkata". */
+  timeZone: timeZoneSchema.default("UTC"),
 });
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
 
@@ -37,7 +40,10 @@ const dashboardLearningActivityMetricSchema = z.strictObject({
   value: z.number().nonnegative(),
 });
 
-/** One UTC 8-hour window; `start` is its inclusive lower bound. */
+/**
+ * Eight hours of a day in the asked time zone; `start` is its inclusive
+ * lower bound.
+ */
 const dashboardEnrollmentActivityBucketSchema = z.strictObject({
   start: z.iso.datetime(),
   value: z.number().int().nonnegative(),
