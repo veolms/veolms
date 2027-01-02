@@ -161,7 +161,8 @@
         "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts",
         "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts",
         "apps/web/tests/journeys/115-lesson-word-search.spec.ts",
-        "apps/web/tests/journeys/116-lesson-opens-at-a-minute.spec.ts"
+        "apps/web/tests/journeys/116-lesson-opens-at-a-minute.spec.ts",
+        "apps/web/tests/journeys/117-scroll-button-place.spec.ts"
       ]
     },
     {
