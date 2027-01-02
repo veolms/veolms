@@ -81,7 +81,7 @@ export function LoginProfileButton({
       ) : (
         <LoginProfileIcon />
       )}
-      <span className="courses-profile__login-copy">
+      <span className="courses-profile__copy courses-profile__login-copy">
         <strong
           className="courses-profile__login-title"
           data-auth-identity-title=""
