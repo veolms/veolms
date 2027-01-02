@@ -29,24 +29,33 @@ export async function keepWhatsAppStop(
   phoneNo: string,
 ): Promise<void> {
   await sql`
-    insert into whatsapp_optout_markers (phone_hash)
-    select ${phoneMarkerOf(sql`k.phone_no`)} from whatsapp_contacts k
+    insert into whatsapp_optout_markers (phone_hash, stopped_at)
+    select ${phoneMarkerOf(sql`k.phone_no`)}, k.marketing_opted_out_at
+    from whatsapp_contacts k
     where k.phone_no = ${phoneNo} and ${SAID_STOP}
     for update of k
-    on conflict do nothing
+    on conflict (phone_hash) do update set stopped_at =
+      greatest(whatsapp_optout_markers.stopped_at, excluded.stopped_at)
   `.execute(trx);
 }
 
-/** They said yes themselves. After their contact is written, never before. */
+/**
+ * They said yes themselves. After their contact is written, never before.
+ * A yes from before the stop changes nothing: Meta may deliver one late.
+ */
 export async function forgetWhatsAppStops(
   database: DatabaseExecutor,
-  phones: readonly string[],
+  said: readonly { phoneNo: string; at: Date }[],
 ): Promise<void> {
-  if (!phones.length) return;
+  if (!said.length) return;
   await sql`
-    delete from whatsapp_optout_markers
-    where phone_hash in (
-      select ${phoneMarkerOf(sql`e.phone_no`)}
-      from unnest(${sql.val(phones)}::text[]) as e(phone_no))
+    delete from whatsapp_optout_markers w
+    using unnest(
+      ${sql.val(said.map((one) => one.phoneNo))}::text[],
+      ${sql.val(said.map((one) => one.at))}::timestamptz[]
+    ) as e(phone_no, at)
+    where w.phone_hash = ${phoneMarkerOf(sql`e.phone_no`)}
+      -- Meta gives whole seconds.
+      and (w.stopped_at is null or date_trunc('second', w.stopped_at) <= e.at)
   `.execute(database);
 }
