@@ -100,6 +100,46 @@ test("a lesson in a list is a link: a click opens it here, Ctrl/Cmd-click in a n
   expect(await pageMarked(), "opened without loading the page").toBe(true);
 });
 
+test("coming back from a lesson finds the course's sections as they were left", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [1, 2, 3, 4, 5].map((section) => ({
+      title: `Topic ${section}`,
+      preview: true,
+      section,
+    })),
+  });
+  const section = (number: number) =>
+    page.getByRole("button", { name: new RegExp(`Section ${number}\\b`, "u") });
+  const lesson = page.getByRole("link", { name: /^1\. Topic 5/u });
+
+  await openCoursePage(page, course);
+  await expect(section(3)).toBeVisible();
+  await expect(section(5)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all 5 sections" }).click();
+  await section(5).click();
+  await lesson.click();
+  await expect(page).toHaveURL(/\/lecture-5$/u);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/overview$/u);
+  await expect(section(5)).toHaveAttribute("aria-expanded", "true");
+  await expect(lesson).toBeVisible();
+  await expect(section(1)).toHaveAttribute("aria-expanded", "false");
+
+  // Back to the first few, which is kept too.
+  await page.getByRole("button", { name: "Show first 3 sections" }).click();
+  await expect(section(5)).toHaveCount(0);
+  await section(1).click();
+  await page.getByRole("link", { name: /^1\. Topic 1\b/u }).click();
+  await expect(page).toHaveURL(/\/lecture-1$/u);
+  await page.goBack();
+  await expect(section(1)).toHaveAttribute("aria-expanded", "true");
+  await expect(section(5)).toHaveCount(0);
+});
+
 test("a visitor opening a locked lesson is asked to log in, and gets no video", async ({
   page,
   academy,
