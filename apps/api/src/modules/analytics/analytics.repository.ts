@@ -121,13 +121,14 @@ export interface DailyOrdersRow {
 export async function getDailyOrderSeries(
   database: Executor,
   scope: OrderScope,
-  window: OrderWindow & { currency: string },
+  window: OrderWindow & { currency: string; timeZone: string },
 ): Promise<DailyOrdersRow[]> {
-  const day = sql`date_trunc('day', o.created_at at time zone 'UTC')`;
   let query = database
     .selectFrom("orders as o")
     .select([
-      sql<string>`to_char(${day}, 'YYYY-MM-DD')`.as("date"),
+      sql<string>`to_char(o.created_at at time zone ${window.timeZone}, 'YYYY-MM-DD')`.as(
+        "date",
+      ),
       sql<number>`coalesce(sum(case when ${SUCCESSFUL} then ${inReport(sql`o.total_amount`, window.currency)} else 0 end), 0)::bigint`.as(
         "gross",
       ),
@@ -145,8 +146,9 @@ export async function getDailyOrderSeries(
     .where(inReportCurrency(window.currency))
     .where("o.created_at", ">=", window.from)
     .where("o.created_at", "<=", window.to)
-    .groupBy(day)
-    .orderBy(day);
+    // By position: the zone is a parameter, and repeated it would be another.
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
   if (scope.type === "user") query = query.where("o.user_id", "=", scope.id);
   const courseIds = toIdList(window.courseId);
   if (courseIds.length > 0) query = query.where(orderCourseFilter(courseIds));
@@ -497,19 +499,21 @@ export async function countEnrolledLearnersAsOf(
 
 export async function getDailyEnrollments(
   database: Executor,
-  window: OrderWindow,
+  window: OrderWindow & { timeZone: string },
 ): Promise<Array<{ date: string; value: number }>> {
-  const day = sql`date_trunc('day', created_at at time zone 'UTC')`;
   let query = database
     .selectFrom("enrollments")
     .select([
-      sql<string>`to_char(${day}, 'YYYY-MM-DD')`.as("date"),
+      sql<string>`to_char(created_at at time zone ${window.timeZone}, 'YYYY-MM-DD')`.as(
+        "date",
+      ),
       sql<number>`count(*)::int`.as("value"),
     ])
     .where("created_at", ">=", window.from)
     .where("created_at", "<=", window.to)
-    .groupBy(day)
-    .orderBy(day);
+    // By position: the zone is a parameter, and repeated it would be another.
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
   const courseIds = toIdList(window.courseId);
   if (courseIds.length > 0) query = query.where("course_id", "in", courseIds);
   const rows = await query.execute();

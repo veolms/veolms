@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timeZoneSchema } from "./learning-goals.ts";
 
 /**
  * The analytics page's three core tabs: Overview, Revenue and Courses &
@@ -11,7 +12,10 @@ import { z } from "zod";
  * filter) are shared with plugins that add further tabs.
  */
 
-/** One point in a day-bucketed trend line ("YYYY-MM-DD" UTC calendar day). */
+/**
+ * One point in a day-bucketed trend line: a "YYYY-MM-DD" calendar day of the
+ * filter's time zone.
+ */
 export const analyticsTrendPointSchema = z.strictObject({
   date: z.string(),
   value: z.number(),
@@ -22,6 +26,8 @@ export const analyticsFilterQuerySchema = z.object({
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   courseId: z.string().uuid().optional(),
+  /** Whose midnight splits the daily figures: "Asia/Kolkata". UTC without. */
+  timeZone: timeZoneSchema.optional(),
 });
 export type AnalyticsFilterQuery = z.infer<typeof analyticsFilterQuerySchema>;
 
@@ -41,7 +47,7 @@ export const analyticsScopeSchema = z.strictObject({
 });
 
 /**
- * One UTC day of order activity. Orders are counted on the day they were
+ * One day of order activity. Orders are counted on the day they were
  * created; a refund counts against its order's day, so a day's net is what
  * that day's orders are worth now.
  */

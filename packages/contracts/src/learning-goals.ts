@@ -28,7 +28,8 @@ const reminderTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Reminder time must be HH:MM (24h)");
 
-const timeZoneSchema = z
+/** An IANA zone id, as a browser names it. */
+export const timeZoneSchema = z
   .string()
   .min(1)
   .max(64)
