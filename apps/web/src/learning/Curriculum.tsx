@@ -17,7 +17,7 @@ import {
 } from "react";
 import { PAGE_FULLSCREEN_CHANGE_EVENT } from "@veolms/video-player";
 import type { ReactNode, Ref, RefObject } from "react";
-import type { LessonResource } from "@veolms/contracts";
+import { wholeCourseProgress, type LessonResource } from "@veolms/contracts";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ExpandableSearch } from "../ExpandableSearch";
 import { COURSE_CONTENT_SHORTCUT_ARIA } from "../keyboardShortcuts";
@@ -540,7 +540,7 @@ export const Curriculum = memo(function Curriculum({
     SECTION_FOOT_DEPTH,
     `${selectedLesson}:${expanded.join(",")}`,
   );
-  // With two decimals, as course progress is shown everywhere (0.42%).
+  // Exact for the bar; shown as a whole number (`formatCourseProgress`).
   const courseProgress =
     allLessons.length > 0
       ? roundCourseProgress(
@@ -1426,7 +1426,7 @@ export const Curriculum = memo(function Curriculum({
                 className="learning-curriculum__progress-track block h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text)_12%,transparent)] [:root[data-session-hint=signed-in]_[data-progress-pending]_&]:animate-pulse [:root[data-session-hint=signed-in]_[data-progress-pending]_&]:motion-reduce:animate-none"
                 aria-busy={progressPending || undefined}
                 role="progressbar"
-                aria-label={`Course progress: ${courseProgress} percent`}
+                aria-label={`Course progress: ${wholeCourseProgress(courseProgress)} percent`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={courseProgress}

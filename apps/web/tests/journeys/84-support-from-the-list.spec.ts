@@ -208,7 +208,18 @@ test("Undo is offered although the row waits in a list seen with other filters",
   page,
   academy,
 }) => {
-  const { row, choose } = await openListWith(page, academy, "Seen two ways");
+  const { row, choose } = await openListWith(
+    page,
+    academy,
+    "Seen two ways",
+    // Auto-assign gives it to a staff member when an earlier test file left
+    // one behind; here nobody has it.
+    async (id) => {
+      await page.request.patch(`${API_URL}/support/tickets/${id}`, {
+        data: { assigneeId: null },
+      });
+    },
+  );
   const pressNotAssigned = async () => {
     await page.getByRole("button", { name: /^Assignee filter/u }).click();
     const window = page.getByRole("dialog").last();

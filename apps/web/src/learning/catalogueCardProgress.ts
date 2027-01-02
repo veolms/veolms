@@ -1,3 +1,4 @@
+import { roundCourseProgress } from "./courseProgressFormat";
 import type { LocalLearningProgressItem } from "./learningProgressStorage";
 
 /**
@@ -77,7 +78,4 @@ export function getCatalogueCardProgressPercent(input: {
   return Math.max(serverPercent, Math.min(localPercent, withUnsent));
 }
 
-/** Held to two decimals, as course progress is shown (0.42%). */
-function clampPercent(value: number): number {
-  return Math.max(0, Math.min(100, Math.round(value * 100) / 100));
-}
+const clampPercent = roundCourseProgress;
