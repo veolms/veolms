@@ -10,6 +10,7 @@ export interface RegisteredCache {
 
 const caches = new Map<string, RegisteredCache>();
 let enabled = true;
+let hearing = false;
 const listeners = new Set<(tags: readonly string[]) => void>();
 let broadcaster: ((tags: readonly string[]) => void) | null = null;
 
@@ -35,6 +36,19 @@ export function configureCaches(options: { enabled: boolean }): void {
 
 export function isCachingEnabled(): boolean {
   return enabled;
+}
+
+/**
+ * Whether this process hears the others' changes right now. Until it does,
+ * the caches serve nothing older than `UNSYNCED_TTL_MS`. The cache bus sets
+ * this; nothing else should, outside tests.
+ */
+export function setCachesHearOthers(value: boolean): void {
+  hearing = value;
+}
+
+export function cachesHearOthers(): boolean {
+  return hearing;
 }
 
 /**
