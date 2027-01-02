@@ -104,7 +104,7 @@ import { MediaViewer } from "./MediaViewer";
 import type { ViewerAction } from "./MediaViewerBar";
 import { viewableMediaOf, type ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
-import { MessageList, type MessageFocus } from "./MessageList";
+import { fileMiddle, MessageList, type MessageFocus } from "./MessageList";
 import { useFlyingMessage } from "./schedule/flyingMessage.store";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
@@ -283,13 +283,14 @@ export function Conversation({
   }, [assistantNewest, room.id, client]);
   // A reply's pictures show inside it; their file messages are not drawn.
   const assistantInlineSeqs = useMemo(() => {
-    const seqs = new Set<number>();
+    const replies = new Map<number, number | null>();
     for (const card of assistantCards.data?.cards ?? []) {
       for (const block of card.blocks) {
-        if (block.type === "image") seqs.add(block.messageSeq);
+        if (block.type === "image")
+          replies.set(block.messageSeq, card.messageSeq);
       }
     }
-    return seqs;
+    return replies;
   }, [assistantCards.data]);
   const messagesBySeq = useMemo(() => {
     const map = new Map<number, ChatMessage>();
@@ -325,6 +326,8 @@ export function Conversation({
     url: string;
     id?: string;
     items: ViewableMedia[];
+    /** Another file than the one it was opened at was looked at. */
+    moved?: boolean;
   } | null>(null);
   // Every photo, video and document of the loaded messages, oldest first:
   // what the viewer moves through and shows along its foot.
@@ -663,7 +666,30 @@ export function Conversation({
       },
     );
 
-  async function jumpTo(seq: number, from?: number) {
+  /** On a phone the chat is left at the file last seen: reply is done there. */
+  function closeViewer(last?: ViewableMedia) {
+    setViewer(null);
+    const sent = last?.message?.seq ?? 0;
+    const reply = assistantInlineSeqs.get(sent);
+    const seq = reply ?? sent;
+    if (seq <= 0) return;
+    const row = document.getElementById(`chat-message-${seq}`);
+    if (row && menuBoundary) {
+      const list = menuBoundary.getBoundingClientRect();
+      const { top, bottom } = row.getBoundingClientRect();
+      const middle = top + fileMiddle(row, menuBoundary);
+      if (
+        // A reply's pictures can be anywhere in it, not only at its top.
+        viewer?.moved && !reply
+          ? middle > list.top && middle < list.bottom
+          : bottom > list.top && top < list.bottom
+      )
+        return;
+    }
+    void jumpTo(seq, undefined, true);
+  }
+
+  async function jumpTo(seq: number, from?: number, quiet = false) {
     const present = thread.data?.messages.some((m) => m.seq === seq);
     if (!present) {
       try {
@@ -682,6 +708,7 @@ export function Conversation({
       seq,
       token: (current?.token ?? 0) + 1,
       ...(from !== undefined ? { from } : {}),
+      ...(quiet ? { quiet } : {}),
     }));
   }
 
@@ -1773,10 +1800,16 @@ export function Conversation({
             const next = viewerItems[index];
             if (!next) return;
             setViewer(
-              (v) => v && { ...v, url: next.url, id: next.attachment.id },
+              (v) =>
+                v && {
+                  ...v,
+                  url: next.url,
+                  id: next.attachment.id,
+                  moved: true,
+                },
             );
           }}
-          onClose={() => setViewer(null)}
+          onClose={closeViewer}
           onNearStart={
             thread.data?.hasMoreBefore
               ? () => void loadEarlierMedia()

@@ -3,12 +3,14 @@ import { useEffect, useRef, type RefObject } from "react";
 /** A move shorter than this is a tap (or a wobble), never a swipe. */
 const START_PX = 12;
 /** Let go past this share of the width, the next file opens… */
-const COMMIT_SHARE = 0.22;
+export const COMMIT_SHARE = 0.22;
 /** …or after a quick flick, whatever its length (px per ms). */
-const FLICK_SPEED = 0.45;
+export const FLICK_SPEED = 0.45;
 /** Past the first or last file the content only gives a little. */
-const EDGE_RESISTANCE = 0.25;
-const SETTLE_MS = 180;
+export const EDGE_RESISTANCE = 0.25;
+export const SETTLE_MS = 180;
+/** Pulled down this far, the viewer closes. */
+export const CLOSE_PX = 110;
 
 /**
  * Where a press must not start a swipe: the video's seek bar and buttons,
@@ -17,13 +19,32 @@ const SETTLE_MS = 180;
 const NOT_A_SWIPE =
   'button, a, input, textarea, select, [role="slider"], [role="menu"], [data-player-control], [data-no-viewer-swipe]';
 
+/** Whether something under the finger still scrolls sideways that way. */
+export function scrollsSideways(
+  from: EventTarget | null,
+  area: Element,
+  dx: number,
+) {
+  let element = from instanceof Element ? from : null;
+  for (; element && element !== area; element = element.parentElement) {
+    const room =
+      dx > 0
+        ? element.scrollLeft
+        : element.scrollWidth - element.clientWidth - element.scrollLeft;
+    if (room > 1 && /auto|scroll/u.test(getComputedStyle(element).overflowX))
+      return true;
+  }
+  return false;
+}
+
 /**
  * Swiping left or right between the media viewer's files with a finger, as
  * WhatsApp does: the file follows the finger, and once let go it either
  * goes on to the next one or springs back. Touch only (a mouse has the
  * arrows and the keys). Two fingers are a pinch, and a zoomed photo pans:
  * neither is a swipe (`isZoomed`). A vertical move is left to the page (a
- * document scrolls). The click that ends a swipe does not reach the viewer
+ * document scrolls), and so is a sideways one over something that still
+ * scrolls that way (long lines of code). The click that ends a swipe does not reach the viewer
  * (it would close it).
  *
  * `stage` takes the gestures; `slide` is the element moved.
@@ -121,7 +142,10 @@ export function useViewerSwipe(
           if (Math.abs(dy) > START_PX) press = null;
           return;
         }
-        if (latest.current.isZoomed()) {
+        if (
+          latest.current.isZoomed() ||
+          (horizontal && scrollsSideways(event.target, area, dx))
+        ) {
           press = null;
           return;
         }
@@ -146,6 +170,13 @@ export function useViewerSwipe(
       move(press.dx, 0, false);
     };
 
+    // A document lies in a scrolling box of its own, where the browser takes
+    // every sideways move for a scroll unless it is told that it is ours.
+    const onTouchMove = (event: TouchEvent) => {
+      if (press?.swiping && press.axis === "x" && event.cancelable)
+        event.preventDefault();
+    };
+
     const finish = (event: PointerEvent, cancelled: boolean) => {
       if (event.pointerType === "touch") pointers = Math.max(0, pointers - 1);
       if (!press || event.pointerId !== press.id) return;
@@ -158,7 +189,7 @@ export function useViewerSwipe(
         const dismiss =
           !cancelled &&
           Boolean(latest.current.onDismiss) &&
-          (ended.dy > 110 || speed > FLICK_SPEED);
+          (ended.dy > CLOSE_PX || speed > FLICK_SPEED);
         if (!dismiss) {
           move(0, 0, true, "");
           return;
@@ -220,6 +251,7 @@ export function useViewerSwipe(
     area.addEventListener("pointercancel", onCancel);
     area.addEventListener("click", onClick, true);
     area.addEventListener("touchstart", onTouchStart, { passive: true });
+    area.addEventListener("touchmove", onTouchMove, { passive: false });
     return () => {
       window.clearTimeout(settleTimer);
       area.removeEventListener("pointerdown", onDown);
@@ -228,6 +260,7 @@ export function useViewerSwipe(
       area.removeEventListener("pointercancel", onCancel);
       area.removeEventListener("click", onClick, true);
       area.removeEventListener("touchstart", onTouchStart);
+      area.removeEventListener("touchmove", onTouchMove);
       if (moved) {
         moved.style.transform = "";
         moved.style.transition = "";
