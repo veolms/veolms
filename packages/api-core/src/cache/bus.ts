@@ -40,6 +40,12 @@ const RECONNECT_MAX_MS = 30_000;
  */
 const HEARTBEAT_MS = 10_000;
 const HEARTBEAT_TIMEOUT_MS = 5_000;
+/**
+ * Pauses before publishing again after a failure: until it arrives, other
+ * processes keep what changed (a signed-out session) for its whole TTL.
+ */
+const PUBLISH_RETRY_MS = [1_000, 5_000, 15_000];
+const PUBLISH_FAILED = "Could not tell other processes to clear their caches";
 
 interface InvalidationMessage {
   /** Format version. */
@@ -143,15 +149,30 @@ export function startCacheBus<DB>({
   let retryTimer: NodeJS.Timeout | undefined;
   let retryDelay = RECONNECT_MIN_MS;
   let heartbeatTimer: NodeJS.Timeout | undefined;
+  /** Invalidations waiting to be published again. */
+  const republishing = new Map<
+    NodeJS.Timeout,
+    { err: unknown; tags: readonly string[] }
+  >();
 
-  setCacheBroadcaster((tags) => {
+  /** In the background: the request that made the change never waits. */
+  function publish(tags: readonly string[], attempt = 0): void {
     publishCacheInvalidation(database, tags, origin).catch((error: unknown) => {
-      logger.error(
-        { err: error, tags },
-        "Could not tell other processes to clear their caches",
-      );
+      const delay = PUBLISH_RETRY_MS[attempt];
+      if (stopped || delay === undefined) {
+        logger.error({ err: error, tags }, PUBLISH_FAILED);
+        return;
+      }
+      const timer = setTimeout(() => {
+        republishing.delete(timer);
+        publish(tags, attempt + 1);
+      }, delay);
+      timer.unref();
+      republishing.set(timer, { err: error, tags });
     });
-  });
+  }
+
+  setCacheBroadcaster((tags) => publish(tags));
 
   /** The next check is set only once this one is answered. */
   function scheduleHeartbeat(connection: pg.Client): void {
@@ -256,6 +277,11 @@ export function startCacheBus<DB>({
       clearTimeout(retryTimer);
       clearTimeout(heartbeatTimer);
       setCacheBroadcaster(null);
+      for (const [timer, failed] of republishing) {
+        clearTimeout(timer);
+        logger.error(failed, PUBLISH_FAILED);
+      }
+      republishing.clear();
       const current = client;
       client = null;
       current?.removeAllListeners();

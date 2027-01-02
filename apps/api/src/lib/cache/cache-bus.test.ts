@@ -153,6 +153,48 @@ await test("a connection that stops answering is given up within 15 s, then repl
   assert.equal(connection.checks, 4);
 });
 
+await test("a publish that fails is tried again after 1, 5 and 15 s, then given up", async (t) => {
+  const { publisher, errors, pass } = fakeBus(t);
+  await pass();
+  publisher.failing = true;
+  invalidateCache([cacheTags.site]);
+  await pass();
+  for (const [attempts, pause] of [
+    [1, 1_000],
+    [2, 5_000],
+    [3, 15_000],
+  ] as const) {
+    await pass(pause - 1);
+    assert.equal(publisher.attempts, attempts);
+    await pass(1);
+    assert.equal(publisher.attempts, attempts + 1);
+  }
+  assert.equal(errors.length, 1);
+  await pass(60_000);
+  assert.equal(publisher.attempts, 4);
+
+  // One that gets through on the second try is not reported.
+  invalidateCache([cacheTags.site]);
+  await pass();
+  publisher.failing = false;
+  await pass(1_000);
+  await pass(60_000);
+  assert.equal(publisher.attempts, 6);
+  assert.equal(errors.length, 1);
+});
+
+await test("stopping the bus ends the retries and reports what was not published", async (t) => {
+  const { bus, publisher, errors, pass } = fakeBus(t);
+  await pass();
+  publisher.failing = true;
+  invalidateCache([cacheTags.site]);
+  await pass();
+  await bus.stop();
+  assert.equal(errors.length, 1);
+  await pass(60_000);
+  assert.equal(publisher.attempts, 1);
+});
+
 /**
  * Against a real database (local: the compose Postgres). Skipped unless
  * CACHE_BUS_TEST_DATABASE_URL is set, so the suite needs no database.
