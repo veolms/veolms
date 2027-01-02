@@ -315,6 +315,8 @@ export const videoJobProgressResponseSchema = z.object({
   error: z.string().nullable().optional(),
   /** What is happening now, in words (YouTube imports report their stage). */
   stage: z.string().nullable().optional(),
+  /** What the author should know about the file itself: it has no sound. */
+  notice: z.string().optional(),
   /** Set for a video being imported from YouTube rather than transcoded. */
   source: z.enum(["upload", "youtube"]).optional(),
 });

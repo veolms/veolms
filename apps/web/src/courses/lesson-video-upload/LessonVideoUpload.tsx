@@ -270,6 +270,10 @@ export const LessonVideoUpload = forwardRef<
   const [playbackReady, setPlaybackReady] = useState(false);
   const readinessNotifiedMediaIdRef = useRef<string | null>(null);
   const [transcodeStage, setTranscodeStage] = useState<string | null>(null);
+  const [fileNotice, setFileNotice] = useState<{
+    mediaId: string;
+    text: string | undefined;
+  } | null>(null);
   const [transcodeStatus, setTranscodeStatus] = useState<
     VideoJobStatus | undefined
   >();
@@ -506,6 +510,7 @@ export const LessonVideoUpload = forwardRef<
       setStreamErrorCount(0);
       setTranscodeStatus(next.status);
       setTranscodeStage(next.stage ?? null);
+      setFileNotice({ mediaId: activeMediaId, text: next.notice });
       setPlaybackReady(
         next.playbackReady ??
           (next.status === "ready" || next.status === "completed"),
@@ -978,6 +983,7 @@ export const LessonVideoUpload = forwardRef<
   const adoptAttachedVideoStatus = useCallback(
     (mediaId: string, status: VideoJobProgressResponse) => {
       setTranscodeStage(status.stage ?? null);
+      setFileNotice({ mediaId, text: status.notice });
       setPlaybackReady(
         status.playbackReady ??
           (status.status === "ready" || status.status === "completed"),
@@ -1566,6 +1572,9 @@ export const LessonVideoUpload = forwardRef<
       progress={hasReceivedProgress ? transcodeProgress : null}
       status={transcodeStatus}
       stage={transcodeStage}
+      notice={
+        fileNotice?.mediaId === activeMediaId ? fileNotice?.text : undefined
+      }
       playbackReady={playbackReady}
       errorMessage={isStreamError ? null : errorMessage}
       isReplacement={isPendingReplacement}
@@ -2204,6 +2213,8 @@ interface TranscodingProgressStageProps {
   progress?: number | null;
   status?: string;
   stage?: string | null;
+  /** What the author should know about the file, such as no sound in it. */
+  notice?: string | null;
   playbackReady?: boolean;
   errorMessage?: string | null;
   isReplacement: boolean;
@@ -2223,6 +2234,7 @@ function TranscodingProgressStage({
   progress = null,
   status,
   stage,
+  notice,
   playbackReady = false,
   errorMessage,
   isReplacement,
@@ -2264,6 +2276,11 @@ function TranscodingProgressStage({
       {status === "queued" && stage ? (
         <p role="status" className="text-sm text-(--muted)">
           {stage}
+        </p>
+      ) : null}
+      {notice && status && !isFailed ? (
+        <p role="status" className="text-sm text-(--text)">
+          {notice}
         </p>
       ) : null}
       {status === "ready" ? (
