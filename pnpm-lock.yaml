@@ -429,6 +429,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      dodopayments-checkout:
+        specifier: 2.0.0
+        version: 2.0.0
       emoji-picker-react:
         specifier: ^5.1.4
         version: 5.1.4(react@19.2.8)
@@ -3750,6 +3753,10 @@ packages:
   doctrine@2.1.0:
     resolution: {integrity: sha512-35mSku4ZXK0vfCuHEDAwt55dg2jNajHZ1odvF+8SSr82EsZY4QmXfuWso8oEd8zRhVObSN18aM0CjSdoBX7zIw==}
     engines: {node: '>=0.10.0'}
+
+  dodopayments-checkout@2.0.0:
+    resolution: {integrity: sha512-Ia/U/PB66c/gCsNkO2v9/EhMGd/jr9IALQ1dnMn7bymPHI2rTB0Quk2ALhPSXaUtWkb3jW2G7lxc+OrGVYnFHw==}
+    engines: {node: '>=18.0.0'}
 
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
@@ -9835,6 +9842,8 @@ snapshots:
   doctrine@2.1.0:
     dependencies:
       esutils: 2.0.3
+
+  dodopayments-checkout@2.0.0: {}
 
   dom-accessibility-api@0.5.16: {}
 

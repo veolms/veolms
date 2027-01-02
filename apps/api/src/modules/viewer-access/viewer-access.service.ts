@@ -1,12 +1,13 @@
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
-import type {
-  CourseAccessEnrollment,
-  CourseAccessListResponse,
-  CourseAccessProgress,
-  CourseAccessResponse,
-  CourseAccessResume,
-  CourseAccessSummary,
+import {
+  wholeCourseProgress,
+  type CourseAccessEnrollment,
+  type CourseAccessListResponse,
+  type CourseAccessProgress,
+  type CourseAccessResponse,
+  type CourseAccessResume,
+  type CourseAccessSummary,
 } from "@veolms/contracts";
 
 import { findEmiOffer, findEmiPlanState } from "../commerce/emi/emi.service.ts";
@@ -119,7 +120,7 @@ export function createViewerAccessService({
         row.courseId,
         {
           progress: {
-            percent: Math.min(100, Math.max(0, Math.round(row.progress))),
+            percent: wholeCourseProgress(row.progress),
             started: row.progress > 0 || row.lastAccessedAt !== null,
             lastAccessedAt: row.lastAccessedAt?.toISOString() ?? null,
           },
