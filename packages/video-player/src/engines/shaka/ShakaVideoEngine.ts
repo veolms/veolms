@@ -21,6 +21,8 @@ import {
   BUFFERED_PLAYBACK_GRACE_SECONDS,
   isPlaybackStalled,
 } from "../../core/playbackStall";
+import { PictureClock, type SyncFault } from "../../core/pictureClock";
+import type { EngineHealth } from "../../core/playbackHealth";
 import { measuredSegmentBandwidth } from "../../core/measuredSegmentBandwidth";
 import {
   bufferedAhead,
@@ -1268,6 +1270,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   );
   #rvfcPending = false;
   #lastMeasuredVideoLagSec: number | null = null;
+  #pictureClock = new PictureClock();
   #lastMeasuredVideoLagAt = 0;
   /**
    * Up to where (seconds of video) a picture taller than Auto's limit was
@@ -3277,6 +3280,39 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
+  getHealth(): EngineHealth | null {
+    const media = this.mediaElement as HTMLVideoElement | null;
+    const { source, lifecycle } = this.getSnapshot();
+    if (!media || !source || lifecycle === "unloading") return null;
+    const active = this.#player
+      ?.getVariantTracks()
+      .find((track) => track.active);
+    const frames = media.getVideoPlaybackQuality?.();
+    const estimate = this.#player?.getStats?.()?.estimatedBandwidth;
+    const address = source.src.split(/[?#]/u)[0] ?? "";
+    return {
+      videoCodec: active?.videoCodec ?? null,
+      streamFormat: /\.mpd$/iu.test(address)
+        ? "dash"
+        : /\.m3u8$/iu.test(address)
+          ? "hls"
+          : source.kind && source.kind !== "auto"
+            ? source.kind
+            : null,
+      encrypted: Boolean(source.drm),
+      browserKeys: Boolean(media.mediaKeys),
+      droppedFrames: frames?.droppedVideoFrames ?? null,
+      totalFrames: frames?.totalVideoFrames ?? null,
+      maxLagMs: this.#pictureClock.maxLagMs,
+      estimateKbps:
+        typeof estimate === "number" && Number.isFinite(estimate)
+          ? Math.round(estimate / 1000)
+          : null,
+      ...this.startTimes(),
+      keyMs: this.#keyWait?.tookMs ?? null,
+    };
+  }
+
   getTrackBuffers(): TrackBuffers | null {
     const info = this.bufferedInfo();
     const media = this.mediaElement;
@@ -3572,6 +3608,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     } else {
       this.hideOutgoingVideo(media, keepPicture && !source.drm);
     }
+    this.#pictureClock = new PictureClock();
     this.startLoading(source);
     this.#selectedTextTrackId = null;
     this.#autoQuality = isShakaAutoQuality(source);
@@ -5340,6 +5377,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private readonly handleDecodeSeek = (): void => {
     const media = this.#watchdogMedia;
+    this.#pictureClock.interrupt();
     // Not loaded there: Shaka fetches it anew, under the limit.
     if (media && bufferedAheadSeconds(media) === 0) this.forgetTallerLoaded();
     this.#lastMeasuredVideoLagSec = null;
@@ -5377,6 +5415,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (this.#keyWait) {
       this.#keyWait.askedAt = 0;
       this.#keyWait.answered = false;
+      this.#keyWait.firstAskedAt = undefined;
+      this.#keyWait.tookMs = undefined;
     }
     this.#keyWait = null;
     this.showKeyWait();
@@ -5455,6 +5495,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (this.#soundGoodMs >= DECODE_ERROR_WINDOW_MS) {
         this.#soundFailedAt = null;
       }
+    }
+    if (playRequested && !media.seeking) {
+      this.noteSyncFault(
+        this.#pictureClock.playhead(
+          starvedTime,
+          performance.now(),
+          this.desiredPlaybackRate,
+        ),
+      );
+    } else {
+      this.#pictureClock.interrupt();
     }
     const starvedAhead = bufferedAheadSeconds(media);
     const prevRecovery = this.#recoveryState.lastRecoveryPosition;
@@ -5803,6 +5854,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     return false;
   }
 
+  private noteSyncFault(fault: SyncFault | null): void {
+    if (fault) this.emit("syncfault", fault);
+  }
+
   private scheduleOneShotVideoLagCheck(media: HTMLMediaElement): void {
     if (
       this.#rvfcPending ||
@@ -5828,6 +5883,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const lag = targetMedia.currentTime - metadata.mediaTime;
       this.#lastMeasuredVideoLagSec = Number.isFinite(lag) ? lag : null;
       this.#lastMeasuredVideoLagAt = Date.now();
+      this.noteSyncFault(
+        this.#pictureClock.frame(
+          metadata.mediaTime,
+          targetMedia.currentTime,
+          performance.now() - metadata.expectedDisplayTime,
+          targetMedia.playbackRate || 1,
+        ),
+      );
     });
   }
 

@@ -1,5 +1,6 @@
 import type { VideoEngineEventMap } from "./events";
 import type { VideoEngineSnapshot } from "./snapshot";
+import type { EngineHealth } from "./playbackHealth";
 import type { TrackBuffers } from "./trackBuffers";
 import type {
   VideoAudioTrack,
@@ -56,6 +57,8 @@ export interface VideoEngine {
    * left out, where the engine cannot tell them apart.
    */
   getTrackBuffers?(): TrackBuffers | null;
+  /** What the health report says of the video being played. */
+  getHealth?(): EngineHealth | null;
 
   getQualities(): readonly VideoQuality[];
   selectQuality(id: string): void;
