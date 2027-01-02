@@ -22,7 +22,7 @@ export const START_STILL_MIN_BANDWIDTH = 10_000_000;
 export function watchStartStill(
   controller: Pick<
     PlayerController,
-    "getSnapshot" | "setStartStill" | "subscribe"
+    "getSnapshot" | "setStartStill" | "startPlace" | "subscribe"
   >,
   loader: Pick<SpriteStoryboardLoader, "still">,
   lineSpeed: () => number | null = () => measuredSegmentBandwidth(true),
@@ -68,7 +68,7 @@ export function watchStartStill(
     } else if (source?.streaming?.stillBeforePicture !== false) {
       waiting = lesson;
       timer = setTimeout(
-        () => void show(lesson, source?.startTime ?? 0),
+        () => void show(lesson, controller.startPlace()),
         START_STILL_AFTER_MS,
       );
     }

@@ -276,5 +276,42 @@ describe("patched Shaka build", () => {
 
     it("sound, every whole block encrypted", () =>
       comesBackWhole({ crypt: 0, skip: 0, sound: true }, [], 20 * 16 + 5));
+
+    // Plain Shaka makes one call for each 16 bytes, thousands for a second of play.
+    describe("in one step where no block is skipped", () => {
+      for (const [name, lock] of [
+        ["0:0", { crypt: 0, skip: 0, sound: true }],
+        ["1:0", { crypt: 1, skip: 0, sound: true }],
+      ] as const) {
+        it(`sound marked ${name}, with a part block at the end`, async (t) => {
+          const calls = t.mock.method(crypto.subtle, "decrypt").mock;
+          await comesBackWhole(lock, [], 20 * 16 + 5);
+          assert.equal(calls.callCount(), 1);
+        });
+      }
+
+      it("sound of whole blocks only", async (t) => {
+        const calls = t.mock.method(crypto.subtle, "decrypt").mock;
+        await comesBackWhole({ crypt: 0, skip: 0, sound: true }, [], 20 * 16);
+        assert.equal(calls.callCount(), 1);
+      });
+
+      it("one step for each range of a frame", async (t) => {
+        const calls = t.mock.method(crypto.subtle, "decrypt").mock;
+        await comesBackWhole({ crypt: 0, skip: 0 }, threeTiles);
+        assert.equal(calls.callCount(), 3);
+      });
+
+      it("a frame shorter than a block stays as it is", async (t) => {
+        const calls = t.mock.method(crypto.subtle, "decrypt").mock;
+        const sample = randomBytes(9);
+        const media = await decrypt(
+          firstPiece({ crypt: 0, skip: 0, sound: true }),
+          mediaPiece(sample, []),
+        );
+        assert.deepEqual(media.subarray(-9), sample);
+        assert.equal(calls.callCount(), 0);
+      });
+    });
   });
 });

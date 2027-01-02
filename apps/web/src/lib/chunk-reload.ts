@@ -189,6 +189,9 @@ export function isPageReloadSafe({
   );
 }
 
+/** Sent right before the page is loaded again for a newer build. */
+export const RELEASE_RELOAD_EVENT = "veolms:release-reload";
+
 let buildWaiting = false;
 
 /** A newer build is out; it is taken at the next harmless change of page. */
@@ -245,6 +248,7 @@ export function reloadOnceForNewBuild(request?: ReloadRequest): boolean {
   navigator.serviceWorker?.controller?.postMessage({
     type: "veolms:build-gone",
   });
+  window.dispatchEvent(new Event(RELEASE_RELOAD_EVENT));
   window.location.reload();
   return true;
 }

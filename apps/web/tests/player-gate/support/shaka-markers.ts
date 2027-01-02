@@ -2,7 +2,8 @@
  * Is the player library a page loaded the project's patched build?
  *
  * The patch is patches/shaka-player@5.2.7.patch (one changed line for each
- * fix in Shaka's compiled file). The unit test next to the player
+ * fix in Shaka's compiled file; the two in the decryption share a line). The
+ * unit test next to the player
  * (packages/video-player/src/engines/shaka/__tests__/shaka-patch.test.ts)
  * looks for the patch's literal text in node_modules. A web build minifies
  * that file again: local names change (`veoV` becomes one letter, `a.g.Zb()`
@@ -112,6 +113,20 @@ export const SHAKA_PATCH_MARKERS: ShakaPatchMarker[] = [
     patched: new RegExp(
       String.raw`function\(${NAME},${NAME}\)\{${NAME}=${NAME};var ${NAME}=${NAME};(?:${NAME}\+=${NAME};for\(|for\(${NAME}\+=${NAME},)${NAME}=\{\};${NAME}<${NAME};${NAME}=\{wd:`,
       "u",
+    ),
+  },
+  {
+    id: "sound-in-one-step",
+    what: "a frame of protected sound is decrypted in one call, not in one for each 16 bytes (less work for iPhones)",
+    // f = d.tf; g = d.uf; f === 0 && (f = 1, g = 0)
+    site: new RegExp(
+      String.raw`${NAME}=${NAME}\.tf[;,]${NAME}=${NAME}\.uf[;,](?:${NAME}===0|\(${NAME}===0\|\|${NAME}===0\))&&\(${NAME}=1(?:e9)?,${NAME}=0\)`,
+      "iu",
+    ),
+    // f = d.tf; g = d.uf; (f === 0 || g === 0) && (f = 1E9, g = 0)
+    patched: new RegExp(
+      String.raw`${NAME}=${NAME}\.tf[;,]${NAME}=${NAME}\.uf[;,]\(${NAME}===0\|\|${NAME}===0\)&&\(${NAME}=1e9,${NAME}=0\)`,
+      "iu",
     ),
   },
 ];

@@ -46,6 +46,11 @@ export const PATCH_MARKERS = [
     pattern:
       /\{[\w$]+=[\w$]+[;,](?:var )?[\w$]+=[\w$]+[;,][^{}]*\{\}[^{}]*\{wd:void 0,Xf:/u,
   },
+  {
+    // if (cryptBlocks === 0 || skipBlocks === 0) { cryptBlocks = 1e9; skipBlocks = 0; }
+    name: "sound decrypted in one call per frame (decryptSampleCbcs_)",
+    pattern: /\([\w$]+===0\|\|[\w$]+===0\)&&\([\w$]+=1e9,[\w$]+=0\)/iu,
+  },
 ];
 
 async function findShakaChunks(assetsDirectory) {

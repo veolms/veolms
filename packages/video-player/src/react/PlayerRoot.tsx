@@ -12,11 +12,13 @@ import {
   type ReactNode,
 } from "react";
 import type { Chapter } from "../chapters/chapterTypes";
+import type { EngineHealth } from "../core/playbackHealth";
 import type { TrackBuffers } from "../core/trackBuffers";
 import type { VideoEngine } from "../core/VideoEngine";
 import type { VideoLoadOptions, VideoSource } from "../core/types";
 import type { StoryboardFrame } from "../storyboard/storyboardTypes";
 import type { TimelineMarker } from "../timeline/timelineMath";
+import { loaderShownMs } from "./loaderVisibility";
 import {
   getPlayerThemeStyle,
   resolvePlayerTheme,
@@ -85,6 +87,10 @@ export interface VideoPlayerHandle {
   getSnapshot(): PlayerSnapshot;
   /** See `VideoEngine.getTrackBuffers`. */
   getTrackBuffers(): TrackBuffers | null;
+  /** See `VideoEngine.getHealth`. */
+  getHealth(): EngineHealth | null;
+  /** How long the loader has been on screen in this player, all added up. */
+  getLoaderShownMs(): number;
 }
 
 export interface PlayerRootProps extends Omit<
@@ -372,6 +378,8 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
         focus: () => controller.focus(),
         getSnapshot: () => controller.getSnapshot(),
         getTrackBuffers: () => controller.engine.getTrackBuffers?.() ?? null,
+        getHealth: () => controller.engine.getHealth?.() ?? null,
+        getLoaderShownMs: () => loaderShownMs(controller),
       }),
       [controller],
     );
