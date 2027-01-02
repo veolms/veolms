@@ -1,5 +1,5 @@
 /**
- * Home's days and months start at the viewer's midnight, as on Orders: a sale
+ * Home's and Analytics' days and months start at the viewer's midnight, as on Orders: a sale
  * just after midnight in India is on that day and in that month, not on the
  * day before, which it still is in UTC.
  */
@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
 import type {
+  AnalyticsRevenueResponse,
   CreateCheckoutOrderResponse,
   DashboardSummaryResponse,
 } from "@veolms/contracts";
@@ -35,6 +36,24 @@ async function home(timeZone?: string): Promise<DashboardSummaryResponse> {
   return response.body.data!;
 }
 
+/** Analytics from the 1st to the end of today in India, in those days. */
+async function revenueThisMonth(): Promise<
+  AnalyticsRevenueResponse["revenue"]
+> {
+  clearAllCaches();
+  const midnight = (day: string) => new Date(`${day}T00:00:00+05:30`);
+  const query = new URLSearchParams({
+    from: midnight(days!.first).toISOString(),
+    to: new Date(midnight(days!.today).getTime() + 86_400_000).toISOString(),
+    timeZone: INDIA,
+  });
+  const response = await admin.get<AnalyticsRevenueResponse>(
+    `/v1/analytics/admin/revenue?${query}`,
+  );
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  return response.body.data!.revenue;
+}
+
 const salesOn = (answer: DashboardSummaryResponse, day: string) =>
   answer.revenueOverview!.trend.find((point) => point.date === day)?.value ?? 0;
 
@@ -49,7 +68,11 @@ const {
 `.execute(flow.database);
 
 await test("a sale a second past midnight on the 1st is in that month and on that day", async () => {
-  const before = { india: await home(INDIA), utc: await home() };
+  const before = {
+    india: await home(INDIA),
+    utc: await home(),
+    analytics: await revenueThisMonth(),
+  };
   const course = await createCourse(flow, { price: 90_000 });
   const { client: learner } = await signedUpLearner(flow);
   const started = await learner.post<CreateCheckoutOrderResponse>(
@@ -87,6 +110,19 @@ await test("a sale a second past midnight on the 1st is in that month and on tha
   );
   assert.equal(india.revenueOverview!.trend.length, 90);
   assert.equal(india.revenueOverview!.trend.at(-1)!.date, days!.today);
+
+  // Analytics says the same, with a day for each of the month so far.
+  const analytics = await revenueThisMonth();
+  assert.equal(
+    analytics.netRevenue.value - before.analytics.netRevenue.value,
+    gateway!.amount,
+  );
+  assert.equal(analytics.daily[0]!.date, days!.first);
+  assert.equal(analytics.daily.length, Number(days!.today.slice(-2)));
+  assert.equal(
+    analytics.daily[0]!.netRevenue - before.analytics.daily[0]!.netRevenue,
+    gateway!.amount,
+  );
 
   // Without a zone the days are UTC's, as they were.
   const utc = await home();
