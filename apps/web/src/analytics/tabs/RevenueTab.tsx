@@ -435,7 +435,7 @@ export default function RevenueTab({
 
       <ChartSection
         title="Revenue Over Time"
-        description="Gross sales and net revenue per UTC day"
+        description="Gross sales and net revenue per day"
       >
         <SeriesChart
           data={dailyData}

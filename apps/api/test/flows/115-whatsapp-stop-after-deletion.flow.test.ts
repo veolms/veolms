@@ -41,7 +41,8 @@ const { phoneMarkerOf } =
   await import("../../src/modules/whatsapp/whatsapp-optout-markers.ts");
 const { markerOf } =
   await import("../../src/modules/marketing/marketing-optout-markers.ts");
-const { addListConsents } = await import("../../src/modules/whatsapp/index.ts");
+const { addListConsents, setMarketingConsents } =
+  await import("../../src/modules/whatsapp/index.ts");
 
 const flow = await startFlowApp();
 const db = flow.database;
@@ -234,6 +235,7 @@ const turned = (
   phoneNo: string,
   value: "stop" | "resume",
   numberId = "flow",
+  at = new Date(),
 ) => ({
   field: "user_preferences",
   value: {
@@ -243,7 +245,7 @@ const turned = (
         wa_id: phoneNo.slice(1),
         category: "marketing_messages",
         value,
-        timestamp: Math.floor(Date.now() / 1000),
+        timestamp: Math.floor(at.getTime() / 1000),
       },
     ],
   },
@@ -522,6 +524,102 @@ test("offers turned on again in WhatsApp undo the stop, but are no first yes", a
   const now = await account(starts);
   assert.equal(await agreesNow(now), true);
   assert.equal(await offersTo(starts, { userIds: [now.userId] }), 1);
+});
+
+test("a stop in settings in the same second as a waiting yes is kept", async () => {
+  const halfPast = (
+    column: "marketing_opted_in_at" | "marketing_opted_out_at",
+  ) => sql<Date>`date_trunc('second', ${sql.ref(column)}) + interval '500 ms'`;
+  const phoneNo = madeUpNumber();
+  const person = await account(phoneNo);
+  await choose(person, true);
+  await choose(person, false);
+  const [stopped] = await db
+    .updateTable("whatsapp_contacts")
+    .set({ marketing_opted_out_at: halfPast("marketing_opted_out_at") })
+    .where("phone_no", "=", phoneNo)
+    .returning("marketing_opted_out_at as at")
+    .execute();
+  // Meta gives whole seconds: which of the two came first is not known.
+  await leaveWaiting(said(phoneNo, "START", stopped!.at!));
+  await deleteForGood(person);
+  assert.equal(await isMarked(phoneNo), true);
+
+  // The other way round the stop counts too.
+  const other = madeUpNumber();
+  const agreed = await account(other);
+  await choose(agreed, true);
+  const [yes] = await db
+    .updateTable("whatsapp_contacts")
+    .set({ marketing_opted_in_at: halfPast("marketing_opted_in_at") })
+    .where("phone_no", "=", other)
+    .returning("marketing_opted_in_at as at")
+    .execute();
+  await leaveWaiting(said(other, "STOP", yes!.at!));
+  await deleteForGood(agreed);
+  assert.equal(await isMarked(other), true);
+});
+
+test("a stop in settings while the account is being deleted is kept", async () => {
+  const phoneNo = madeUpNumber();
+  const person = await account(phoneNo);
+  await choose(person, true);
+  await db
+    .updateTable("whatsapp_contacts")
+    .set({ marketing_opted_in_at: new Date(Date.now() - 60_000) })
+    .where("phone_no", "=", phoneNo)
+    .execute();
+  await leaveWaiting(said(phoneNo, "START", new Date(Date.now() - 30_000)));
+
+  // The stop is written, and commits only once the deletion waits for it.
+  let written!: () => void;
+  let commit!: () => void;
+  const isWritten = new Promise<void>((resolve) => (written = resolve));
+  const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+  const stop = db.transaction().execute(async (trx) => {
+    await setMarketingConsents(trx, [
+      { phoneNo, agreed: false, at: new Date() },
+    ]);
+    written();
+    await mayCommit;
+  });
+  await isWritten;
+  const deleted = deleteForGood(person);
+  let waited = false;
+  for (let attempt = 0; attempt < 200 && !waited; attempt += 1) {
+    const waiting = await sql`select 1 from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(
+      db,
+    );
+    waited = waiting.rows.length > 0;
+    if (!waited) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  commit();
+  await stop;
+  await deleted;
+  assert.ok(waited, "the deletion never waited for the stop");
+  assert.equal(await isMarked(phoneNo), true);
+});
+
+test("an older yes that arrives after the deletion does not undo the stop", async () => {
+  const hourAgo = new Date(Date.now() - 3_600_000);
+  const late: Record<string, (phoneNo: string) => object> = {
+    "offers turned on in WhatsApp": (phoneNo) =>
+      turned(phoneNo, "resume", "flow", hourAgo),
+    "a START message": (phoneNo) => said(phoneNo, "START", hourAgo),
+  };
+  for (const [what, yes] of Object.entries(late)) {
+    const phoneNo = madeUpNumber();
+    const person = await account(phoneNo);
+    await choose(person, true);
+    await choose(person, false);
+    await deleteForGood(person);
+    await receive(yes(phoneNo));
+    assert.equal(await isMarked(phoneNo), true, what);
+    const again = await account(phoneNo);
+    assert.equal(await agreesNow(again), false, what);
+    assert.equal(await offersTo(phoneNo, { userIds: [again.userId] }), 0, what);
+  }
 });
 
 test("an offer already queued is stopped, and a list's yes never beats the marker", async () => {

@@ -327,26 +327,28 @@ export async function getEnrollmentStats(
 }
 
 /**
- * Counts enrollment-row creation events in UTC 8-hour buckets. `to` is an
- * exclusive upper bound so the returned buckets compose cleanly into the
- * adjacent current and previous seven-day windows.
+ * Counts enrollment-row creation events in 8-hour buckets of the zone's
+ * days, each named by the local day and hour it starts at ("2027-01-01 08").
+ * `to` is an exclusive upper bound so the returned buckets compose cleanly
+ * into the adjacent current and previous seven-day windows.
  */
 export async function getEnrollmentActivityBuckets(
   database: Executor,
-  filters: EnrollmentAnalyticsFilters,
-): Promise<Array<{ start: Date; value: number }>> {
+  filters: EnrollmentAnalyticsFilters & { timeZone: string },
+): Promise<Array<{ localStart: string; value: number }>> {
   const courseIds = toCourseIdList(filters.courseId);
-  const bucketStart = sql<string>`date_trunc('day', created_at at time zone 'UTC') + floor(extract(hour from created_at at time zone 'UTC') / 8) * interval '8 hours'`;
-  const bucketLabel = sql<string>`to_char(${bucketStart}, 'YYYY-MM-DD"T"HH24:MI:SS.MS')`;
+  const local = sql`created_at at time zone ${filters.timeZone}`;
+  const bucketStart = sql<string>`to_char(date_trunc('day', ${local}) + floor(extract(hour from ${local}) / 8) * interval '8 hours', 'YYYY-MM-DD HH24')`;
 
   let query = database
     .selectFrom("enrollments")
     .select([
-      bucketLabel.as("bucket_start"),
+      bucketStart.as("local_start"),
       sql<number>`count(*)::int`.as("value"),
     ])
-    .groupBy(bucketStart)
-    .orderBy(bucketStart);
+    // By position: the zone is a parameter, and repeated it would be another.
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
 
   if (courseIds.length > 0) {
     query = query.where("course_id", "in", courseIds);
@@ -360,7 +362,7 @@ export async function getEnrollmentActivityBuckets(
 
   const rows = await query.execute();
   return rows.map((row) => ({
-    start: new Date(`${row.bucket_start}Z`),
+    localStart: row.local_start,
     value: Number(row.value),
   }));
 }

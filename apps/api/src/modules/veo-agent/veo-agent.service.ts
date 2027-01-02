@@ -1550,7 +1550,15 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const order = messageRequest(body);
     if (ask.awaiting === "recipient_name") {
       // A name is short: a sentence means they moved on to something else.
-      if (order || body.split(/\s+/).length > 5) return false;
+      // Nor is it a date or a time: "5/1" is not a person to look up. (A
+      // mobile number is, so digits alone are not refused.)
+      if (
+        order ||
+        body.split(/\s+/).length > 5 ||
+        /^\d{1,2}[/.:-]\d{1,2}([/.:-]\d{2,4})?$/u.test(body.trim())
+      ) {
+        return false;
+      }
     } else if (order && /^[@\p{Lu}]/u.test(order.to)) {
       return false;
     }

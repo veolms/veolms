@@ -49,6 +49,13 @@ On Neon, check the plan's connection limit / pooler mode first.
 | `DATABASE_CONNECT_TIMEOUT_MS`   | 5000     | Fail fast instead of queueing forever on pool exhaustion.                                                |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | 30000    | Server-side bound per statement. Migrations/reset disable it themselves.                                 |
 | `DATABASE_APPLICATION_NAME`     | `veolms` | Shows in `pg_stat_activity`; entry points set their own (`veolms-api`, `veolms-notification-worker`, …). |
+| `DATABASE_PREPARED_STATEMENTS`  | on       | Often-run queries are prepared once per connection (see below). `false` turns it off.                    |
+
+With prepared statements on, a query text used 10 times within a minute is
+planned once per connection instead of on every run (at most 300 texts per
+process). Like the cache bus, this needs a **direct or session-mode**
+connection, not a transaction-mode pooler. To undo it, set
+`DATABASE_PREPARED_STATEMENTS=false` and restart the process.
 
 ## Notification delivery
 
@@ -222,10 +229,10 @@ with the old key.
 
 | Env                                       | Default | Purpose                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SESSION_AUTH_CACHE_TTL_MS`               | 30000   | Per-user caches: sign-in, roles behind permission checks, side navigation; `0` disables. Revocation, role and MFA changes clear them in every process at once; the TTL bounds a lost bus message.                                                                                                                                    |
+| `SESSION_AUTH_CACHE_TTL_MS`               | 300000  | Per-user caches: sign-in, roles behind permission checks, side navigation; `0` disables, max 300000. Revocation, role and MFA changes clear them in every process at once; the TTL bounds a lost bus message and a change by plain SQL (docs/caching.md). A process that does not hear the others keeps them 30 s at most.           |
 | `COURSE_CACHE_TTL_MS`                     | 30000   | Public course content cache (signed-out overview, curriculum, version); `0` disables, max 30000. Course writes evict in-process; other instances within the TTL.                                                                                                                                                                     |
 | `CACHE_ENABLED`                           | true    | Every process-local cache; `false` sends every read to the database. See docs/caching.md.                                                                                                                                                                                                                                            |
-| `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process).                                                                                                                                                                                                                                           |
+| `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process). `false`: cached answers are at most 30 s old, and this process's changes are not published.                                                                                                                                               |
 | `LEARNING_PROGRESS_SYNC_SECONDS`          | 60      | Seconds between lesson progress batches while a video plays (15–600); pauses, a lesson's end and leaving the page send at once. Raise it in a load spike: pages follow after an API reload.                                                                                                                                          |
 | `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`, `keepPictureOnReload`, `stillBeforePicture`. Who gets it when: see below.                                      |
 | `CAPACITY_CPU_FULL_PERCENT`               | 80      | `GET /v1/ready/capacity` answers 503 (full) from this whole-machine CPU use, 5 s average; the proxy in front sends new requests to another server. Lower on the database boss.                                                                                                                                                       |

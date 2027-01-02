@@ -11,6 +11,7 @@ import {
 } from "../../components/PageBackButton";
 import { CourseWishlistHeartButton } from "../CourseWishlistHeartButton";
 import { CourseHeroArtwork } from "./CourseHeroArtwork";
+import { HeroPlayControl } from "./HeroPlayControl";
 import { presumedGuestOnlyClasses } from "./courseViewerState";
 import { useCurriculumIntent } from "./curriculumIntent";
 import { useHydrated } from "../viewerCourseState";
@@ -51,6 +52,8 @@ export interface CourseOverviewHeroProps {
    */
   preview?: {
     onOpen: () => void;
+    /** Where `onOpen` leads, for the buttons' links. */
+    href?: string;
     disabled: boolean;
     kind?: "preview" | "open";
     /** What an `open` button is called; "Open course" by default. */
@@ -69,15 +72,16 @@ export interface CourseOverviewHeroProps {
    *   a session they are hidden from the first paint and the placeholders
    *   shown in their place.
    *
-   * `heldPlay` draws the enrolled learner's play button, on a course the
-   * document's head finds the learner holds (the guest's preview is then
-   * marked for the head to hide, the trailer's included).
+   * `heldPlayHref` draws the enrolled learner's play button, a plain link
+   * to that address, on a course the document's head finds the learner holds
+   * (the guest's preview is then marked for the head to hide, the trailer's
+   * included).
    */
   viewerPlaceholders?: {
     for: "everyone" | "expected-session";
     preview: boolean;
     wishlist: boolean;
-    heldPlay?: boolean;
+    heldPlayHref?: string;
   };
   placement?: HeroPlacement;
 }
@@ -243,9 +247,9 @@ export function CourseOverviewHero({
       : "";
   const previewGuestOnly = viewerPlaceholders?.preview ? guestOnly : "";
   const forEveryone = viewerPlaceholders?.for === "everyone";
-  const heldPlay = Boolean(viewerPlaceholders?.heldPlay && thumbnail);
+  const heldPlayHref = thumbnail ? viewerPlaceholders?.heldPlayHref : undefined;
   // A preview the head puts away on a course the learner holds.
-  const previewOffered = Boolean(viewerPlaceholders?.preview) || heldPlay;
+  const previewOffered = Boolean(viewerPlaceholders?.preview || heldPlayHref);
   const openLabel = preview?.label ?? "Open course";
   // The short description is one paragraph here, whatever line breaks it
   // was written with, cut to two or three lines.
@@ -304,12 +308,13 @@ export function CourseOverviewHero({
         banner={banner}
         bannerSrcSet={bannerSrcSet}
         onPreview={preview?.onOpen}
+        previewHref={preview?.href}
         previewDisabled={preview?.disabled}
         previewLabel={preview?.kind === "open" ? openLabel : undefined}
         previewClassName={previewGuestOnly}
         previewDependsOnViewer={previewOffered}
         previewIntent={preview?.intent}
-        heldPlaceholder={heldPlay}
+        heldPlayHref={heldPlayHref}
       />
 
       {placement === "edge" ? (
@@ -454,11 +459,11 @@ export function CourseOverviewHero({
 
         {/* With no picture there is no play button on it either. */}
         {preview && !thumbnail ? (
-          <button
-            type="button"
+          <HeroPlayControl
+            href={preview.href}
             className={`${previewPillClasses} mt-1 inline-flex self-start ${previewGuestOnly}`}
             {...mergeIntentHandlers(curriculumIntent, preview.intent)}
-            onClick={preview.onOpen}
+            onOpen={preview.onOpen}
             disabled={preview.disabled}
           >
             {preview.label ? (
@@ -469,7 +474,7 @@ export function CourseOverviewHero({
             ) : (
               previewPillContent[preview.kind ?? "preview"]
             )}
-          </button>
+          </HeroPlayControl>
         ) : null}
       </div>
 
@@ -485,39 +490,42 @@ export function CourseOverviewHero({
       >
         {preview && thumbnail ? (
           preview.kind === "open" ? (
-            <button
-              type="button"
+            <HeroPlayControl
+              href={preview.href}
               className={`${heroControlClasses} hidden size-12 rounded-full @3xl/hero:inline-flex`}
               {...mergeIntentHandlers(curriculumIntent, preview.intent)}
-              onClick={preview.onOpen}
+              onOpen={preview.onOpen}
               disabled={preview.disabled}
               aria-label={openLabel}
               title={openLabel}
             >
               <Play size={19} weight="fill" aria-hidden="true" />
-            </button>
+            </HeroPlayControl>
           ) : (
-            <button
-              type="button"
+            <HeroPlayControl
+              href={preview.href}
               data-course-card-early={previewOffered ? "offer" : undefined}
               className={`${previewPillClasses} hidden @3xl/hero:inline-flex ${previewGuestOnly}`}
               {...mergeIntentHandlers(curriculumIntent, preview.intent)}
-              onClick={preview.onOpen}
+              onOpen={preview.onOpen}
               disabled={preview.disabled}
             >
               {previewPillContent[preview.kind ?? "preview"]}
-            </button>
+            </HeroPlayControl>
           )
         ) : null}
-        {heldPlay ? (
+        {heldPlayHref ? (
           // The enrolled learner's button, before the page knows them.
           <div className="hidden" data-course-card-early="held">
-            <span
+            <a
+              href={heldPlayHref}
               aria-hidden="true"
-              className={`${heroControlClasses} pointer-events-none! hidden size-12 rounded-full @3xl/hero:inline-flex`}
+              tabIndex={-1}
+              draggable={false}
+              className={`${heroControlClasses} hidden size-12 rounded-full @3xl/hero:inline-flex`}
             >
               <Play size={19} weight="fill" aria-hidden="true" />
-            </span>
+            </a>
           </div>
         ) : null}
         {/* The places of the two controls while the viewer is not known:
