@@ -9,6 +9,7 @@ export function ToggleSwitch({
   onChange,
   label,
   disabled = false,
+  busy = false,
   id,
   className = "",
   size = "default",
@@ -18,6 +19,8 @@ export function ToggleSwitch({
   /** Read by screen readers; the visible label sits next to the switch. */
   label: string;
   disabled?: boolean;
+  /** What was pressed is still being saved (small size). */
+  busy?: boolean;
   /** For a `<label htmlFor>` beside the switch. */
   id?: string;
   /** Added to the switch (a larger touch area, say). */
@@ -31,12 +34,13 @@ export function ToggleSwitch({
         role="switch"
         aria-checked={checked}
         aria-label={label}
+        aria-busy={busy || undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className="group relative flex h-9 w-11 shrink-0 cursor-pointer items-center justify-end outline-none disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0"
       >
         <span
-          className={`relative h-5 w-8.5 rounded-full transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-(--accent) ${
+          className={`relative h-5 w-8.5 rounded-full transition-colors ${busy ? "animate-pulse motion-reduce:animate-none motion-reduce:opacity-60" : ""} group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-(--accent) ${
             checked
               ? "bg-(--accent)"
               : "bg-[color-mix(in_srgb,var(--text)_30%,var(--surface))]"

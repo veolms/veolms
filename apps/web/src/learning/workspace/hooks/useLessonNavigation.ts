@@ -266,7 +266,9 @@ export function useLessonNavigation({
       if (courseSlug && !isTargetDedicatedQuiz && view !== "quiz") {
         // Only a video has a first frame to wait for (a reading shows its
         // discussions as before).
-        if ((targetLesson?.[5] ?? "video") === "video") noteLessonSwitch();
+        if ((targetLesson?.[5] ?? "video") === "video") {
+          noteLessonSwitch(lessonNumber);
+        }
         void getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).catch(
           () => undefined,
         );

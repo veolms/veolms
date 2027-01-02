@@ -26,6 +26,8 @@ export function useGrantCourseAccess() {
     ApiError,
     { userId: string; courseIds: readonly string[]; validUntil: string | null }
   >({
+    // Never waits for the net, to be sent after the person has left.
+    networkMode: "always",
     mutationFn: async ({ userId, courseIds, validUntil }) => {
       for (const courseId of courseIds) {
         await accessService.grantCourseAccess({ userId, courseId, validUntil });
@@ -46,6 +48,7 @@ export function useExtendCourseAccess() {
     ApiError,
     CourseAccessTarget & { body: ExtendCourseAccessRequest }
   >({
+    networkMode: "always",
     mutationFn: ({ userId, courseId, body }) =>
       accessService.extendCourseAccess(userId, courseId, body),
     onSuccess: () => {
@@ -69,6 +72,7 @@ export function useChangeCourseAccess(action: "revoke" | "restore") {
   const queryClient = useQueryClient();
 
   return useMutation<CourseAccessChangeResponse, ApiError, CourseAccessTarget>({
+    networkMode: "always",
     mutationFn: ({ userId, courseId }) =>
       action === "revoke"
         ? accessService.revokeCourseAccess(userId, courseId)

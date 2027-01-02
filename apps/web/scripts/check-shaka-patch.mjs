@@ -40,6 +40,17 @@ export const PATCH_MARKERS = [
     pattern:
       /&&\([\w$]+=[\w$]+\.next\(\)\.value\)[;,][\w$]+\|\|(?:\([\w$]+)?=[\w$]+\.segmentIndex\.Ib\(\)/u,
   },
+  {
+    // processRange = (start, length) => { currentIv = iv; let offset = start; …
+    name: "every protected range of a sample decrypted on its own (clearkey_webcrypto_decryptor.js)",
+    pattern:
+      /\{[\w$]+=[\w$]+[;,](?:var )?[\w$]+=[\w$]+[;,][^{}]*\{\}[^{}]*\{wd:void 0,Xf:/u,
+  },
+  {
+    // if (cryptBlocks === 0 || skipBlocks === 0) { cryptBlocks = 1e9; skipBlocks = 0; }
+    name: "sound decrypted in one call per frame (decryptSampleCbcs_)",
+    pattern: /\([\w$]+===0\|\|[\w$]+===0\)&&\([\w$]+=1e9,[\w$]+=0\)/iu,
+  },
 ];
 
 async function findShakaChunks(assetsDirectory) {

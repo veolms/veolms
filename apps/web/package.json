@@ -17,6 +17,8 @@
     "test:browser": "playwright test",
     "test:browser:watch": "playwright test --headed",
     "test:browser:report": "playwright show-report",
+    "test:player-gate": "playwright test --config tests/player-gate/playwright.config.ts",
+    "test:player-gate:self": "node --test \"../../scripts/player-gate/*.test.ts\"",
     "check:old-safari": "node scripts/check-old-safari-syntax.mjs",
     "check:button-contrast": "node scripts/check-button-contrast.mjs",
     "check": "pnpm typecheck",

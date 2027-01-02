@@ -75,6 +75,8 @@ export function StudentRefundBox({
       title={`Refund ${courseTitle}`}
       anchor={anchor}
       onClose={onClose}
+      unsaved={Boolean(partialAmountInr || reason || transferReference)}
+      sending={isPending}
     >
       <form noValidate onSubmit={handleSubmit}>
         <div className="grid gap-3 px-4 py-3 text-sm">
