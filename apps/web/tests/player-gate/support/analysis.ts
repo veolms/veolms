@@ -42,18 +42,25 @@ export function countPageReloads(events: PageEvent[]): number {
  * own `shaka-load` mark, which carries the lesson's id.
  */
 export function countLessonReloads(events: PageEvent[]): number {
-  const loads = new Map<string, number>();
+  const loaded = new Set<string>();
+  let reloads = 0;
+  let last: string | null = null;
+  // The player's own second try of a load that failed (a passing 503) is
+  // no reload under the learner: it has its own mark. The mark comes before
+  // the wait; given up for another lesson, it excuses nothing.
+  let retrying = false;
   for (const event of events) {
-    if (event.kind !== "mark" || event.name !== "shaka-load") continue;
+    if (event.kind !== "mark") continue;
+    if (event.name === "load-retry") retrying = true;
+    if (event.name !== "shaka-load") continue;
     const id = (event.detail as { id?: unknown } | null)?.id;
     const key = `${event.doc}:${typeof id === "string" || typeof id === "number" ? id : "?"}`;
-    loads.set(key, (loads.get(key) ?? 0) + 1);
+    if (loaded.has(key) && !(retrying && key === last)) reloads += 1;
+    loaded.add(key);
+    last = key;
+    retrying = false;
   }
-  let reloads = 0;
-  for (const count of loads.values()) reloads += count - 1;
-  // The player's own second try of a load that failed (a passing 503) is
-  // no reload under the learner: it has its own mark.
-  return Math.max(0, reloads - countMarks(events, "load-retry"));
+  return reloads;
 }
 
 export const countMarks = (events: PageEvent[], name: string): number =>
@@ -83,8 +90,8 @@ export interface JumpOptions {
 
 /**
  * When the picture of a lesson opened at `clickW` is there: the first
- * reading with a picture after the old picture went away or the video
- * element was swapped (null: not seen).
+ * reading with a picture after the old picture went away, the video
+ * element was swapped or it plays another file (null: not seen).
  */
 function changedPictureAt(
   samples: Sample[],
@@ -100,8 +107,12 @@ function changedPictureAt(
   for (const [index, sample] of samples.entries()) {
     if (sample.w < clickW) continue;
     if (path !== undefined && sample.path !== path) continue;
-    changed ||= !hasPicture(sample) || sample.id !== before?.id;
-    const old = oldFile !== undefined && files[index] === oldFile;
+    const file = files[index];
+    const old = oldFile !== undefined && file === oldFile;
+    changed ||=
+      !hasPicture(sample) ||
+      sample.id !== before?.id ||
+      (oldFile !== undefined && file !== undefined && !old);
     if (changed && hasPicture(sample) && !old) return sample.w;
   }
   return null;
@@ -429,6 +440,8 @@ export function readClock(
       const step = (sample.ct ?? 0) - (previous.ct ?? 0);
       const drawn = Math.max(0, (sample.frames ?? 0) - (previous.frames ?? 0));
       frames += drawn;
+      // Also one drawn in a pause ends a freeze.
+      if (drawn > 0) noFrame = 0;
       decoded += Math.max(0, (sample.decoded ?? 0) - (previous.decoded ?? 0));
       dropped += Math.max(0, (sample.dropped ?? 0) - (previous.dropped ?? 0));
       const wanted = !previous.paused && !sample.paused && !sample.ended;
@@ -448,7 +461,7 @@ export function readClock(
           stand = 0;
           // At most half a second a step: while the page is too busy to
           // take readings it counts no frames either, though they are drawn.
-          noFrame = drawn > 0 ? 0 : noFrame + Math.min(dt, 500);
+          if (drawn === 0) noFrame += Math.min(dt, 500);
           longestNoFrame = Math.max(longestNoFrame, noFrame);
         } else {
           stoodMs += dt;
@@ -603,6 +616,22 @@ export function trackHeights(samples: Sample[], fromW = 0): HeightStep[] {
     }
   }
   return steps;
+}
+
+/**
+ * Lines of height the player went below `before` from `fromW` on. `null`
+ * when it said nothing of its track after `restW`, when the last resume was
+ * over: that is not "none lost".
+ */
+export function heightLost(
+  before: TrackReading,
+  samples: Sample[],
+  fromW: number,
+  restW: number,
+): number | null {
+  if (trackHeights(samples, restW).length === 0) return null;
+  const heights = trackHeights(samples, fromW).map((step) => step.height);
+  return before.height - Math.min(before.height, ...heights);
 }
 
 /**

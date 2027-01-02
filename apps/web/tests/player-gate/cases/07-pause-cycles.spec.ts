@@ -6,7 +6,7 @@
  * the third resume within six seconds lowers the quality (1080p to 720p in
  * 12 of 12 runs).
  */
-import { ready, trackHeights } from "../support/analysis.ts";
+import { heightLost, ready, trackHeights } from "../support/analysis.ts";
 import { gateCase, test } from "../support/gate.ts";
 import {
   latestTrack,
@@ -50,10 +50,16 @@ test(
         : 0;
 
       if (before) {
-        const after = trackHeights(session.recording.samples, cyclesFrom);
-        const lowest = Math.min(before.height, ...after.map((s) => s.height));
-        metrics.heightLostAfterCycles = before.height - lowest;
-        facts.trackHeightsAfterCycles = after.map((step) => step.height);
+        const { samples } = session.recording;
+        metrics.heightLostAfterCycles = heightLost(
+          before,
+          samples,
+          cyclesFrom,
+          cyclesEnd,
+        );
+        facts.trackHeightsAfterCycles = trackHeights(samples, cyclesFrom).map(
+          (step) => step.height,
+        );
       }
     },
   }),

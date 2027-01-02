@@ -6,6 +6,7 @@
  * Nothing about a real site belongs in this repository: no address, no
  * lesson path.
  */
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -107,10 +108,11 @@ function lessonPaths(value: string | undefined): string[] {
 
 export function readGateEnv(): GateEnv {
   // One id for the whole run: the runner sets it, its workers inherit it.
-  process.env.PLAYER_GATE_RUN_ID ??= new Date()
+  // Two runs begun in the same second must not share a folder.
+  process.env.PLAYER_GATE_RUN_ID ??= `${new Date()
     .toISOString()
     .replace(/[:.]/gu, "-")
-    .slice(0, 19);
+    .slice(0, 19)}-${randomBytes(3).toString("hex")}`;
   const origin = read("PLAYER_GATE_URL");
   const [reportCores, reportMemoryGb] = (
     read("PLAYER_GATE_OLDER_LAPTOP_REPORTS") ?? "4x8"

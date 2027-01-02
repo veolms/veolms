@@ -136,6 +136,65 @@ export function makeScrub(
   };
 }
 
+/** Words of a report that the analysis reads: never the name of a course. */
+const OWN_WORDS = new Set([
+  "ev",
+  "sm",
+  // Kinds of events (collector.ts).
+  "doc",
+  "mark",
+  "media",
+  "first-frame",
+  "player-error",
+  // Names of events (analysis.ts).
+  "pause",
+  "play",
+  "shaka-load",
+  "load-retry",
+  "decode-recovery",
+  "auto-quality-step-down",
+  "watchdog",
+  "standby-prepare",
+  // Steps of "decode-recovery".
+  "back-up",
+  "error-screen",
+]);
+
+/**
+ * A page's report, read and cleaned. Cleaned text by text, each with its
+ * field's name (a token is known by it): a course named "true" or "media"
+ * would otherwise change the report itself, and its readings be lost.
+ */
+export function readReport(message: string, scrub: Scrub): unknown {
+  const entry = (key: string, value: unknown): [string, unknown] => {
+    const own = typeof value !== "string" || OWN_WORDS.has(value);
+    const [cleaned] = Object.entries(
+      JSON.parse(
+        scrub(JSON.stringify({ [key]: own ? 0 : scrub(value) })),
+      ) as object,
+    );
+    if (!own) return cleaned as [string, unknown];
+    // A token that is no text; "hasToken: true" is none.
+    const secret =
+      /token/iu.test(key) && value !== null && typeof value !== "boolean";
+    return [(cleaned as [string, unknown])[0], secret ? "…" : clean(value)];
+  };
+  const clean = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      return OWN_WORDS.has(value)
+        ? value
+        : // Twice: plain, and as it stands inside JSON.
+          (JSON.parse(scrub(JSON.stringify(scrub(value)))) as string);
+    }
+    if (Array.isArray(value)) return value.map(clean);
+    if (value === null || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, field]) => entry(key, field)),
+    );
+  };
+  return clean(JSON.parse(message));
+}
+
 const short = (text: string) =>
   createHash("sha256").update(text).digest("hex").slice(0, 8);
 

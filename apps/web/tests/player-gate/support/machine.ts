@@ -59,10 +59,23 @@ export function freeDiskGb(directory: string): number | null {
   }
 }
 
+/** The highest `count` of the processors in `mask`. */
+export function lastProcessors(mask: bigint, count: number): bigint {
+  let last = 0n;
+  let left = count;
+  for (let bit = BigInt(mask.toString(2).length - 1); bit >= 0n; bit--) {
+    if (left > 0 && mask & (1n << bit)) {
+      last |= 1n << bit;
+      left -= 1;
+    }
+  }
+  return last;
+}
+
 /**
  * Limits this process to `count` processors (the last ones: on a laptop
  * with fast and slow cores those are the slow ones) and returns a function
- * that lifts the limit. A browser started in between keeps it for its whole
+ * that gives back those it had before. A browser started in between keeps it for its whole
  * life, with every process it starts: that is how a case gets a slower
  * computer, decoders included, which the DevTools "CPU throttling" does not
  * reach. Windows (PowerShell) and Linux (taskset); elsewhere, and when the
@@ -73,44 +86,66 @@ export function limitProcessors(count: number): {
   note: string;
   lift: () => void;
 } {
-  const total = os.cpus().length;
-  if (count >= total) {
-    return {
-      applied: true,
-      note: `no processor limit needed: ${total} processors in all`,
-      lift: () => {},
-    };
-  }
   const run = (program: string, args: string[]) =>
-    execFileSync(program, args, { stdio: "ignore", timeout: 30_000 });
-  const all = (1n << BigInt(total)) - 1n;
-  const last = all & ~((1n << BigInt(total - count)) - 1n);
-  const setters: Partial<Record<NodeJS.Platform, (limited: boolean) => void>> =
-    {
-      win32: (limited) =>
-        run("powershell", [
-          "-NoProfile",
-          "-Command",
-          `(Get-Process -Id ${process.pid}).ProcessorAffinity = ${limited ? last : all}`,
-        ]),
-      // The main thread is the one that starts the browser.
-      linux: (limited) =>
-        run("taskset", [
-          "-cp",
-          limited ? `${total - count}-${total - 1}` : `0-${total - 1}`,
-          String(process.pid),
-        ]),
-    };
-  const set = setters[process.platform];
-  if (!set) {
+    execFileSync(program, args, { encoding: "utf8", timeout: 30_000 });
+  const own = `(Get-Process -Id ${process.pid}).ProcessorAffinity`;
+  const powershell = (command: string) =>
+    run("powershell", ["-NoProfile", "-Command", command]);
+  // Read and set as a mask, one bit a processor.
+  const tools: Partial<
+    Record<
+      NodeJS.Platform,
+      { read: () => bigint; set: (mask: bigint) => unknown }
+    >
+  > = {
+    win32: {
+      // Signed: with 64 processors the answer is -1.
+      read: () =>
+        BigInt.asUintN(64, BigInt(powershell(`[int64]${own}`).trim())),
+      set: (mask) => powershell(`${own} = ${BigInt.asIntN(64, mask)}`),
+    },
+    // The main thread is the one that starts the browser.
+    linux: {
+      read: () => {
+        const answer = run("taskset", ["-p", String(process.pid)]);
+        const mask = answer.trim().split(" ").at(-1) ?? "";
+        return BigInt(`0x${mask.replaceAll(",", "")}`);
+      },
+      set: (mask) =>
+        run("taskset", ["-p", mask.toString(16), String(process.pid)]),
+    },
+  };
+  const tool = tools[process.platform];
+  if (!tool) {
+    const all = os.cpus().length;
+    if (count >= all) {
+      return {
+        applied: true,
+        note: `no processor limit needed: ${all} processors in all`,
+        lift: () => {},
+      };
+    }
     return {
       applied: false,
       note: `processor limit not applied: not implemented on ${process.platform}`,
       lift: () => {},
     };
   }
+  let before: bigint;
+  let total: number;
   try {
-    set(true);
+    before = tool.read();
+    // Windows says 0 of a process on several groups of processors.
+    if (before === 0n) throw new Error("the processors in use are not known");
+    total = before.toString(2).replaceAll("0", "").length;
+    if (count >= total) {
+      return {
+        applied: true,
+        note: `no processor limit needed: ${total} processors in all`,
+        lift: () => {},
+      };
+    }
+    tool.set(lastProcessors(before, count));
   } catch (error) {
     return {
       applied: false,
@@ -123,7 +158,7 @@ export function limitProcessors(count: number): {
     note: `browser limited to the last ${count} of ${total} processors`,
     lift: () => {
       try {
-        set(false);
+        tool.set(before);
       } catch {
         // The worker ends with the run anyway.
       }

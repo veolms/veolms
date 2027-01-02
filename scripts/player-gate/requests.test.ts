@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   classifyRequest,
   makeScrub,
+  readReport,
   storable,
   withoutQuery,
 } from "../../apps/web/tests/player-gate/support/requests.ts";
@@ -194,6 +195,106 @@ describe("what may be written down or printed", () => {
     assert.equal(read[1], 1790000000000.5);
     assert.equal(read[2].path, "lesson A");
     assert.ok(!scrub(report).includes("media.example"));
+  });
+
+  it("keeps a report whole whatever the course is called", () => {
+    for (const course of ["true", "media", "mark", "first-frame"]) {
+      const named = makeScrub("https://site.example", [
+        [`/learn/${course}/lecture-1`, "lesson A"],
+      ]);
+      for (const payload of [
+        [{ t: 1, root: true, path: `/learn/${course}/lecture-2` }],
+        { t: 1, kind: "media", name: "pause", standby: true },
+        { t: 1, kind: "mark", name: "first-frame", detail: null },
+      ]) {
+        const message = JSON.stringify(["sm", 1790000000000.5, payload]);
+        const read = readReport(message, named);
+        assert.deepEqual(
+          read,
+          JSON.parse(
+            message.replace(`/${course}/lecture-2`, "/<course>/lecture-2"),
+          ),
+        );
+      }
+    }
+  });
+
+  it("cleans every text of a report, and knows a token by its field", () => {
+    const report = JSON.stringify([
+      "ev",
+      1,
+      {
+        kind: "player-error",
+        name: "https://media.example/a/b.mpd?t=x",
+        detail: {
+          segmentToken: "0123456789abcdef",
+          list: ["/learn/c/lecture-1", "Bearer abc.DEF-123_xyz"],
+          why: 'said "no" \\ at https://media.example/x?t=1',
+        },
+      },
+    ]);
+    const text = JSON.stringify(readReport(report, scrub));
+    for (const secret of [
+      "media.example",
+      "0123456789abcdef",
+      "/learn/c/",
+      "abc.DEF",
+      "?t=",
+    ]) {
+      assert.ok(!text.includes(secret), `${secret} in: ${text}`);
+    }
+    // A page's own address comes as an event's name.
+    const page = JSON.stringify([
+      "ev",
+      1,
+      { kind: "doc", name: "/learn/c/lecture-1" },
+    ]);
+    assert.deepEqual(readReport(page, scrub), [
+      "ev",
+      1,
+      { kind: "doc", name: "lesson A" },
+    ]);
+  });
+
+  it("keeps nothing of a site in a field's name, a kind or a mark's name", () => {
+    const site = makeScrub(
+      "https://real.example",
+      [["/learn/secret-course/lecture-1", "lesson A"]],
+      new Set(["media.real.example"]),
+    );
+    const address =
+      "https://media.real.example/t/0123456789abcdef/secret-course/a.mpd?t=0123456789abcdef";
+    const page = "https://real.example/learn/secret-course/lecture-1?t=0123";
+    for (const payload of [
+      { kind: "mark", name: "load", detail: { [address]: "ok" } },
+      { detail: { "secret-course-lesson-3": { h: 1 } } },
+      { detail: { "/learn/secret-course/lecture-1": "x" } },
+      { detail: { "real.example": true } },
+      { kind: page },
+      { detail: { kind: page } },
+      { detail: { kind: "media", name: address } },
+      { kind: "mark", name: `load ${page}` },
+      { kind: "mark", name: "secret-course" },
+      { detail: { segmentToken: 1234567890123 } },
+      { detail: { segmentToken: { value: "0123456789abcdef" } } },
+      { detail: { segmentToken: ["0123456789abcdef"] } },
+      { detail: { why: "no answer\nsecret-course" } },
+      { detail: { why: '{"token":"0123456789abcdef"}' } },
+      { detail: { list: ['{"secret-course":1}'] } },
+    ]) {
+      const text = JSON.stringify(
+        readReport(JSON.stringify(["ev", 1, payload]), site),
+      );
+      for (const secret of [
+        "real.example",
+        "secret-course",
+        "0123456789abcdef",
+        "1234567890123",
+        "?t=",
+      ]) {
+        assert.ok(!text.includes(secret), `${secret} in: ${text}`);
+      }
+    }
   });
 
   it("stores a lesson file without its host and folders, and still tells two files apart", () => {
