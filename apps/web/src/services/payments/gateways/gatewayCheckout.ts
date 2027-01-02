@@ -55,7 +55,10 @@ export async function openGatewayCheckout(
   // all its checkouts were Razorpay's (this page can be served first).
   switch ((request.gateway.provider as string | undefined) ?? "razorpay") {
     case "dodo": {
-      const { openDodoCheckout } = await import("./dodoCheckout");
+      const { openDodoCheckout } = await import("./dodoCheckout").catch(() => {
+        // The buyer reads this; the browser's own words name a file address.
+        throw new Error("Unable to load payment checkout.");
+      });
       return await openDodoCheckout(request, callbacks);
     }
     case "cashfree": {
