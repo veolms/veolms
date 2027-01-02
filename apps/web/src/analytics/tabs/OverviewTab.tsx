@@ -335,7 +335,7 @@ export default function OverviewTab({
       {revenue ? (
         <ChartSection
           title="Performance Over Time"
-          description="Net revenue and paid orders per UTC day"
+          description="Net revenue and paid orders per day"
         >
           <SeriesChart
             data={performanceData}
