@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dayLabel, dueDayIn } from "./veo-agent.dates.ts";
+import { dayLabel, dueDayIn, isOnlyDayOrTime } from "./veo-agent.dates.ts";
 
 // 2026-12-19 is a Saturday.
 const TODAY = "2026-12-19";
@@ -113,4 +113,33 @@ void test("'tak' is a deadline in a report, unless it tells how long it worked",
   assert.deepEqual(read("kal tak chal raha tha, aaj nahi", true), {
     kind: "none",
   });
+});
+
+void test("a day or a time alone is told from a name", () => {
+  for (const words of [
+    "tomorrow",
+    "5 Jan",
+    "January 5th",
+    "5/1",
+    "next Monday",
+    "5 pm",
+    "tomorrow at 5:30",
+    "on Friday evening",
+    "kal tak",
+  ]) {
+    assert.equal(isOnlyDayOrTime(words), true, words);
+  }
+  for (const words of [
+    "April",
+    "May",
+    "Tuesday Weld",
+    "Karan Mehta",
+    "9876543210",
+    "@karan",
+    "@sunday",
+    "on",
+    "",
+  ]) {
+    assert.equal(isOnlyDayOrTime(words), false, words);
+  }
 });

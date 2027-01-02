@@ -286,11 +286,14 @@ function applyLessonPageEarlyState(keys: LessonEarlyStateKeys) {
       const percent = Number.isFinite(raw)
         ? Math.min(100, Math.max(0, Math.round(raw * 100) / 100))
         : 0;
+      // `wholeCourseProgress`, from the exact figure.
+      const whole =
+        raw >= 100 ? 100 : raw > 0 ? Math.max(1, Math.floor(raw)) : 0;
       row.removeAttribute("data-progress-pending");
       track.removeAttribute("aria-busy");
       track.setAttribute(
         "aria-label",
-        "Course progress: " + percent + " percent",
+        "Course progress: " + whole + " percent",
       );
       track.setAttribute("aria-valuenow", String(percent));
       const fill = track.firstElementChild as HTMLElement | null;
@@ -298,7 +301,7 @@ function applyLessonPageEarlyState(keys: LessonEarlyStateKeys) {
         fill.style.width = percent + "%";
         fill.style.minWidth = started ? "0.375rem" : "";
       }
-      setText(text, percent >= 100 ? "100%" : percent.toFixed(2) + "%");
+      setText(text, whole + "%");
     };
 
     let countsApplied = false;

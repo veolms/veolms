@@ -3,6 +3,7 @@ import { sql } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
+import { playerErrorCode } from "./support-repeats.ts";
 
 /** One support person as routing sees them. */
 export interface RoutingCandidate {
@@ -244,7 +245,13 @@ const wordsOf = (title: unknown) =>
  */
 export async function manyLikeIt(
   database: DatabaseExecutor,
-  ticket: { id: string; userId: string; category: string; title: string },
+  ticket: {
+    id: string;
+    userId: string;
+    category: string;
+    title: string;
+    content: string;
+  },
 ): Promise<{ people: number; outage: string } | null> {
   // Reports sent at once are counted one after the other.
   await sql`
@@ -272,6 +279,10 @@ export async function manyLikeIt(
       and similarity(lower(title), lower(${ticket.title})) >= 0.4
       and (${wordsOf(sql.ref("title"))} <@ ${wordsOf(ticket.title)}
         or ${wordsOf(sql.ref("title"))} @> ${wordsOf(ticket.title)})
+      -- The player's Report button gives every report the same title: its
+      -- reports are the same problem only with the same error.
+      and ${playerErrorCode(sql.ref("content"))}
+        is not distinct from ${playerErrorCode(sql`${ticket.content}::text`)}
   `.execute(database);
   const row = result.rows[0];
   const people = Number(row?.people ?? 0) + 1;

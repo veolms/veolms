@@ -381,7 +381,13 @@ export function createSupportService({
     // An outage many report is told of once, not once a report.
     const many =
       kind === "problem"
-        ? await manyLikeIt(trx, { id, userId, category: body.category, title })
+        ? await manyLikeIt(trx, {
+            id,
+            userId,
+            category: body.category,
+            title,
+            content,
+          })
         : null;
     const reports = many ? { reports: many.people } : {};
     if (routed || options.priority) {
