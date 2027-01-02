@@ -1,3 +1,4 @@
+import type { OrderEmi } from "@veolms/contracts";
 import type { OrderItemSummary, OrderStatus } from "@veolms/contracts";
 import { formatMoney } from "@veolms/contracts/commerce/money";
 
@@ -25,6 +26,10 @@ export function orderItemLabel(item: OrderItemSummary): {
   }
   return { title: item.titleSnapshot, note: null };
 }
+
+/** "EMI 2 of 3", or "EMI 2–3 of 3" when the rest was paid at once. */
+export const emiLabel = ({ from, to, of }: OrderEmi) =>
+  `EMI ${from === to ? from : `${from}–${to}`} of ${of}`;
 
 export const insetClass = elevatedCardClasses;
 
