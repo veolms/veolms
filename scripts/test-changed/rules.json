@@ -834,6 +834,15 @@
         "apps/web/tests/journeys/106-pages-open-offline.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts"
       ]
+    },
+    {
+      "name": "browsers that are too old",
+      "paths": [
+        "apps/web/src/shell/outdatedBrowser.ts",
+        "apps/web/src/shell/legacyBrowserSupport.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/116-outdated-browser.spec.ts"]
     }
   ]
 }

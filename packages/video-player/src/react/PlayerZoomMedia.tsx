@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { PreviewLoadBar } from "../timeline/PreviewLoadBar";
 import { PlayerMedia, type PlayerMediaProps } from "./PlayerMedia";
+import { StartStill } from "./StartStill";
 import { ScrubFrameOverlay } from "./ScrubFrameOverlay";
 import { usePlayerState } from "./usePlayerState";
 
@@ -78,6 +79,7 @@ export function PlayerZoomMedia({
           data-player-zoom-scale={zoom.scale.toFixed(3)}
           style={style}
         />
+        <StartStill />
         <ScrubFrameOverlay />
       </div>
       {/* Outside the zoomed plane: it stays on the frame's top edge. */}

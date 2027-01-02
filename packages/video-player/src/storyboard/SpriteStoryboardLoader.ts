@@ -14,6 +14,7 @@ import {
 } from "./spriteSheetStore.ts";
 import { PreviewChunkCache } from "./previewChunkCache.ts";
 import { PreviewVideoFrames } from "./PreviewVideoFrames.ts";
+import { getThumbnailAtTime } from "./getThumbnailAtTime.ts";
 import type { StoryboardFrame } from "./storyboardTypes.ts";
 
 export interface SpriteStoryboardLoaderOptions {
@@ -121,11 +122,31 @@ export class SpriteStoryboardLoader {
     });
   }
 
-  #ensureIndex(): Promise<SpriteStoryboardIndex | null> {
+  /**
+   * The picture for `time` alone, before the video has one: the index and
+   * its one coarse sheet, behind the video's own first pieces. Null when
+   * there is none.
+   */
+  async still(time: number): Promise<StoryboardFrame | null> {
+    const index = await this.#ensureIndex("low");
+    if (!index || this.destroyed) return null;
+    const { coarse, duration } = index;
+    const sheet = sheetIndexAtTime(coarse, time);
+    const key = await this.#loadSheet(coarse, sheet, "low").catch(() => null);
+    if (!key) return null;
+    return getThumbnailAtTime(
+      spriteSheetFrames(coarse, sheet, key, duration, "sprite-still"),
+      time,
+    );
+  }
+
+  #ensureIndex(
+    priority?: "high" | "low",
+  ): Promise<SpriteStoryboardIndex | null> {
     if (this.destroyed) return Promise.resolve(null);
     if (!this.#indexPromise) {
       if (Date.now() < this.#indexRetryAt) return Promise.resolve(null);
-      this.#indexPromise = this.#loadIndex().then((index) => {
+      this.#indexPromise = this.#loadIndex(priority).then((index) => {
         // A failed index is asked for again by a later hover.
         if (!index) this.#indexPromise = null;
         return index;
@@ -176,9 +197,13 @@ export class SpriteStoryboardLoader {
     });
   }
 
-  async #loadIndex(): Promise<SpriteStoryboardIndex | null> {
+  async #loadIndex(
+    priority?: "high" | "low",
+  ): Promise<SpriteStoryboardIndex | null> {
     try {
-      const response = await this.#fetchWithRetry(this.#options.indexUrl);
+      const response = await this.#fetchWithRetry(this.#options.indexUrl, {
+        priority,
+      });
       const index = parseSpriteStoryboardIndex(await response.json());
       if (!index) throw new Error("The storyboard index is not valid.");
       // The AV1 preview (about 40% smaller) where this browser decodes AV1
@@ -303,11 +328,13 @@ export class SpriteStoryboardLoader {
   async #loadSheet(
     level: SpriteStoryboardLevel,
     sheet: number,
+    priority?: "high" | "low",
   ): Promise<string> {
     const relative = level.sheets[sheet];
     if (!relative) throw new Error(`Storyboard sheet ${sheet} is missing.`);
     const response = await this.#fetchWithRetry(
       new URL(relative, this.#options.indexUrl).href,
+      { priority },
     );
     const blob = await response.blob();
     // Decoded once here, so a sheet that cannot be read is never handed out.

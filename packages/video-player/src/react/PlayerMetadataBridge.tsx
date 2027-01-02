@@ -45,6 +45,8 @@ export interface PlayerMetadataBridgeProps {
    * points at the timeline.
    */
   spriteStoryboardUrl?: string;
+  /** A poster stands there until the first picture, so no still does. */
+  hasPoster?: boolean;
   onStoryboardError?: (error: unknown) => void;
 }
 
@@ -124,6 +126,7 @@ export function PlayerMetadataBridge({
   chapters,
   chapterThumbnails,
   description,
+  hasPoster = false,
   manualChapters,
   onStoryboardError,
   spriteStoryboardUrl,
@@ -134,7 +137,7 @@ export function PlayerMetadataBridge({
   const duration = useDuration();
   const source = usePlayerState(({ media }) => media.source);
   const spriteUrl = storyboard ? undefined : spriteStoryboardUrl;
-  useSpriteStoryboard(spriteUrl, onStoryboardError);
+  useSpriteStoryboard(spriteUrl, onStoryboardError, !hasPoster);
 
   useEffect(() => {
     const resolved = resolveChapters({
