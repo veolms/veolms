@@ -666,6 +666,8 @@ previews) are intentionally outside this migration.
 
 ## Development and verification
 
+The waits, retries and thresholds of the player, each with its reason: [LIMITS.md](LIMITS.md).
+
 From the repository root:
 
 ```powershell

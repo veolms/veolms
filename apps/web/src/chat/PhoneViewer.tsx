@@ -1,5 +1,6 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowsInSimpleIcon as ArrowsInSimple } from "@phosphor-icons/react/ArrowsInSimple";
+import { ArrowsOutSimpleIcon as ArrowsOutSimple } from "@phosphor-icons/react/ArrowsOutSimple";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CaretUpIcon as CaretUp } from "@phosphor-icons/react/CaretUp";
@@ -12,6 +13,7 @@ import { RewindIcon as Rewind } from "@phosphor-icons/react/Rewind";
 import { SpeakerSimpleHighIcon as SpeakerSimpleHigh } from "@phosphor-icons/react/SpeakerSimpleHigh";
 import { SpeakerSimpleXIcon as SpeakerSimpleX } from "@phosphor-icons/react/SpeakerSimpleX";
 import { SunIcon as Sun } from "@phosphor-icons/react/Sun";
+import type { ChatMessage } from "@veolms/contracts";
 import {
   canAdjustElementVolume,
   formatMediaTime,
@@ -38,15 +40,22 @@ import { flushSync } from "react-dom";
 import { ScreenLock } from "../components/video/ScreenLock";
 import { cn } from "../lib/utils";
 import { useHaptics } from "../native-bridge";
+import { ChatAvatar } from "./ChatAvatar";
 import { ChatImage } from "./ChatImage";
 import { mediaKey, MediaThumb } from "./MediaThumb";
 import type { ViewableMedia } from "./MessageAttachments";
-import { useSidewaysGestures, type LevelKind } from "./useSidewaysGestures";
+import { MessageText } from "./MessageText";
+import {
+  usePhoneViewerGestures,
+  type LevelKind,
+} from "./usePhoneViewerGestures";
 import type { ViewerFullscreen } from "./useViewerFullscreen";
 import { VideoThumb } from "./VideoThumb";
 
 /** The buttons over a playing video go this long after the last touch. */
 const HIDE_MS = 3_000;
+/** A video swiped to that has not begun by now brings the buttons back. */
+const START_WAIT_MS = 1_500;
 const LEVEL_GONE_MS = 500;
 const DOWNLOAD_TICK_MS = 1_600;
 const MIN_BRIGHTNESS = 0.1;
@@ -57,15 +66,44 @@ const NEAR_START_PX = 160;
 /** The row under its cards' height: its own room (see `--viewer-shelf`). */
 const ROW_ROOM_PX = 24;
 
-/** The room beside the buttons, clear of a notch. */
-const EDGE = "calc(var(--viewer-edge) + 4px)";
-/** The way the time, the line and the side buttons go with the row. */
-const LIFT = "calc(var(--viewer-lift) * (31px - var(--viewer-shelf)))" as const;
-const RISES: CSSProperties = { translate: `0 ${LIFT}` };
-const RISES_LESS: CSSProperties = { translate: `0 calc(${LIFT} * 0.65)` };
-const PHOTO_ARROW_RISES: CSSProperties = {
-  translate: "0 calc(var(--viewer-lift) * (6px - var(--viewer-shelf)))",
+/**
+ * Where things stand, upright and sideways. `edge`: the room at the sides,
+ * clear of a notch; `foot`: the phone's own bar below.
+ */
+const placesOf = (wide: boolean, turned: boolean) => {
+  // A quarter turn puts the phone's top at the viewer's left.
+  const edge = turned
+    ? "max(32px, var(--app-inset-top), var(--app-inset-bottom))"
+    : `max(${wide ? 32 : 0}px, var(--app-inset-left), var(--app-inset-right))`;
+  const from = (px: number) => `calc(${edge} + ${px}px)`;
+  const foot = turned ? "var(--app-inset-left)" : "var(--app-inset-bottom)";
+  return {
+    "--viewer-edge": from(4),
+    "--viewer-lock": from(3),
+    "--viewer-side": from(wide ? 4 : 10),
+    "--viewer-pad": from(wide ? 4 : 16),
+    "--viewer-top": wide ? "8px" : "max(8px, var(--app-inset-top))",
+    "--viewer-line": wide ? "34px" : `calc(26px + ${foot})`,
+    "--viewer-arrow": wide ? "12px" : `calc(12px + ${foot})`,
+    // The side buttons and play make room for the row only where it is tight.
+    "--viewer-rise": wide ? "0.65" : "0",
+    "--viewer-card": "clamp(76px, 25cqmin, 100px)",
+    "--viewer-shelf": `calc(var(--viewer-card) + 24px + ${foot})`,
+  } as CSSProperties;
 };
+/** The way the time, the line and the side buttons go with the row. */
+const LIFT =
+  "calc(var(--viewer-lift) * (var(--viewer-line) - 3px - var(--viewer-shelf)))";
+const RISES: CSSProperties = { translate: `0 ${LIFT}` };
+const RISES_LESS: CSSProperties = {
+  translate: `0 calc(${LIFT} * var(--viewer-rise))`,
+};
+const PHOTO_ARROW_RISES: CSSProperties = {
+  translate:
+    "0 calc(var(--viewer-lift) * (var(--viewer-arrow) - 6px - var(--viewer-shelf)))",
+};
+/** Just over the time line. */
+const OVER_THE_LINE = "calc(var(--viewer-line) + 30px)";
 const MOVES =
   "transition-[--viewer-lift] duration-340 ease-[cubic-bezier(0.22,0.8,0.24,1)] group-data-pulling/viewer:transition-none motion-reduce:transition-none";
 
@@ -114,23 +152,29 @@ export interface KeptSettings {
 }
 
 /**
- * The chat's viewer on a phone held sideways ("Swipe up 2", approved 29 Dec
- * 2026): the photo or video fills the screen and nothing stands around it.
- * Back at the top left, sound, download and the lock at the top right, the
- * file before and after at the sides, play in the middle, the time below.
- * The chat's other files wait under the screen and come with a pull up, or
- * the small arrow (see `useSidewaysGestures` for every tap and drag).
+ * The chat's viewer on a phone, the same upright and sideways (approved 1 Jan
+ * 2027): the photo or video fills the screen and nothing stands around it.
+ * Back and who sent it at the top left, sound, download and the lock at the
+ * top right, the file before and after at the sides, play in the middle, the
+ * time below; upright the message's words too. The chat's other files wait
+ * under the screen and come with a pull up, or the small arrow (see
+ * `usePhoneViewerGestures` for every tap and drag). What belongs to the
+ * message (reply, forward, star…) is in its own menu in the chat.
  *
  * It lies over the viewer's own photo or player, which stay the same ones
  * when the phone is turned: a video plays on.
  */
-export function SidewaysViewer({
+export function PhoneViewer({
   items,
   index,
   onIndex,
   onBack,
   onNearStart,
   root,
+  picture,
+  title,
+  when,
+  wide,
   controller,
   downloadUrl,
   isPhotoZoomed,
@@ -148,6 +192,13 @@ export function SidewaysViewer({
   onNearStart?: () => void;
   /** The viewer: it takes the touches. */
   root: RefObject<HTMLElement | null>;
+  /** The photo or the player: it follows a swipe. */
+  picture: RefObject<HTMLElement | null>;
+  /** Who sent it (its name, when that is not known), and when. */
+  title: string;
+  when: string | null;
+  /** Held sideways, or turned so. */
+  wide: boolean;
   /** The open video's player; null for a photo, and until it is there. */
   controller: PlayerController | null;
   downloadUrl: string;
@@ -169,11 +220,13 @@ export function SidewaysViewer({
   const rowRef = useRef<HTMLDivElement>(null);
   const arrowRef = useRef<HTMLButtonElement>(null);
   const levelRef = useRef<((level: Level | null) => void) | null>(null);
+  const shadeRef = useRef<((brightness: number) => void) | null>(null);
 
   const [visible, setVisible] = useState(true);
   const [rowOpen, setRowOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [touches, setTouches] = useState(0);
   /** The file under the finger while one is held and slid. */
   const [sliding, setSliding] = useState<string | null>(null);
@@ -201,10 +254,22 @@ export function SidewaysViewer({
     }, HIDE_MS);
     return () => clearTimeout(timer);
   }, [visible, playing, rowOpen, dragging, scrubbing, locked, touches, index]);
-  // Paused, or at its end: the buttons are there, and stay.
+  // Paused, or at its end: the buttons are there, and stay. A video swiped
+  // to without them has a moment to begin.
+  const played = useRef<PlayerController | null>(null);
   useEffect(() => {
-    if (!playing) setVisible(true);
-  }, [playing]);
+    if (!isVideo) return undefined;
+    if (playing) {
+      played.current = controller;
+      return undefined;
+    }
+    if (controller && played.current === controller) {
+      setVisible(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setVisible(true), START_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [controller, isVideo, playing]);
 
   // ---- the row of files
   /** Moves everything that goes with the row; 1 is open. */
@@ -244,10 +309,25 @@ export function SidewaysViewer({
   // ---- full screen
   /** Left with the button: the next touch does not bring it back. */
   const [barsWanted, setBarsWanted] = useState(false);
-  const fillScreen = () => {
+  useEffect(() => {
+    if (!wide) setBarsWanted(false);
+  }, [wide]);
+  const hideBars = () => {
     if (mayFillScreen && !barsWanted && !screen.fullscreen && !screen.turned)
       void screen.enter("tap");
   };
+  // Upright the browser's bars go and come with a photo's buttons.
+  const { enteredBy, leave: leaveFullscreen } = screen;
+  const barsStayAway = wide || locked || dragging || (!isVideo && !visible);
+  useEffect(() => {
+    if (enteredBy === "tap" && !barsStayAway) leaveFullscreen();
+  }, [barsStayAway, enteredBy, leaveFullscreen]);
+  // The phone brought them back by itself: a photo's buttons too.
+  const wasFull = useRef(false);
+  useEffect(() => {
+    if (wasFull.current && !screen.fullscreen && !isVideo) setVisible(true);
+    wasFull.current = screen.fullscreen;
+  }, [isVideo, screen.fullscreen]);
 
   const goTo = (to: number) => {
     openRow(false);
@@ -261,39 +341,15 @@ export function SidewaysViewer({
     void controller?.play().catch(() => undefined);
   };
 
-  // ---- sound and brightness, kept from one file to the next
-  const seen = useRef<PlayerController | null>(null);
+  // ---- sound, kept from one file to the next
   useEffect(() => {
-    if (!controller || seen.current === controller) return;
-    const first = seen.current === null;
-    seen.current = controller;
-    const { media, ui } = controller.getSnapshot();
-    // The player that was there before the phone was turned.
-    if (first && media.lifecycle === "ready") {
-      keptRef.current = {
-        ...keptRef.current,
-        muted: media.muted,
-        volume: controller.getUserVolume(),
-        brightness: ui.brightness,
-      };
-      return;
-    }
-    const { muted, volume, brightness } = keptRef.current;
+    if (!controller) return;
+    const { muted, volume } = keptRef.current;
     // The phone's own volume stays by itself.
     if (volume !== undefined && !controller.usesSystemVolume())
       controller.setVolume(volume);
     if (muted !== undefined) controller.setMuted(muted);
-    if (brightness !== undefined) controller.setBrightness(brightness);
   }, [controller, keptRef]);
-
-  // Upright there is nothing to make a dark picture bright again.
-  useEffect(
-    () => () => {
-      if (keptRef.current.brightness !== undefined)
-        seen.current?.setBrightness(1);
-    },
-    [keptRef],
-  );
 
   const toggleSound = () => {
     if (!controller) return;
@@ -322,18 +378,23 @@ export function SidewaysViewer({
     controller !== null &&
     (controller.usesSystemVolume() || canAdjustElementVolume());
 
-  useSidewaysGestures(root, {
+  usePhoneViewerGestures(root, {
     file: mediaKey(item),
     rowOpen,
     isTurned: screen.turned,
-    seeksByTap: controller !== null,
+    doubleTap: !isVideo ? "zoom" : controller ? "seek" : null,
+    picture,
+    canGo: (direction) => items[index + direction] !== undefined,
+    onGo: (direction) => onIndex(index + direction),
+    onClosing: setClosing,
+    onClose: onBack,
     levelAt: (side) =>
-      controller === null
-        ? null
-        : side === "left"
-          ? "brightness"
-          : changesVolume
-            ? "volume"
+      side === "left"
+        ? "brightness"
+        : changesVolume
+          ? "volume"
+          : isVideo
+            ? "fixed"
             : null,
     isZoomed: () =>
       isPhotoZoomed() || (controller?.getSnapshot().ui.zoom.scale ?? 1) > 1,
@@ -342,9 +403,16 @@ export function SidewaysViewer({
       return Boolean(ui && (ui.temporarySpeedBoost || ui.scrubbing));
     },
     rowTravel: () =>
-      clamp((root.current?.offsetHeight ?? 0) * 0.25, 76, 100) + ROW_ROOM_PX,
+      clamp(
+        Math.min(
+          root.current?.offsetHeight ?? 0,
+          root.current?.offsetWidth ?? 0,
+        ) * 0.25,
+        76,
+        100,
+      ) + ROW_ROOM_PX,
     onTap: () => {
-      fillScreen();
+      if (wide || (!isVideo && !rowOpen && visible)) hideBars();
       if (rowOpen) openRow(false);
       else {
         setVisible((shown) => !shown);
@@ -385,8 +453,8 @@ export function SidewaysViewer({
       place(open ? 1 : 0);
     },
     readLevel: (kind) => {
+      if (kind === "brightness") return keptRef.current.brightness ?? 1;
       if (!controller) return 1;
-      if (kind === "brightness") return controller.getSnapshot().ui.brightness;
       // What the sound button brings back after a pull down to nothing.
       if (controller.getUserVolume() > 0)
         keptRef.current.loud = controller.getUserVolume();
@@ -396,18 +464,17 @@ export function SidewaysViewer({
         : controller.getUserVolume();
     },
     onLevel: (kind, value) => {
-      if (!controller) return;
       const level =
         Math.round(
           clamp(value, kind === "brightness" ? MIN_BRIGHTNESS : 0, 1) * 100,
         ) / 100;
       if (kind === "brightness") {
         keptRef.current.brightness = level;
-        controller.setBrightness(level);
+        shadeRef.current?.(level);
       } else {
         keptRef.current.volume = level;
         if (level > 0) keptRef.current.muted = false;
-        controller.setUserVolume(level);
+        controller?.setUserVolume(level);
       }
       levelRef.current?.({ kind, value: level });
     },
@@ -467,42 +534,35 @@ export function SidewaysViewer({
     return true;
   });
 
-  const buttonsShown = visible && !locked && sliding === null && !boosted;
+  const buttonsShown =
+    visible && !locked && !closing && sliding === null && !boosted;
+  const words = item.message?.body.trim() ? item.message : null;
   const shownKey = sliding ?? mediaKey(item);
 
   return (
     <div
       ref={layerRef}
-      data-sideways-viewer=""
+      data-phone-viewer=""
       data-sliding={sliding === null ? undefined : ""}
       className="group/viewer pointer-events-none absolute inset-0 z-20 touch-none overflow-hidden text-white select-none [-webkit-touch-callout:none] [container-type:size]"
-      style={
-        {
-          // A quarter turn puts the phone's top at the viewer's left.
-          "--viewer-edge": screen.turned
-            ? "max(32px, var(--app-inset-top), var(--app-inset-bottom))"
-            : "max(32px, var(--app-inset-left), var(--app-inset-right))",
-          "--viewer-foot": screen.turned
-            ? "var(--app-inset-left)"
-            : "var(--app-inset-bottom)",
-          "--viewer-card": "clamp(76px, 25cqh, 100px)",
-          "--viewer-shelf":
-            "calc(var(--viewer-card) + 24px + var(--viewer-foot))",
-        } as CSSProperties
-      }
+      style={placesOf(wide, screen.turned)}
       onClickCapture={(event) => {
         const target = event.target as Element;
-        if (!target.closest("[data-leaves]")) fillScreen();
+        if (wide && !target.closest("[data-leaves]")) hideBars();
         touched();
       }}
     >
       {sliding !== null && sliding !== mediaKey(item) ? (
         <Still item={items.find((media) => mediaKey(media) === sliding)} />
       ) : null}
+      <Shade set={shadeRef} keptRef={keptRef} />
       <div
         data-lift=""
         className={cn(
-          "absolute inset-0 bg-[linear-gradient(#05070b4d,#05070b59_40%,#05070bd9_72%,#05070bf5)]",
+          "absolute inset-0",
+          wide
+            ? "bg-[linear-gradient(#05070b4d,#05070b59_40%,#05070bd9_72%,#05070bf5)]"
+            : "bg-[linear-gradient(#05070b4d,#05070b40_60%,#05070bd9_82%,#05070bf5)]",
           MOVES,
         )}
         style={{
@@ -528,12 +588,18 @@ export function SidewaysViewer({
           aria-expanded={rowOpen}
           onClick={() => openRow(!rowOpen)}
           className={cn(
-            "pointer-events-auto absolute left-1/2 z-10 -ml-8 flex h-11 w-16 cursor-pointer items-end justify-center border-0 bg-transparent p-0 text-white opacity-70 hover:opacity-100 [&_svg]:drop-shadow-[0_1px_1px_rgb(0_0_0/0.6)]",
-            isVideo ? "bottom-15.5" : "bottom-3",
+            "pointer-events-auto absolute left-1/2 z-10 -ml-8 flex h-11 w-16 cursor-pointer items-end justify-center border-0 bg-transparent p-0 text-white hover:opacity-100",
+            isVideo
+              ? "opacity-70 [&_svg]:drop-shadow-[0_1px_1px_rgb(0_0_0/0.6)]"
+              : "opacity-90 [&_svg]:[filter:drop-shadow(0_0_1px_rgb(0_0_0/0.9))_drop-shadow(0_0_4px_rgb(0_0_0/0.8))]",
             FOCUS,
             MOVES,
           )}
-          style={isVideo ? RISES : PHOTO_ARROW_RISES}
+          style={
+            isVideo
+              ? { ...RISES, bottom: "calc(var(--viewer-line) + 28px)" }
+              : { ...PHOTO_ARROW_RISES, bottom: "var(--viewer-arrow)" }
+          }
         >
           <span
             data-lift=""
@@ -543,12 +609,29 @@ export function SidewaysViewer({
             <CaretUp size={16} className="block" />
           </span>
         </button>
-        <div className="absolute inset-x-0 top-0 h-18 bg-[linear-gradient(#05070b99,#05070b40_58%,transparent)]" />
-        {isVideo ? (
-          <div className="absolute inset-x-0 bottom-0 h-30 bg-[linear-gradient(transparent,#05070b40_42%,#05070ba6)]" />
+        <div
+          className={cn(
+            "absolute inset-x-0 top-0",
+            wide
+              ? "h-[min(96px,24%)] bg-[linear-gradient(#05070bd9,#05070b8c_50%,transparent)]"
+              : "h-[calc(104px+var(--viewer-top))] bg-[linear-gradient(#05070bb3,#05070b73_50%,transparent)]",
+          )}
+        />
+        {isVideo || (words && !wide) ? (
+          <div
+            className={cn(
+              "absolute inset-x-0 bottom-0",
+              wide
+                ? "h-30 bg-[linear-gradient(transparent,#05070b40_42%,#05070ba6)]"
+                : "h-47.5 bg-[linear-gradient(transparent,#05070b66_40%,#05070bcc)]",
+            )}
+          />
         ) : null}
 
-        <div className="absolute top-2 flex" style={{ left: EDGE }}>
+        <div
+          className="absolute top-(--viewer-top) flex"
+          style={{ left: "var(--viewer-edge)" }}
+        >
           <button
             type="button"
             data-leaves=""
@@ -559,7 +642,37 @@ export function SidewaysViewer({
             <ArrowLeft size={24} />
           </button>
         </div>
-        <div className="absolute top-2 flex gap-1" style={{ right: EDGE }}>
+        <div
+          className="absolute top-(--viewer-top) flex h-11 items-center gap-2.5 [text-shadow:0_1px_2px_rgb(0_0_0/0.5)]"
+          style={{
+            left: `calc(var(--viewer-edge) + ${wide ? 48 : 46}px)`,
+            right: `calc(var(--viewer-edge) + ${wide ? 152 : 134}px)`,
+          }}
+        >
+          {item.senderName ? (
+            <ChatAvatar
+              name={item.senderAvatarName ?? item.senderName}
+              url={item.senderAvatarUrl}
+              size="sm"
+              className="size-8.5 text-[13px] font-bold text-white [text-shadow:none]"
+            />
+          ) : null}
+          <span className="flex min-w-0 flex-col leading-[1.35]">
+            <span className="truncate text-[15px] font-semibold">{title}</span>
+            <span className="flex text-xs leading-[1.35] whitespace-pre text-white/75">
+              {when ? <span className="min-w-0 truncate">{when}</span> : null}
+              {items.length > 1 ? (
+                <span className="shrink-0">
+                  {`${when ? " · " : ""}${index + 1} of ${items.length}`}
+                </span>
+              ) : null}
+            </span>
+          </span>
+        </div>
+        <div
+          className={cn("absolute top-(--viewer-top) flex", wide && "gap-1")}
+          style={{ right: "var(--viewer-edge)" }}
+        >
           {controller ? (
             <SoundButton controller={controller} onPress={toggleSound} />
           ) : null}
@@ -596,10 +709,14 @@ export function SidewaysViewer({
             <div
               data-lift=""
               className={cn(
-                "absolute bottom-16 flex h-11 items-center text-xs tabular-nums",
+                "absolute flex h-11 items-center text-xs tabular-nums",
                 MOVES,
               )}
-              style={{ ...RISES, left: EDGE }}
+              style={{
+                ...RISES,
+                left: "var(--viewer-pad)",
+                bottom: OVER_THE_LINE,
+              }}
             >
               <span
                 className={cn(
@@ -610,19 +727,26 @@ export function SidewaysViewer({
                 <Time controller={controller} />
               </span>
             </div>
-            {screen.enteredBy === "button" ? (
+            {!wide || enteredBy === "button" ? (
               <div
                 data-lift=""
-                className={cn("absolute bottom-16", MOVES)}
-                style={{ ...RISES, right: EDGE }}
+                className={cn("absolute", MOVES)}
+                style={{
+                  ...RISES,
+                  right: "var(--viewer-side)",
+                  bottom: OVER_THE_LINE,
+                }}
               >
                 <button
                   type="button"
                   data-leaves=""
-                  aria-label="Leave full screen"
+                  aria-label={
+                    wide ? "Leave full screen" : "Turn the picture sideways"
+                  }
                   onClick={() => {
+                    if (!wide) return void screen.enter("button");
                     setBarsWanted(true);
-                    screen.leave();
+                    leaveFullscreen();
                   }}
                   className={cn(barButton, "rounded-xl hover:bg-transparent")}
                 >
@@ -632,15 +756,24 @@ export function SidewaysViewer({
                       GLASS,
                     )}
                   >
-                    <ArrowsInSimple size={20} />
+                    {wide ? (
+                      <ArrowsInSimple size={20} />
+                    ) : (
+                      <ArrowsOutSimple size={20} />
+                    )}
                   </span>
                 </button>
               </div>
             ) : null}
             <div
               data-lift=""
-              className={cn("absolute bottom-8.5 h-7", MOVES)}
-              style={{ ...RISES, left: EDGE, right: EDGE }}
+              className={cn("absolute h-7", MOVES)}
+              style={{
+                ...RISES,
+                left: "var(--viewer-pad)",
+                right: "var(--viewer-pad)",
+                bottom: "var(--viewer-line)",
+              }}
             >
               <TimeLine
                 controller={controller}
@@ -649,6 +782,15 @@ export function SidewaysViewer({
               />
             </div>
           </>
+        ) : null}
+
+        {words && !wide ? (
+          <Words
+            key={words.id}
+            message={words}
+            video={isVideo}
+            away={rowOpen}
+          />
         ) : null}
       </div>
 
@@ -676,8 +818,79 @@ export function SidewaysViewer({
         locked={locked}
         onLockedChange={lock}
         visible={buttonsShown}
-        fullscreen={screen.fullscreen || screen.enteredBy === "button"}
-        className="absolute! top-1.75 right-[calc(var(--viewer-edge)+3px)] z-30"
+        fullscreen={screen.fullscreen || enteredBy === "button"}
+        className="absolute! top-[calc(var(--viewer-top)-1px)] right-(--viewer-lock) z-30"
+      />
+    </div>
+  );
+}
+
+/** The picture made darker: the page does it, the phone's screen stays. */
+function Shade({
+  set,
+  keptRef,
+}: {
+  set: RefObject<((brightness: number) => void) | null>;
+  keptRef: RefObject<KeptSettings>;
+}) {
+  const [brightness, setBrightness] = useState(
+    () => keptRef.current.brightness ?? 1,
+  );
+  useImperativeHandle(set, () => setBrightness, []);
+  if (brightness >= 1) return null;
+  return (
+    <div
+      data-viewer-shade=""
+      className="absolute inset-0 bg-black"
+      style={{ opacity: 1 - brightness }}
+    />
+  );
+}
+
+/** The message's words, over the foot of an upright picture. */
+function Words({
+  message,
+  video,
+  away,
+}: {
+  message: ChatMessage;
+  video: boolean;
+  /** The row of files is in their place. */
+  away: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const words = box.current!;
+    setLong(words.scrollHeight > words.clientHeight + 2);
+  }, [message.body]);
+  return (
+    <div
+      ref={box}
+      data-lift=""
+      data-viewer-long-words={long ? "" : undefined}
+      inert={away}
+      className={cn(
+        "absolute max-h-21 overflow-hidden text-center text-[14.5px]/[21px] text-balance [overflow-wrap:anywhere] whitespace-pre-wrap text-white/94 [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [&_a]:pointer-events-auto [&_pre]:pointer-events-auto",
+        long &&
+          "pointer-events-auto touch-pan-y [scrollbar-width:none] overflow-y-auto [mask-image:linear-gradient(#000_calc(100%-18px),transparent)]",
+        MOVES,
+      )}
+      style={{
+        left: "var(--viewer-pad)",
+        right: "var(--viewer-pad)",
+        bottom: video
+          ? "calc(var(--viewer-line) + 80px)"
+          : "calc(var(--viewer-arrow) + 46px)",
+        opacity: "calc(1 - var(--viewer-lift) * 3)",
+      }}
+    >
+      <MessageText
+        text={message.body}
+        mentions={{
+          people: message.mentioned ?? [],
+          everyone: message.mentionAll ?? false,
+        }}
       />
     </div>
   );
@@ -733,7 +946,7 @@ function SideButton({
     <div
       data-lift=""
       className={cn("absolute top-[calc(50%-23px)]", MOVES)}
-      style={{ ...RISES_LESS, [side]: EDGE }}
+      style={{ ...RISES_LESS, [side]: "var(--viewer-side)" }}
     >
       <button
         type="button"
@@ -1101,7 +1314,7 @@ function FileRow({
           "pointer-events-auto relative flex h-full [scrollbar-width:none] items-start gap-2 overflow-x-auto overscroll-x-contain pt-1 group-data-sliding/viewer:-mt-6 group-data-sliding/viewer:h-[calc(100%+24px)] group-data-sliding/viewer:pt-7 [&::-webkit-scrollbar]:hidden",
           turned ? "touch-none" : "touch-pan-x",
         )}
-        style={{ paddingInline: EDGE }}
+        style={{ paddingInline: "calc(var(--viewer-pad) + 4px)" }}
         onContextMenu={(event) => event.preventDefault()}
         onWheel={(event) => {
           if (Math.abs(event.deltaY) > Math.abs(event.deltaX))

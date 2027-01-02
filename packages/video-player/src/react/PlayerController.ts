@@ -303,10 +303,14 @@ export class PlayerController {
         };
         // Slowed down below the speed the strain notice is about: said.
         const strain = this.#snapshot.ui.strainNotice;
-        const ui =
+        let ui =
           strain && media.playbackRate < strain.rate
             ? { ...this.#snapshot.ui, strainNotice: null }
             : this.#snapshot.ui;
+        // On Auto by now, from the menu or by the player itself.
+        if (ui.qualityNotice && media.autoQuality) {
+          ui = { ...ui, qualityNotice: null };
+        }
         this.#snapshot = {
           ...this.#snapshot,
           media,
@@ -343,6 +347,9 @@ export class PlayerController {
       this.engine.on("playbackstrain", ({ playbackRate, cause }) =>
         this.showStrainNotice(playbackRate, cause),
       ),
+      this.engine.on("pickedqualitystrain", ({ height }) =>
+        this.updateUi({ qualityNotice: { height } }),
+      ),
       this.engine.on("playbacknotice", ({ title, detail }) =>
         this.showHud(title, { variant: "playback-notice", detail }),
       ),
@@ -350,6 +357,7 @@ export class PlayerController {
         if (this.#snapshot.ui.strainNotice) {
           this.updateUi({ strainNotice: null });
         }
+        this.dismissQualityNotice();
       }),
     );
 
@@ -1000,12 +1008,11 @@ export class PlayerController {
    * counts this, not the requested step.
    */
   seekBy(delta: number): number {
-    const { duration, source } = this.#snapshot.media;
+    const { duration } = this.#snapshot.media;
     // A load that failed shows 0, not where the video is to go on.
     const currentTime =
       this.#pendingMediaProperties.seekTime ??
-      (this.#snapshot.media.currentTime ||
-        (this.#place ?? source?.startTime ?? 0));
+      (this.#snapshot.media.currentTime || this.startPlace());
     const end = Number.isFinite(duration) && duration > 0 ? duration : null;
     const target = Math.max(
       0,
@@ -1166,6 +1173,7 @@ export class PlayerController {
   }
 
   selectQuality(id: string | null): void {
+    this.dismissQualityNotice();
     if (id === null || id === "auto") this.engine.enableAutoQuality();
     else this.engine.selectQuality(id);
   }
@@ -1194,6 +1202,17 @@ export class PlayerController {
   setStoryboard(frames: readonly StoryboardFrame[]): void {
     this.#snapshot = { ...this.#snapshot, storyboard: [...frames] };
     this.notify();
+  }
+
+  /** Where a load starts the video: its own place before the source's. */
+  startPlace(): number {
+    return this.#place ?? this.#snapshot.media.source?.startTime ?? 0;
+  }
+
+  setStartStill(frame: StoryboardFrame | null): void {
+    if (this.#snapshot.ui.startStill !== frame) {
+      this.updateUi({ startStill: frame });
+    }
   }
 
   setMarkers(markers: readonly TimelineMarker[]): void {
@@ -1458,6 +1477,11 @@ export class PlayerController {
     if (!this.#snapshot.ui.strainNotice) return;
     this.#strainDismissedSource = this.engine.getSnapshot().source?.src ?? null;
     this.updateUi({ strainNotice: null });
+  }
+
+  /** The notice about the picked quality, put away. */
+  dismissQualityNotice(): void {
+    if (this.#snapshot.ui.qualityNotice) this.updateUi({ qualityNotice: null });
   }
 
   /**

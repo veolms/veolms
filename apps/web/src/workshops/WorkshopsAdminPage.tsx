@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { useItemNavigate } from "../navigation/useItemNavigate";
 import {
+  WORKSHOP_SEARCH_MAX,
   workshopTimelineStates,
   type WorkshopTimelineItem,
   type WorkshopTimelineState,
@@ -26,6 +27,7 @@ import { beneathBackEntry, isItemClosing } from "../navigation/useBackDismiss";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useWorkshopTimeline } from "../services/workshops";
+import { searchAfterClear } from "../hooks/usePageSearchShortcut";
 import { useCompactList } from "../coupons/useCompactList";
 import {
   getApplicationScrollElement,
@@ -150,7 +152,7 @@ export function WorkshopsAdminPage({
   useEffect(() => {
     if (!openWorkshop && !meeting && hasPart) setAddress(NO_PART);
   }, [openWorkshop, meeting, hasPart, setAddress]);
-  const search = address.q.trim();
+  const search = address.q.trim().slice(0, WORKSHOP_SEARCH_MAX).trim();
   const searchBox = useSearchBox(search, (q) => setAddress({ q }));
   const itemKind = kind === "meetings" ? "meeting" : "workshop";
   const states = kind === "meetings" ? MEETING_STATES : workshopTimelineStates;
@@ -287,6 +289,15 @@ export function WorkshopsAdminPage({
 
   const { say, notice } = useLiveNotice();
   const newMeetingRef = useRef<HTMLButtonElement>(null);
+  // Cancelled or deleted, its row goes too, and the keyboard with it.
+  const goneRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!goneRef.current || openId) return;
+    if (items.some(({ id }) => id === goneRef.current)) return;
+    goneRef.current = null;
+    if (document.activeElement === document.body)
+      newMeetingRef.current?.focus({ preventScroll: true });
+  });
   // A sheet or slide-over shuts the page off, to a screen reader too: the
   // message, and its Undo, then go inside it.
   const covered = useSidePanelVariant() !== "desktop" && openId !== null;
@@ -321,6 +332,7 @@ export function WorkshopsAdminPage({
 
   const head = timeline.data?.pages[0];
   const clear = () => {
+    searchAfterClear();
     searchBox.type("");
     setAddress({ q: "", ...NO_STATUS });
   };
@@ -514,6 +526,7 @@ export function WorkshopsAdminPage({
             say={say}
             onCreated={(id) => beneathBackEntry(() => showMeeting(id))}
             onCancelled={() => {
+              goneRef.current = meeting;
               say("Meeting cancelled");
               beneathBackEntry(close);
             }}
@@ -544,6 +557,7 @@ export function WorkshopsAdminPage({
               say={say}
               onCreated={(id) => beneathBackEntry(() => showWorkshop(id))}
               onDeleted={() => {
+                goneRef.current = openWorkshop;
                 say("Workshop deleted.");
                 beneathBackEntry(close);
               }}

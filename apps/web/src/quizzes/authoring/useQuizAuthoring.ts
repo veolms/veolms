@@ -601,9 +601,9 @@ export function useQuizAuthoring({
   const deletesQuizzes = can("quiz.delete");
   const editsQuestions = quizId ? can("quiz.questions.manage") : createsQuizzes;
   const editsDetails = quizId ? editsSettings : createsQuizzes;
-  // The lesson's own Free Preview switch is a lesson detail.
+  // The lesson's own Free Preview switch is publishing: everyone may watch.
   const editsLessonPreview = canOnCourse(
-    "lesson.details.update",
+    "lesson.publish",
     courseEditor.data?.course,
   );
   const assignment = useMemo(() => {

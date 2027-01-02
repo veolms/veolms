@@ -472,7 +472,7 @@ test("a deleted workshop is not shown again at its old address, and is not asked
   await expect(page).toHaveURL(/\/team/u);
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(id, "u"));
-  await expect(page.getByText(/load this workshop/u)).toBeVisible();
+  await expect(page.getByText(/find this workshop/u)).toBeVisible();
   await expect(button(page, "Edit")).toHaveCount(0);
 });
 
@@ -1311,7 +1311,7 @@ for (const width of [1440, 800, 390])
       await button(page, "Edit").click();
       await titleField(page).fill("Not saved");
       await leave();
-      await question.getByRole("button", { name: "Cancel" }).click();
+      await question.getByRole("button", { name: "Stay" }).click();
       await expect(question).toHaveCount(0);
       await expect(titleField(page)).toHaveValue("Not saved");
       await leave();

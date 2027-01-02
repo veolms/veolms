@@ -6,6 +6,7 @@ import type {
   OrdersListQueryInput,
   OrderStatsQueryInput,
   OrderStatsResponse,
+  ExchangeRatesResponse,
   OrderCountryOptionsResponse,
   OrderCourseOptionsResponse,
   OrdersExportQueryInput,
@@ -51,6 +52,11 @@ export const ordersService = {
   /** The buyer countries seen across orders (staff). */
   listOrderCountryOptions: (): Promise<OrderCountryOptionsResponse> => {
     return api.get<OrderCountryOptionsResponse>("/orders/country-options");
+  },
+
+  /** Today's rates, for showing revenue in another currency. */
+  getExchangeRates: (): Promise<ExchangeRatesResponse> => {
+    return api.get<ExchangeRatesResponse>("/orders/exchange-rates");
   },
 
   /** A link that downloads every order matching the filters as CSV. */

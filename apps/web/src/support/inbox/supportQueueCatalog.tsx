@@ -206,7 +206,7 @@ export function AssigneeAvatar({
   }
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full bg-(--accent)/20 font-bold text-(--accent-ink,var(--accent))"
+      className="grid shrink-0 place-items-center rounded-full bg-(--accent)/20 font-bold text-[color-mix(in_srgb,var(--accent-ink,var(--accent))_75%,var(--text))]"
       style={{ width: size, height: size, fontSize: size * 0.4 }}
       aria-hidden="true"
     >

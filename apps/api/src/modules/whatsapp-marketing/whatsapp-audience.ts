@@ -7,23 +7,20 @@ import type { DatabaseExecutor } from "@veolms/database";
 import { sql } from "kysely";
 
 import type { MarketingChannel } from "../marketing/marketing-channel.ts";
+import { stopFacts, STOPPED } from "../whatsapp/whatsapp-optout-markers.ts";
 import { NON_US_AREA_CODES } from "./us-numbers.ts";
-
-/** Said stop, and not yes again since. `k` is `whatsapp_contacts`. */
-export const STOPPED = sql`k.marketing_opted_out_at is not null
-  and (k.marketing_opted_in_at is null
-    or k.marketing_opted_out_at >= k.marketing_opted_in_at)`;
 
 /** Whether this number stopped offers, with or without an account. */
 export async function hasStoppedOffers(
   database: DatabaseExecutor,
   phoneNo: string,
 ): Promise<boolean> {
-  const found = await sql`
-    select 1 from whatsapp_contacts k
-    where k.phone_no = ${phoneNo} and ${STOPPED}
+  const found = await sql<{ stopped: boolean }>`
+    select ${STOPPED} as stopped
+    from (select ${phoneNo}::text as phone_no) e
+    ${stopFacts(sql`e.phone_no`)}
   `.execute(database);
-  return found.rows.length > 0;
+  return found.rows[0]!.stopped;
 }
 
 export const WHATSAPP: MarketingChannel = {
@@ -32,7 +29,7 @@ export const WHATSAPP: MarketingChannel = {
   messageId: "campaign_id",
   repliedAt: "replied_at",
   contact: "phone_no",
-  facts: sql`left join whatsapp_contacts k on k.phone_no = c.contact`,
+  facts: stopFacts(sql`c.contact`),
   leftOut: sql`case
     when c.contact is null
       or (u.phone_verified_at is null and p.person_id is null) then 'no_verified_number'

@@ -1,5 +1,12 @@
+import { useCallback } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import type { DashboardRange } from "@veolms/contracts";
+import type {
+  AnalyticsOverviewResponse,
+  AnalyticsRevenueResponse,
+  DashboardRange,
+  DashboardSummaryResponse,
+} from "@veolms/contracts";
+import { useRevenueCurrency } from "../orders/displayCurrency";
 import { analyticsKeys } from "./analytics.keys";
 import {
   analyticsService,
@@ -13,9 +20,14 @@ export function useAnalyticsOverview(
   scope: AnalyticsScope,
   params: AnalyticsFilterParams,
 ) {
+  const { convertResponse } = useRevenueCurrency();
   return useQuery({
     queryKey: analyticsKeys.tab("overview", scope, params),
     queryFn: () => analyticsService.getOverview(scope, params),
+    select: useCallback(
+      (data: AnalyticsOverviewResponse) => convertResponse(data, data.currency),
+      [convertResponse],
+    ),
     staleTime: TAB_STALE_MS,
   });
 }
@@ -24,9 +36,14 @@ export function useAnalyticsRevenue(
   scope: AnalyticsScope,
   params: AnalyticsFilterParams,
 ) {
+  const { convertResponse } = useRevenueCurrency();
   return useQuery({
     queryKey: analyticsKeys.tab("revenue", scope, params),
     queryFn: () => analyticsService.getRevenue(scope, params),
+    select: useCallback(
+      (data: AnalyticsRevenueResponse) => convertResponse(data, data.currency),
+      [convertResponse],
+    ),
     staleTime: TAB_STALE_MS,
   });
 }
@@ -52,8 +69,14 @@ export function useDashboard(
   range: DashboardRange = "30d",
   options?: { enabled?: boolean },
 ) {
+  const { convertResponse } = useRevenueCurrency();
   return useQuery({
     ...dashboardQueryOptions(range),
+    select: useCallback(
+      (data: DashboardSummaryResponse) =>
+        convertResponse(data, data.revenue?.currency),
+      [convertResponse],
+    ),
     enabled: options?.enabled ?? true,
   });
 }

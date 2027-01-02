@@ -1,4 +1,5 @@
 import type { VideoEngineError } from "./errors";
+import type { SyncFault } from "./pictureClock";
 import type { VideoEngineSnapshot } from "./snapshot";
 import type {
   VideoAudioTrack,
@@ -71,11 +72,22 @@ export interface VideoEngineEventMap {
     cause: "device" | "loading";
   };
   /**
+   * The device has not kept up with the quality picked by hand for a while
+   * (frames dropped with plenty downloaded). Said once a lesson; the quality
+   * stays until the learner changes it.
+   */
+  pickedqualitystrain: { height: number };
+  /**
    * A short message for the learner about what the player did on its own
    * (a decode-error recovery: "Switched to 720p for now"), shown like the
    * notice for a speed set outside the player.
    */
   playbacknotice: { title: string; detail?: string };
+  /**
+   * Sound and picture are apart, or the playhead landed somewhere else with
+   * no seek (see `PictureClock`). For the analytics; nothing is shown.
+   */
+  syncfault: SyncFault;
   /**
    * The engine now plays in another media element: the standby one it had
    * prepared the next video in (see `VideoEngine.setStandbyMedia`).

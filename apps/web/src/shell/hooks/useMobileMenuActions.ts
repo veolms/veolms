@@ -22,7 +22,6 @@ export interface UseMobileMenuActionsArgs {
   mobileMenuOpen: boolean;
   setMobileMenuOpen: Dispatch<SetStateAction<boolean>>;
   mobileNavigationSheetMounted: boolean;
-  setMobileNavigationSheetMounted: Dispatch<SetStateAction<boolean>>;
   setPendingMobileMenuOpen: Dispatch<SetStateAction<boolean>>;
   setMobilePaletteMenu: Dispatch<SetStateAction<boolean>>;
   setMobileMenuCollapsedSnapPoint: Dispatch<SetStateAction<number>>;
@@ -55,7 +54,6 @@ export function useMobileMenuActions({
   mobileMenuOpen,
   setMobileMenuOpen,
   mobileNavigationSheetMounted,
-  setMobileNavigationSheetMounted,
   setPendingMobileMenuOpen,
   setMobilePaletteMenu,
   setMobileMenuCollapsedSnapPoint,
@@ -85,8 +83,7 @@ export function useMobileMenuActions({
     if (!mobileNavigationSheetMounted) {
       // The drawer must commit once in its closed state before it can run an
       // open transition; mounting it directly with open=true makes Base UI
-      // dismiss itself. Mount first, then the pending-open effect opens it.
-      setMobileNavigationSheetMounted(true);
+      // dismiss itself. The pending-open effect loads, mounts and opens it.
       setPendingMobileMenuOpen(true);
       return;
     }

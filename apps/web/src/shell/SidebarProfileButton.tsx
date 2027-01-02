@@ -16,7 +16,6 @@ export interface SidebarProfileButtonProps {
   shellProfileSubtitle: string;
   profileMenu: boolean;
   profileMenuSurfaceMounted: boolean;
-  setProfileMenuSurfaceMounted: Dispatch<SetStateAction<boolean>>;
   setPendingProfileMenuOpen: Dispatch<SetStateAction<boolean>>;
   setProfileMenu: Dispatch<SetStateAction<boolean>>;
   shellProfileAvatarUrl: string | null;
@@ -37,7 +36,6 @@ export function SidebarProfileButton({
   shellProfileSubtitle,
   profileMenu,
   profileMenuSurfaceMounted,
-  setProfileMenuSurfaceMounted,
   setPendingProfileMenuOpen,
   setProfileMenu,
   shellProfileAvatarUrl,
@@ -55,7 +53,6 @@ export function SidebarProfileButton({
   // opens the menu instead of the login pop-up.
   const toggleGuestMenu = () => {
     if (!profileMenuSurfaceMounted) {
-      setProfileMenuSurfaceMounted(true);
       setPendingProfileMenuOpen(true);
       return;
     }
@@ -73,10 +70,9 @@ export function SidebarProfileButton({
           aria-controls="desktop-profile-menu"
           onClick={() => {
             if (!profileMenuSurfaceMounted) {
-              // Mount the lazy menu closed first; the pending-open
-              // effect opens it a frame later so this click cannot
-              // race the menu's dismiss listeners.
-              setProfileMenuSurfaceMounted(true);
+              // The pending-open effect loads the menu, mounts it closed
+              // and opens it a frame later, so this click cannot race the
+              // menu's dismiss listeners.
               setPendingProfileMenuOpen(true);
               return;
             }

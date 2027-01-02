@@ -70,6 +70,16 @@ const isHidden = (media: FakeMedia) => media.style.visibility === "hidden";
 const isPlain = (media: FakeMedia) =>
   !media.style.visibility && !media.style.opacity;
 
+/**
+ * Waits for what has to happen first, not a fixed time: on a busy machine a
+ * reload had not begun after 20 ms. What never happens is given up on, and
+ * the checks after it fail.
+ */
+async function until(happened: () => boolean): Promise<void> {
+  const end = Date.now() + 5_000;
+  while (!happened() && Date.now() < end) await sleep(1);
+}
+
 /** A player showing locked lesson 1, whose next loads wait for `finish`. */
 async function playingLesson({ secondElement = true } = {}) {
   const shaka = createFakeShaka();
@@ -122,6 +132,8 @@ async function playingLesson({ secondElement = true } = {}) {
       while (waiting.length === 0) await sleep(1);
       waiting.shift()?.(failure);
     },
+    /** A load has begun and waits for `finish`. */
+    begun: () => until(() => waiting.length > 0),
     letGo: () => waiting.splice(0).forEach((end) => end()),
     firstFrame: async (media: FakeMedia) => {
       media.dispatchEvent(new Event("loadeddata"));
@@ -139,7 +151,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
     const playing = await start(options);
     const loading = playing.reload();
     loading.catch(() => undefined);
-    await sleep(20);
+    await playing.begun();
     return { ...playing, loading };
   };
 
@@ -154,14 +166,15 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
   });
 
   it("stays in its own element until the first frame in the second", async () => {
-    const { shaka, first, second, playsIn, reload, finish, firstFrame, alive } =
-      await start();
+    const playing = await start();
+    const { shaka, first, second, playsIn, finish, firstFrame, alive } =
+      playing;
     const [old] = shaka.players;
-    const loading = reload();
+    const loading = playing.reload();
     assert.ok(!isHidden(first), "black at once, as without the change");
     assert.equal(first.pauses, 1, "the old video played on");
 
-    await sleep(20);
+    await playing.begun();
     assert.equal(playsIn(), second, "the lesson did not go to the second");
     assert.ok(isStill(first), "the old picture is not shown");
     assert.ok(isHidden(second), "the empty new element is shown");
@@ -189,14 +202,14 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
   });
 
   it("is kept for a lesson whose keys are on the element only", async () => {
-    const { engine, first, second, playsIn, finish } = await start();
+    const { engine, first, second, playsIn, begun, finish } = await start();
     const clear = { id: "lesson-1", src: lesson(1).src };
     void finish();
     await engine.load(clear);
     assert.equal(playsIn(), first);
     Object.assign(first, { mediaKeys: {} });
     const loading = engine.load(clear);
-    await sleep(20);
+    await begun();
     assert.equal(playsIn(), second);
     assert.ok(isStill(first));
     await finish();
@@ -204,12 +217,12 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
   });
 
   it("the old element never sounds, and the new one takes its settings", async () => {
-    const { engine, first, second } = await start();
+    const { engine, first, second, begun } = await start();
     first.volume = 0.4;
     first.muted = true;
     engine.setPlaybackRate(1.5);
     void engine.load(lesson(1)).catch(() => undefined);
-    await sleep(20);
+    await begun();
     assert.ok(isStill(first));
     assert.deepEqual([second.volume, second.muted], [0.4, true]);
     assert.equal(second.playbackRate, 1.5);
@@ -245,10 +258,11 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
   });
 
   it("is never kept for another lesson", async () => {
-    const { engine, first, second, playsIn, finish, alive } = await start();
+    const { engine, first, second, playsIn, begun, finish, alive } =
+      await start();
     const loading = engine.load(lesson(2));
     assert.ok(isHidden(first), "the old lesson's picture stayed");
-    await sleep(20);
+    await begun();
     assert.equal(playsIn(), first);
     assert.ok(isPlain(second));
     assert.equal(alive().length, 1);
@@ -307,7 +321,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
 
     // A request that failed on the network: the load is tried again.
     await finish({ category: 1, severity: 2, code: 1002, data: [] });
-    await sleep(20);
+    await until(() => stillAtRetry.length > 0);
     assert.deepEqual(stillAtRetry, [false]);
     await sleep(1_500);
     assert.ok(isPlain(first), "a still over the message of the wait");
@@ -338,7 +352,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
   });
 
   it("goes after ten seconds, however long the load takes", async (t) => {
-    const { first, second, reload, finish, alive } = await start();
+    const { first, second, reload, begun, finish, alive } = await start();
     const limits: (() => void)[] = [];
     const { setTimeout } = window;
     t.mock.method(window, "setTimeout", ((run: () => void, ms: number) =>
@@ -346,7 +360,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
         ? limits.push(run)
         : setTimeout(run, ms)) as unknown as typeof window.setTimeout);
     const again = reload();
-    await sleep(20);
+    await begun();
     assert.ok(isStill(first));
     limits.forEach((run) => run());
     assert.ok(isPlain(first));
@@ -509,7 +523,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
 
       second.currentSrc = "blob:";
       await finish(refusal);
-      await sleep(20);
+      await playing.begun();
       assert.ok(isPlain(first), "the old picture stayed over the failure");
       assert.ok(isHidden(second), "not black as an old reload is");
       await finish();
@@ -616,7 +630,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
         engine.setPlaybackRate(1.5);
         await engine.play();
         const loading = reload();
-        await sleep(20);
+        await playing.begun();
         const picks: unknown[] = [];
         Object.assign(shaka.players[1]!, {
           selectVariantTrack: (track: { height: number }) =>
@@ -655,6 +669,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
         const { shaka, started, loading, finish, told } = await listening();
         const before = started();
         event(shaka, refused);
+        await until(() => started() > before);
         await sleep(20);
         assert.equal(started(), before + 1, "no plain repeat");
         await finish(refused);
@@ -671,7 +686,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
           await listening();
         const before = started();
         await finish(refused);
-        await sleep(20);
+        await until(() => started() > before);
         event(shaka, refused);
         await sleep(20);
         assert.equal(started(), before + 1);
@@ -772,7 +787,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
             ? limits.push(run)
             : setTimeout(run, ms)) as unknown as typeof window.setTimeout);
         const loading = playing.reload();
-        await sleep(20);
+        await playing.begun();
         return {
           ...playing,
           loading,
@@ -868,7 +883,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
           ? limits.push(run)
           : setTimeout(run, ms)) as unknown as typeof window.setTimeout);
       const loading = playing.reload();
-      await sleep(20);
+      await playing.begun();
       limits.forEach((run) => run());
       await playing.finish();
       await loading;
@@ -886,14 +901,14 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
   });
 
   it("is kept again on the next reload, back in the first element", async () => {
-    const { first, second, playsIn, reload, loading, finish, firstFrame } =
-      await reloading();
+    const playing = await reloading();
+    const { first, second, playsIn, loading, finish, firstFrame } = playing;
     await finish();
     await loading;
     await firstFrame(second);
 
-    const again = reload();
-    await sleep(20);
+    const again = playing.reload();
+    await playing.begun();
     assert.equal(playsIn(), first);
     assert.ok(isStill(second));
     assert.ok(isHidden(first));
@@ -928,7 +943,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
       const source = (await prepare(playing)) as ReturnType<typeof lesson>;
       const loading = source ? playing.engine.load(source) : reload();
       assert.ok(isHidden(first), "the old picture stayed");
-      await sleep(20);
+      await playing.begun();
       assert.equal(playsIn(), first);
       assert.equal(shaka.players.length, 1, "a second player was made");
       await finish();

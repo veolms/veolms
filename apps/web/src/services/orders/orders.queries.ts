@@ -18,6 +18,7 @@ import type {
   NeedsRefundListResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import { useRevenueCurrency } from "./displayCurrency";
 import { orderKeys } from "./orders.keys";
 import { ordersService, type OrdersListParams } from "./orders.service";
 
@@ -92,9 +93,14 @@ export function useOrderStats(
   params?: OrderStatsQueryInput,
   options?: { enabled?: boolean },
 ) {
+  const { convertResponse } = useRevenueCurrency();
   return useQuery<OrderStatsResponse, ApiError>({
     queryKey: orderKeys.stats(params),
     queryFn: () => ordersService.getOrderStats(params),
+    select: useCallback(
+      (stats: OrderStatsResponse) => convertResponse(stats, stats.currency),
+      [convertResponse],
+    ),
     enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,

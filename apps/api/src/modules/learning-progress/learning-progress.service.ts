@@ -19,6 +19,7 @@ import { withLocalCommit, type Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { ADMIN_ROLE } from "../auth/index.ts";
+import { actsAsCourseCreator } from "../authorization/course-creator.ts";
 import {
   createAccessService,
   isOpenFreeCourse,
@@ -81,7 +82,7 @@ function seesUnpublishedLessons(
   course: { creator_id: string | null },
 ): boolean {
   if (user.learnerView) return false;
-  return course.creator_id === user.id || user.roles.includes(ADMIN_ROLE);
+  return actsAsCourseCreator(course, user) || user.roles.includes(ADMIN_ROLE);
 }
 
 const UUID_PATTERN =
@@ -457,7 +458,7 @@ export function createLearningProgressService({
       throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
     }
 
-    const isOwner = course.creator_id === user.id;
+    const isOwner = actsAsCourseCreator(course, user);
     const isAdmin = user.roles.includes(ADMIN_ROLE);
     if (isOwner || isAdmin) return course;
 

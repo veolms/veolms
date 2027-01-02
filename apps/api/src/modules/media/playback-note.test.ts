@@ -60,8 +60,14 @@ void test("a start answer is noted as an opening, a new token for it as a renewa
     lessonPlayback: { record: async (note) => void noted.push(note) },
   });
 
-  await service.getPlaybackBootstrap("course", 1, { id: "learner-1" });
-  await service.getPlaybackToken("course", 1, { id: "learner-1" });
+  await service.getPlaybackBootstrap("course", 1, {
+    id: "learner-1",
+    roles: ["instructor"],
+  });
+  await service.getPlaybackToken("course", 1, {
+    id: "learner-1",
+    roles: ["instructor"],
+  });
 
   const note = {
     userId: "learner-1",

@@ -14,7 +14,6 @@ import { NAVIGATION_PERMISSIONS } from "./shell/navigationPermissions";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
-import { CurrencyInrIcon as CurrencyInr } from "@phosphor-icons/react/CurrencyInr";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PulseIcon as Pulse } from "@phosphor-icons/react/Pulse";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
@@ -39,6 +38,7 @@ import { readApplicationScrollPosition } from "./shell/applicationScroll";
 import { PageTopWorkshopStrip } from "./home/learner/LearnerWorkshopStrip";
 import "./styles/features/creator-dashboard.css";
 import "./styles/features/dashboard-discussion-preview.css";
+import { RevenueCurrencyIcon } from "./orders/RevenueCurrencyIcon";
 
 interface CreatorDashboardProps extends NavigateProps {
   academyTheme?: string;
@@ -185,7 +185,7 @@ export const CreatorDashboard = memo(function CreatorDashboard({
           : formatDashboardCurrency(revenue.value, dashboardCurrency),
       changePercent: revenue?.changePercent,
       context: "vs last month",
-      icon: CurrencyInr,
+      icon: RevenueCurrencyIcon,
       tone: "violet",
     },
     {

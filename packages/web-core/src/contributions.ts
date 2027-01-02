@@ -531,7 +531,13 @@ export interface PlaybackIncident {
     | "long_buffering"
     | "connection_lost"
     | "recovered"
-    | "page_error";
+    | "page_error"
+    // At most one of each in a playback; a server from before them refuses
+    // the kind.
+    | "no_load"
+    | "release_reload"
+    | "sound_output_failed"
+    | "sync";
   /** ISO instant. */
   at: string;
   /** The error or failure code, when there is one. */
@@ -561,11 +567,86 @@ export interface PlaybackIncident {
   marks: string[];
   /** For a decode failure: what the player did about it. */
   decode?: PlaybackIncidentDecode;
+  /**
+   * What sound and picture each had loaded when the video got stuck, as
+   * [start, end] in seconds, and which of them had run out at the playhead.
+   */
+  audioRanges?: [number, number][];
+  videoRanges?: [number, number][];
+  dryTrack?: "audio" | "video" | "both";
+  /** What a video that did not start was waiting for. */
+  waitingStep?: PlaybackWaitingStep;
+  /** Sound and picture apart, or a playhead that landed somewhere else. */
+  sync?: {
+    from: number;
+    to: number;
+    speed: number;
+    height?: number;
+    codec?: string;
+    format?: string;
+    lagMs: number;
+  };
   /** The web app's build (the release commit), where known. */
   appVersion?: string;
 }
 
 /** One playback of a lesson video, summarised when it ends. */
+export type PlaybackWaitingStep =
+  "start_answer" | "key" | "playlist" | "first_pieces" | "decoder";
+
+/**
+ * How one playback went on this device. Every entry is optional and is left
+ * out when the browser cannot tell it.
+ */
+export interface PlaybackHealth {
+  appBuild?: string;
+  /** The codec at the end, and at the first frame. */
+  videoCodec?: string;
+  firstCodec?: string;
+  streamFormat?: "dash" | "hls" | "file";
+  /** Who decrypts: nobody, the browser, or a script in the page. */
+  decryptPath?: "none" | "browser" | "script";
+  /** From choosing the lesson to its first drawn frame. */
+  clickToFrameMs?: number;
+  startAnswerMs?: number;
+  canPlayMs?: number;
+  keyMs?: number;
+  /** How far the picture was behind the sound at most. */
+  maxLagMs?: number;
+  /** How long the loader was up after the first frame. */
+  loaderMs?: number;
+  droppedFrames?: number;
+  totalFrames?: number;
+  topSpeed?: number;
+  strainNotices?: number;
+  /** What the player did to keep the video going, at most 20. */
+  recoverySteps?: {
+    kind: "codec_switch" | "reload" | "step_down" | "stream_retry";
+    from?: string;
+    to?: string;
+    atSeconds?: number;
+  }[];
+  connection?: {
+    type?: string;
+    downlinkMbps?: number;
+    rttMs?: number;
+    estimateKbps?: number;
+  };
+  /** The lesson was prepared before it was opened. */
+  preloadUsed?: boolean;
+  /** Left within the first 8 seconds of waiting, without an error. */
+  leftBeforeStart?: boolean;
+  keyOutcome?: "answered" | "refused" | "timed_out";
+  waitingStep?: PlaybackWaitingStep;
+  /** How the first requests got their connection. */
+  connects?: Partial<
+    Record<
+      "startAnswer" | "playlist" | "firstPiece",
+      { ms?: number; reused?: boolean }
+    >
+  >;
+}
+
 export interface PlaybackSummary {
   /** Random id for this playback. */
   playbackId: string;
@@ -626,6 +707,7 @@ export interface PlaybackSummary {
     skippedForReserve: number;
     lessonsEvicted: number;
   };
+  health?: PlaybackHealth;
 }
 
 /**
