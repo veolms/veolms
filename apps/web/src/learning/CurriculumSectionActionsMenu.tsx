@@ -1,8 +1,10 @@
 import { ArrowsInLineVerticalIcon as ArrowsInLineVertical } from "@phosphor-icons/react/ArrowsInLineVertical";
 import { ArrowsOutLineVerticalIcon as ArrowsOutLineVertical } from "@phosphor-icons/react/ArrowsOutLineVertical";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
+import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { PushPinSimpleIcon as PushPinSimple } from "@phosphor-icons/react/PushPinSimple";
 import { TargetIcon as Target } from "@phosphor-icons/react/Target";
+import { useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import {
   ContextMenuContent,
@@ -192,16 +194,25 @@ export interface CurriculumActionsMenuProps extends CurriculumActionsOptions {
   portalContainer?: RefObject<HTMLElement | null>;
   /** The ⋯ button; the panel's head dresses it like its search button. */
   triggerClassName?: string;
+  /** Opens the lesson search and puts the cursor in it (on a phone). */
+  onSearch?: () => void;
 }
 
 /** The same actions behind a ⋯ button, for those who do not right-click. */
 export function CurriculumActionsMenu({
   portalContainer,
   triggerClassName = "",
+  onSearch,
   ...options
 }: CurriculumActionsMenuProps) {
+  /** The closing menu then leaves the cursor in the search. */
+  const searchingRef = useRef(false);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) searchingRef.current = false;
+      }}
+    >
       <DropdownMenuTrigger
         className={triggerClassName}
         aria-label="Course curriculum actions"
@@ -213,8 +224,20 @@ export function CurriculumActionsMenu({
         aria-label="Course curriculum actions"
         className="w-max min-w-0"
         portalContainer={portalContainer}
+        finalFocus={() => !searchingRef.current}
       >
         <DropdownMenuGroup>
+          {onSearch ? (
+            <DropdownMenuItem
+              onClick={() => {
+                searchingRef.current = true;
+                onSearch();
+              }}
+            >
+              <MagnifyingGlass aria-hidden="true" />
+              Search lessons
+            </DropdownMenuItem>
+          ) : null}
           {getCurriculumActions(options).map((action) => (
             <DropdownMenuItem key={action.id} onClick={action.onClick}>
               {action.icon}

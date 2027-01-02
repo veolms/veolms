@@ -16,6 +16,7 @@ import {
 } from "react";
 import { PAGE_FULLSCREEN_CHANGE_EVENT } from "@veolms/video-player";
 import type { ReactNode, Ref, RefObject } from "react";
+import { flushSync } from "react-dom";
 import type { LessonResource } from "@veolms/contracts";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ExpandableSearch } from "../ExpandableSearch";
@@ -198,6 +199,8 @@ interface CurriculumProps {
   /** The keys that do the same, for the button's hint. */
   hideShortcutLabel?: string;
   onLessonSearchOpen?: () => void;
+  /** On a phone the search is opened from the ⋯ menu, not by its own button. */
+  searchInMenu?: boolean;
   focusRequest?: number;
   persistenceKey: string;
   isLessonAvailable?: (lessonNumber: number) => boolean;
@@ -331,6 +334,7 @@ export const Curriculum = memo(function Curriculum({
   onHide,
   hideShortcutLabel,
   onLessonSearchOpen,
+  searchInMenu = false,
   focusRequest = 0,
   persistenceKey,
   isLessonAvailable,
@@ -971,6 +975,15 @@ export const Curriculum = memo(function Curriculum({
     setSearchOpen(true);
   }, [onLessonSearchOpen, setSearchOpen]);
 
+  // Drawn and focused within the tap: only then does a phone bring up its
+  // keyboard.
+  const searchFromMenu = () => {
+    flushSync(openLessonSearch);
+    document
+      .getElementById(lessonSearchInputId)
+      ?.focus({ preventScroll: true });
+  };
+
   const handleLessonSearchOpenChange = useCallback(
     (nextOpen: boolean) => {
       if (nextOpen) {
@@ -1263,7 +1276,9 @@ export const Curriculum = memo(function Curriculum({
                 <div className={`h-4 w-4/5 rounded ${SKELETON_BAR}`} />
                 <div className={`h-3 w-3/5 rounded ${SKELETON_BAR}`} />
               </div>
-              <div className={`size-9 rounded-full ${SKELETON_BAR}`} />
+              {searchInMenu ? null : (
+                <div className={`size-9 rounded-full ${SKELETON_BAR}`} />
+              )}
               <div className={`size-9 rounded-full ${SKELETON_BAR}`} />
             </div>
             <div className="mt-2.5 flex items-center gap-2.5">
@@ -1308,6 +1323,7 @@ export const Curriculum = memo(function Curriculum({
                 onOpenChange={handleLessonSearchOpenChange}
                 shortcutPriority
                 backLabel="Back from lesson search"
+                trigger={!searchInMenu}
                 triggerClassName={HEAD_BUTTON_CLASS}
                 triggerIconSize={19}
                 backButtonClassName="text-(--text)!"
@@ -1381,6 +1397,9 @@ export const Curriculum = memo(function Curriculum({
                 onCollapseOtherSections={() => setExpanded([currentSection.id])}
                 portalContainer={contextMenuPortalHostRef}
                 triggerClassName={HEAD_BUTTON_CLASS}
+                onSearch={
+                  searchInMenu && !searchOpen ? searchFromMenu : undefined
+                }
               />
             </div>
 

@@ -409,6 +409,33 @@ test.describe("on a phone", () => {
     await expectVideoToPlay(page);
   });
 
+  test("a learner searches the lessons from the list's menu, and comes back to the whole list", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({ lessons: NAMED_LESSONS });
+    await openLesson(page, course, 1);
+    await page.getByRole("button", { name: "Open lessons" }).click();
+    await expect(lessonInList(page, 2)).toBeInViewport();
+
+    await page
+      .getByRole("button", { name: "Course curriculum actions" })
+      .click();
+    await page.getByRole("menuitem", { name: "Search lessons" }).click();
+    const search = page.getByRole("searchbox", { name: "Search lessons" });
+    await expect(search).toBeFocused();
+    // Typed without touching the field: the cursor stays once the menu is gone.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.type("arrays");
+    await expect(search).toHaveValue("arrays");
+    await expect(lessonInList(page, 1)).toHaveCount(0);
+    await expect(lessonInList(page, 2)).toBeInViewport();
+
+    await page.getByRole("button", { name: "Back from lesson search" }).click();
+    await expect(lessonInList(page, 1)).toBeVisible();
+    await expect(search).toBeHidden();
+  });
+
   test("the next button leaves the picture free, and says its lesson only to a screen reader", async ({
     page,
     academy,
