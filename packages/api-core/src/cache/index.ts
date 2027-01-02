@@ -8,6 +8,7 @@ export {
 } from "./cache.ts";
 export {
   applyCacheInvalidation,
+  cacheBroadcastsSettled,
   clearAllCaches,
   configureCaches,
   getCacheStats,
@@ -16,6 +17,7 @@ export {
   onCacheInvalidation,
   setCachesHearOthers,
 } from "./registry.ts";
+export { waitForCacheBroadcasts } from "./answer-after-told.ts";
 export { ALL_CACHE_TAG, cacheTags } from "./tags.ts";
 export {
   CACHE_INVALIDATION_CHANNEL,
