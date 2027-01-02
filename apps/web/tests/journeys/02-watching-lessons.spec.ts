@@ -112,10 +112,9 @@ test("coming back from a lesson finds the course's sections as they were left", 
     })),
   });
   // Not the lesson page's own list, which stays up for a moment on the way back.
-  const curriculum = page.getByRole("region", {
-    name: "Curriculum",
-    exact: true,
-  });
+  const curriculum = page.locator(
+    'section[aria-labelledby="cov-curriculum-heading"]',
+  );
   const section = (number: number) =>
     curriculum.getByRole("button", {
       name: new RegExp(`Section ${number}\\b`, "u"),
