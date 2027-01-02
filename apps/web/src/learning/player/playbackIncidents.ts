@@ -3,6 +3,7 @@ import type {
   PlaybackIncidentDecode,
   PlaybackIncidentRequest,
 } from "@veolms/web-core";
+import type { TrackBuffers } from "@veolms/video-player";
 import { trackPlaybackIncident } from "../../lib/analytics-track";
 import { appVersion } from "../../lib/appVersion";
 import { readDeviceTier } from "./deviceTier";
@@ -173,6 +174,9 @@ export function reportPlaybackIncident(
     attempts?: number;
     /** What the player did about a decode failure. */
     decode?: PlaybackIncidentDecode;
+    tracks?: TrackBuffers | null;
+    waitingStep?: PlaybackIncident["waitingStep"];
+    sync?: PlaybackIncident["sync"];
   } = {},
 ): void {
   try {
@@ -222,6 +226,9 @@ export function reportPlaybackIncident(
         ...(version ? [`app:${version}`] : []),
       ],
       ...(fields.decode ? { decode: fields.decode } : {}),
+      ...fields.tracks,
+      ...(fields.waitingStep ? { waitingStep: fields.waitingStep } : {}),
+      ...(fields.sync ? { sync: fields.sync } : {}),
       ...(version ? { appVersion: version } : {}),
     };
     kept = [...kept, incident].slice(-MAX_KEPT);

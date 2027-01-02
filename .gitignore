@@ -31,6 +31,10 @@ CLAUDE.md
 apps/web/test-results/
 apps/web/playwright-report/
 
+# Player gate (apps/web/tests/player-gate): where it runs, and what it generates
+apps/web/tests/player-gate/player-gate.local.json
+apps/web/tests/player-gate/fixture/out/
+
 # Written by deploy/install.sh (release stamp for the website build)
 /.release
 

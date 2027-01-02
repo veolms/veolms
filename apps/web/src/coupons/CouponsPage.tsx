@@ -5,12 +5,16 @@ import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { Button } from "../components/Button";
 import { LoadError } from "../components/LoadError";
+import { focusAfterClear } from "../lib/focusAfterClear";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { useCurrentUser } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
 import { useCapabilities } from "../services/authorization";
 import type { NavigateTo } from "../routing/navigation";
-import { useUpdateCoupon } from "../services/coupons";
+import {
+  usePendingCouponStatus,
+  useSetCouponActive,
+} from "../services/coupons";
 import { getApiError } from "../lib/api-error";
 import { CouponSummaryCards } from "./CouponSummaryCards";
 import { CouponFiltersBar } from "./CouponFiltersBar";
@@ -65,7 +69,13 @@ export function CouponsPage({
     fetchNextPage,
   } = useCouponsFilter({ enabled: isAuthorized, openCoupon });
 
-  const updateMutation = useUpdateCoupon();
+  const setActive = useSetCouponActive();
+  const pendingStatus = usePendingCouponStatus();
+  // A switch shows what was pressed at once, not what was last read.
+  const shownCoupons = coupons.map((coupon) => {
+    const isActive = pendingStatus.get(coupon.id);
+    return isActive === undefined ? coupon : { ...coupon, isActive };
+  });
 
   usePageSearchShortcut("coupons-search-input");
 
@@ -110,9 +120,9 @@ export function CouponsPage({
 
   const handleToggleStatus = async (coupon: CouponListItem) => {
     try {
-      await updateMutation.mutateAsync({
+      await setActive({
         id: coupon.id,
-        payload: { isActive: !coupon.isActive },
+        isActive: !coupon.isActive,
       });
       setNotice?.(`${coupon.code} is ${coupon.isActive ? "off" : "on"}`);
     } catch (err) {
@@ -204,10 +214,14 @@ export function CouponsPage({
           />
         ) : (
           <CouponsTable
-            coupons={coupons}
+            coupons={shownCoupons}
+            savingIds={pendingStatus}
             isLoading={isLoading}
             isFiltered={(summary?.totalCount ?? 0) > 0}
-            onClearFilters={clearAll}
+            onClearFilters={() => {
+              focusAfterClear("coupons-search-input");
+              clearAll();
+            }}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             isFetchNextPageError={isFetchNextPageError}

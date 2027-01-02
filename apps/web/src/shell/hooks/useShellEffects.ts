@@ -56,10 +56,14 @@ import {
 } from "../../reading-mode/readingModePreferences";
 import {
   loadProfileMenuModule,
-  loadMobileMenuDrawerModule,
+  loadMobileSheetModules,
 } from "../academyLazyPages";
 import type { AuthUser } from "../../store/auth.store";
+import { whyNotLoaded } from "../../lib/lazy-part";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
+import type { ToastMessage } from "../../ToastNotification";
+
+const MENU_NEEDS_INTERNET = "This menu needs the internet.";
 
 export interface UseShellEffectsArgs {
   onNavigatePage: NavigateTo;
@@ -98,6 +102,7 @@ export interface UseShellEffectsArgs {
   logoutConfirmOpen: boolean;
   setMobileMenuOpen: Dispatch<SetStateAction<boolean>>;
   mobileNavigationSheetMounted: boolean;
+  setMobileNavigationSheetMounted: Dispatch<SetStateAction<boolean>>;
   pendingMobileMenuOpen: boolean;
   setPendingMobileMenuOpen: Dispatch<SetStateAction<boolean>>;
   profileMenuSurfaceMounted: boolean;
@@ -105,6 +110,7 @@ export interface UseShellEffectsArgs {
   pendingProfileMenuOpen: boolean;
   setPendingProfileMenuOpen: Dispatch<SetStateAction<boolean>>;
   setLogoutModalMounted: Dispatch<SetStateAction<boolean>>;
+  setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
   authUserFetched: boolean;
   activeUser: AuthUser | null | undefined;
   isAuthenticated: boolean;
@@ -145,6 +151,7 @@ export function useShellEffects({
   logoutConfirmOpen,
   setMobileMenuOpen,
   mobileNavigationSheetMounted,
+  setMobileNavigationSheetMounted,
   pendingMobileMenuOpen,
   setPendingMobileMenuOpen,
   profileMenuSurfaceMounted,
@@ -152,6 +159,7 @@ export function useShellEffects({
   pendingProfileMenuOpen,
   setPendingProfileMenuOpen,
   setLogoutModalMounted,
+  setNotice,
   authUserFetched,
   activeUser,
   isAuthenticated,
@@ -414,23 +422,34 @@ export function useShellEffects({
   useEffect(() => installPhoneVideoFullscreenHold(), []);
 
   useEffect(() => {
-    if (!pendingMobileMenuOpen || !mobileNavigationSheetMounted) {
-      return undefined;
-    }
-    // A tap arrived before the sheet was warmed. Open only after the lazy
-    // drawer module has resolved and its closed state has committed (two
-    // frames after the Suspense retry), so the open transition runs from a
-    // mounted drawer instead of being dismissed during its first mount.
+    if (!pendingMobileMenuOpen) return undefined;
+    // A tap arrived before the sheet was warmed. It is mounted closed once
+    // its files are here, and opened (this effect's second run) two frames
+    // after that has committed, so the open transition runs from a mounted
+    // drawer instead of being dismissed during its first mount.
     let cancelled = false;
-    void loadMobileMenuDrawerModule().then(() => {
-      requestAnimationFrame(() => {
+    void loadMobileSheetModules().then(
+      () => {
+        if (cancelled) return;
+        if (!mobileNavigationSheetMounted) {
+          setMobileNavigationSheetMounted(true);
+          return;
+        }
         requestAnimationFrame(() => {
-          if (cancelled) return;
-          setPendingMobileMenuOpen(false);
-          setMobileMenuOpen(true);
+          requestAnimationFrame(() => {
+            if (cancelled) return;
+            setPendingMobileMenuOpen(false);
+            setMobileMenuOpen(true);
+          });
         });
-      });
-    });
+      },
+      async (error: unknown) => {
+        const message = await whyNotLoaded(error, MENU_NEEDS_INTERNET);
+        if (cancelled) return;
+        setPendingMobileMenuOpen(false);
+        setNotice(message);
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -438,6 +457,8 @@ export function useShellEffects({
     pendingMobileMenuOpen,
     mobileNavigationSheetMounted,
     setMobileMenuOpen,
+    setMobileNavigationSheetMounted,
+    setNotice,
     setPendingMobileMenuOpen,
   ]);
 
@@ -464,30 +485,43 @@ export function useShellEffects({
   ]);
 
   useEffect(() => {
-    if (!pendingProfileMenuOpen || !profileMenuSurfaceMounted) {
-      return undefined;
-    }
-    // A click arrived before the menu surface was warmed. Open only after
-    // the lazy module resolves and the closed menu has committed, so the
-    // opening click cannot race the menu's own dismiss listeners.
+    if (!pendingProfileMenuOpen) return undefined;
+    // A click arrived before the menu surface was warmed. It is mounted
+    // closed once its files are here and opened after that has committed, so
+    // the opening click cannot race the menu's own dismiss listeners.
     let cancelled = false;
-    void loadProfileMenuModule().then(() => {
-      requestAnimationFrame(() => {
+    void loadProfileMenuModule().then(
+      () => {
+        if (cancelled) return;
+        if (!profileMenuSurfaceMounted) {
+          setProfileMenuSurfaceMounted(true);
+          return;
+        }
         requestAnimationFrame(() => {
-          if (cancelled) return;
-          setPendingProfileMenuOpen(false);
-          setProfileMenu(true);
+          requestAnimationFrame(() => {
+            if (cancelled) return;
+            setPendingProfileMenuOpen(false);
+            setProfileMenu(true);
+          });
         });
-      });
-    });
+      },
+      async (error: unknown) => {
+        const message = await whyNotLoaded(error, MENU_NEEDS_INTERNET);
+        if (cancelled) return;
+        setPendingProfileMenuOpen(false);
+        setNotice(message);
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, [
     pendingProfileMenuOpen,
     profileMenuSurfaceMounted,
+    setNotice,
     setPendingProfileMenuOpen,
     setProfileMenu,
+    setProfileMenuSurfaceMounted,
   ]);
 
   useEffect(() => {

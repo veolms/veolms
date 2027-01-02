@@ -194,6 +194,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   #strainTimer: ReturnType<typeof setInterval> | null = null;
   readonly #freeze = new PlaybackFreezeDetector();
   /** Takes back the frame callback `awaitPicture` asked for, if any. */
+  #canPlayAt: number | null = null;
+  #firstPictureAt: number | null = null;
   #cancelPictureWait: (() => void) | null = null;
   /** Where and when the playhead began the run it is on; null while it stands. */
   #run: { from: number; at: number } | null = null;
@@ -743,7 +745,6 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   }
 
   protected startLoading(source: VideoSource): void {
-    this.stopWatchingStrain();
     // A new load gets the whole time again.
     if (this.#loadTimeout !== null) clearTimeout(this.#loadTimeout);
     this.#loadTimeout = null;
@@ -768,8 +769,24 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       selectedAudioTrackId: null,
       selectedTextTrackId: null,
     });
+    this.#canPlayAt = null;
+    this.#firstPictureAt = null;
+    // Now, not before: it may report a change, which would still stand where
+    // the lesson before stood.
+    this.stopWatchingStrain();
     this.awaitPicture();
     this.#events.emit("loadstart", { source });
+  }
+
+  /** When the loaded video could play, and when its first frame was drawn. */
+  protected startTimes(): {
+    canPlayAt: number | null;
+    firstPictureAt: number | null;
+  } {
+    return {
+      canPlayAt: this.#canPlayAt,
+      firstPictureAt: this.#firstPictureAt,
+    };
   }
 
   /** Whether the loader waits for a picture (`streaming.loaderUntilPicture`). */
@@ -796,6 +813,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     if (typeof video?.requestVideoFrameCallback !== "function") return;
     const handle = video.requestVideoFrameCallback(() => {
       this.#cancelPictureWait = null;
+      // Only a frame the browser reported: the other signs come later.
+      this.#firstPictureAt ??= performance.now();
       this.pictureDrawn();
     });
     this.#cancelPictureWait = () => video.cancelVideoFrameCallback?.(handle);
@@ -1213,7 +1232,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         this.setBuffering(true);
       }
     });
-    listen("canplay", () => this.setBuffering(false));
+    listen("canplay", () => {
+      this.#canPlayAt ??= performance.now();
+      this.setBuffering(false);
+    });
     listen("canplaythrough", () => this.setBuffering(false));
     listen("progress", () => this.syncRanges());
     listen("volumechange", () => this.syncVolume());

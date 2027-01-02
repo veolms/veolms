@@ -457,6 +457,9 @@ const commaList = <Item extends z.ZodType<unknown, string>>(item: Item) =>
     )
     .pipe(z.array(item).min(1));
 
+/** The longest search in Support and Feedback. */
+export const SUPPORT_SEARCH_MAX = 200;
+
 /** "me", "none" (unassigned) or a team member's id. */
 const supportAssigneeFilterSchema = z.union([z.enum(["me", "none"]), z.uuid()]);
 
@@ -482,7 +485,7 @@ export const supportAdminListQuerySchema = z.object({
   assignee: supportAssigneeFilterSchema.optional(),
   /** Leave out what is done (resolved reports). */
   active: z.stringbool().optional(),
-  search: z.string().trim().max(200).optional(),
+  search: z.string().trim().max(SUPPORT_SEARCH_MAX).optional(),
   sort: z.enum(["newest", "oldest"]).default("newest"),
   cursor: z.string().max(512).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),

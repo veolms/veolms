@@ -207,6 +207,7 @@ export function SearchField({
   className = "",
   shortcut = false,
   keepOnEscape = false,
+  maxLength,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -218,6 +219,7 @@ export function SearchField({
   shortcut?: boolean;
   /** Escape leaves the box with its words; the browser would empty it. */
   keepOnEscape?: boolean;
+  maxLength?: number;
 }) {
   return (
     <label
@@ -233,6 +235,7 @@ export function SearchField({
         type="search"
         value={value}
         autoFocus={autoFocus}
+        maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (!keepOnEscape || event.key !== "Escape") return;

@@ -1,9 +1,12 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 
+import { UnsavedPanelGuard } from "../components/SidePanel";
 import { Drawer, DrawerContent } from "../components/ui/drawer";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 
 /**
  * A small box over the side panel, at the button or card it belongs to; a
@@ -16,18 +19,113 @@ export function StudentBox(props: {
   onClose: () => void;
   /** Something is under way whose answer shows here: it can't be put away. */
   busy?: boolean;
+  /** Something was typed or picked here: it is not lost without a question. */
+  unsaved?: boolean;
+  /** It is on its way to the server: leaving does not take it back. */
+  sending?: boolean;
   children: ReactNode;
 }) {
-  return useSidePanelVariant() === "phone" ? (
-    <PhoneBox {...props} />
-  ) : (
-    <PopBox {...props} />
+  const phone = useSidePanelVariant() === "phone";
+  const [asking, setAsking] = useState(false);
+  // The box opened at a button: the keyboard goes back there when it closes.
+  const { anchor } = props;
+  const opener = () =>
+    (anchor?.matches("button")
+      ? anchor
+      : (anchor?.querySelector("button[aria-haspopup]") ??
+        anchor?.querySelector("button"))) as HTMLElement | null | undefined;
+  // For the sheet; the pop-up is told below.
+  useEffect(
+    () => () => {
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) opener()?.focus();
+      });
+    },
+    // `opener` reads `anchor` only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [anchor],
+  );
+  const Box = phone ? PhoneBox : PopBox;
+  return (
+    <>
+      <Box
+        {...props}
+        onAsk={() => setAsking(true)}
+        finalFocus={() => opener() ?? true}
+      />
+      {!props.unsaved ? null : (
+        // The arrows, another row and X leave the box and its words too.
+        // Only while there are words: a router asks one question, the last
+        // guard's, so an empty second box must not take it over.
+        <UnsavedPanelGuard
+          unsaved
+          overlayClassName="z-1200"
+          {...(props.sending && {
+            title: "Leave while saving?",
+            description:
+              "This is still being saved. Leaving does not stop that.",
+          })}
+        />
+      )}
+      <BoxQuestion
+        open={asking}
+        sending={props.sending}
+        onStay={() => setAsking(false)}
+        onLeave={props.onClose}
+      />
+    </>
   );
 }
 
-type BoxProps = Parameters<typeof StudentBox>[0];
+/** Asked before what is typed or picked in a box is thrown away. */
+export function BoxQuestion({
+  open,
+  sending,
+  onStay,
+  onLeave,
+}: {
+  open: boolean;
+  sending?: boolean;
+  onStay: () => void;
+  onLeave: () => void;
+}) {
+  return (
+    <ConfirmActionModal
+      id="student-box-unsaved"
+      isOpen={open}
+      onClose={onStay}
+      onConfirm={onLeave}
+      closeOnConfirm
+      icon={WarningCircle}
+      title={sending ? "Leave while saving?" : "Leave without saving?"}
+      description={
+        sending
+          ? "This is still being saved. Leaving does not stop that."
+          : "What you typed here is not saved yet. If you leave, it is lost."
+      }
+      cancelLabel="Stay"
+      confirmLabel="Leave"
+      pendingLabel="Leave"
+      tone="danger"
+      emphasis="cancel"
+      overlayClassName="z-1200"
+    />
+  );
+}
 
-function PhoneBox({ title, onClose, busy, children }: BoxProps) {
+type BoxProps = Parameters<typeof StudentBox>[0] & {
+  onAsk: () => void;
+  finalFocus: () => HTMLElement | true;
+};
+
+function PhoneBox({
+  title,
+  onClose,
+  busy,
+  unsaved,
+  onAsk,
+  children,
+}: BoxProps) {
   return (
     <Drawer
       open
@@ -35,7 +133,10 @@ function PhoneBox({ title, onClose, busy, children }: BoxProps) {
         if (open) return;
         // Told so, a sheet that was swiped down comes back up.
         if (busy) details.cancel();
-        else onClose();
+        else if (unsaved) {
+          details.cancel();
+          onAsk();
+        } else onClose();
       }}
       showSwipeHandle
     >
@@ -51,19 +152,37 @@ function PhoneBox({ title, onClose, busy, children }: BoxProps) {
   );
 }
 
-function PopBox({ title, anchor, onClose, busy, children }: BoxProps) {
+function PopBox({
+  title,
+  anchor,
+  onClose,
+  busy,
+  unsaved,
+  onAsk,
+  finalFocus,
+  children,
+}: BoxProps) {
   const titleId = useId();
   const close = () => {
     // Refused, so the next Back is still this box's.
     if (busy) return false;
+    if (unsaved) {
+      onAsk();
+      return false;
+    }
     onClose();
   };
   useBackDismiss({ open: true, onDismiss: close });
   return (
     <PopoverPrimitive.Root
       open
-      onOpenChange={(open) => {
-        if (!open) close();
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (!unsaved) return void close();
+        details.cancel();
+        // A press or the focus going elsewhere just leaves the box and its
+        // words in place; where that opens something else, the panel asks.
+        if (details.reason === "escape-key") onAsk();
       }}
     >
       <PopoverPrimitive.Portal>
@@ -80,6 +199,7 @@ function PopBox({ title, anchor, onClose, busy, children }: BoxProps) {
         >
           <PopoverPrimitive.Popup
             aria-labelledby={titleId}
+            finalFocus={finalFocus}
             className="max-h-(--available-height) w-88 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-(--border) bg-(--surface) text-(--text) shadow-[0_18px_48px_rgb(0_0_0/0.35)] outline-none"
           >
             <h2

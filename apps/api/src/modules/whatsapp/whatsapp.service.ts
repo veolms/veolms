@@ -10,7 +10,6 @@ import {
   type AppServices,
   authenticationTemplate,
   mapWhatsAppError,
-  WHATSAPP_OPT_OUT_PAYLOAD,
   type WhatsAppSendResult,
 } from "@veolms/services";
 import type { FastifyBaseLogger } from "fastify";
@@ -18,22 +17,14 @@ import type { Kysely, Transaction } from "kysely";
 
 import { config } from "../../config.ts";
 import * as whatsappRepository from "./whatsapp.repository.ts";
-import type { MarketingConsent } from "./whatsapp.repository.ts";
+import { readChoices, type ChoiceNews } from "./whatsapp-choices.ts";
 import {
-  isOptInText,
-  isOptOutText,
-  saidWords,
   readPreferences,
   readTemplateEvents,
   readWebhookPayload,
-  type WebhookIncomingMessage,
-  type WebhookPreference,
   type WebhookStatus,
   type WebhookTemplateEvent,
 } from "./whatsapp.webhook-payload.ts";
-
-/** Meta: the person turned marketing messages off. */
-const MARKETING_OPTED_OUT = 131050;
 
 /**
  * What another module wants to hear of from Meta's deliveries. Each call is
@@ -236,9 +227,11 @@ export function createWhatsAppService({
     await receiveInbox(executor, fresh);
     await listener?.replied(executor, fresh);
 
-    await applyChoices(executor, statuses, fresh, [
-      ...ours(payloads.flatMap(readPreferences)),
-    ]);
+    await applyChoices(executor, {
+      statuses,
+      messages: fresh,
+      preferences: ours(payloads.flatMap(readPreferences)),
+    });
     for (const event of payloads.flatMap(readTemplateEvents)) {
       if (businessAccountId && event.businessAccountId === businessAccountId) {
         await listener?.templateEvent(executor, event);
@@ -250,56 +243,9 @@ export function createWhatsAppService({
   }
 
   /** Who wants no more offers, and who wants them again. */
-  async function applyChoices(
-    executor: DatabaseExecutor,
-    statuses: readonly WebhookStatus[],
-    messages: readonly WebhookIncomingMessage[],
-    preferences: readonly WebhookPreference[],
-  ) {
-    const refused = statuses.filter(
-      (status) => status.errorMetaCode === MARKETING_OPTED_OUT,
-    );
-    const phones = await whatsappRepository.findMessagePhones(
-      executor,
-      refused.map((status) => status.waMessageId),
-    );
-    const stops = [
-      ...refused.flatMap((status) => {
-        const phoneNo = phones.get(status.waMessageId) ?? status.phoneNo;
-        return phoneNo ? [{ phoneNo, at: status.at }] : [];
-      }),
-      ...messages.filter(
-        (message) =>
-          message.buttonPayload === WHATSAPP_OPT_OUT_PAYLOAD ||
-          isOptOutText(saidWords(message)),
-      ),
-      ...preferences.filter((preference) => preference.value === "stop"),
-    ].map(({ phoneNo, at }) => ({ phoneNo, at, agreed: false }));
-    const starts = messages
-      .filter((message) => isOptInText(saidWords(message)))
-      .map(({ phoneNo, at }) => ({ phoneNo, at, agreed: true }));
-
-    const decided = new Map<string, MarketingConsent>();
-    const decide = (choice: MarketingConsent) => {
-      const known = decided.get(choice.phoneNo);
-      if (!known || known.at <= choice.at) decided.set(choice.phoneNo, choice);
-    };
-    stops.forEach(decide);
-    starts.forEach(decide);
-    // Turning offers back on in WhatsApp only undoes a stop: it is not a
-    // person's first yes.
-    const resumed: { phoneNo: string; at: Date }[] = [];
-    for (const { phoneNo, at, value } of preferences) {
-      if (value !== "resume") continue;
-      if (decided.get(phoneNo)?.agreed === false) {
-        decide({ phoneNo, at, agreed: true });
-      } else {
-        resumed.push({ phoneNo, at });
-      }
-    }
-    await whatsappRepository.setMarketingConsents(executor, [
-      ...decided.values(),
-    ]);
+  async function applyChoices(executor: DatabaseExecutor, news: ChoiceNews) {
+    const { stops, decided, resumed } = await readChoices(executor, news);
+    await whatsappRepository.setMarketingConsents(executor, decided);
     await whatsappRepository.resumeMarketing(executor, resumed);
     await listener?.stopped(executor, stops);
   }

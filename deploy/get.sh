@@ -103,7 +103,8 @@ main() {
   step "Downloading VeoLMS ($VERSION)"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  if [ -f "$DIR/.kit-version" ] && [ "$(cat "$DIR/.kit-version" 2>/dev/null || true)" = "$VERSION" ] && [ -f "$DIR/install.sh" ] && [ -f "$DIR/compose.yaml" ]; then
+  # "latest" moves to each new release: never reuse its old kit.
+  if [ "$VERSION" != latest ] && [ -f "$DIR/.kit-version" ] && [ "$(cat "$DIR/.kit-version" 2>/dev/null || true)" = "$VERSION" ] && [ -f "$DIR/install.sh" ] && [ -f "$DIR/compose.yaml" ]; then
     ok "Kit ($VERSION) already downloaded in $DIR"
   else
     download "$KIT_URL" "$work/kit.tar.gz" || fail "Could not download the VeoLMS deploy kit." "From: $KIT_URL"

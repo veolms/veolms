@@ -39,7 +39,13 @@ export interface MessageFocus {
   token: number;
   /** A reply's own message: the down arrow returns there first. */
   from?: number;
+  /** Only brought into view for its file, which is at its top: no blink. */
+  quiet?: boolean;
 }
+
+/** As far down a message as its file is looked for: a screen holds no more. */
+export const fileMiddle = (row: HTMLElement, box: HTMLElement) =>
+  Math.min(row.offsetHeight, box.clientHeight) / 2;
 
 /** A scroll this soon after the reader's touch, wheel or key is theirs. */
 const READER_SCROLL_MS = 3_000;
@@ -143,11 +149,13 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   for (const row of drawn) observer.observe(row);
 }
 
-/** Puts a message in the middle of the list. */
-function centre(box: HTMLElement, row: HTMLElement) {
+/** Puts a message, or the file at its top, in the middle of the list. */
+function centre(box: HTMLElement, row: HTMLElement, file = false) {
   box.scrollTop = Math.max(
     0,
-    row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2,
+    row.offsetTop -
+      box.clientHeight / 2 +
+      (file ? fileMiddle(row, box) : row.offsetHeight / 2),
   );
 }
 
@@ -320,7 +328,10 @@ export function MessageList({
    * stays at the bottom (or at the unread divider), as in WhatsApp.
    */
   const anchorRef = useRef<
-    "bottom" | "divider" | { seq: number; offset?: number } | null
+    | "bottom"
+    | "divider"
+    | { seq: number; offset?: number; file?: boolean }
+    | null
   >("bottom");
   /** Held somewhere other than the bottom until the reader scrolls. */
   const held = () =>
@@ -467,7 +478,7 @@ export function MessageList({
         const row = document.getElementById(`chat-message-${anchor.seq}`);
         if (row && anchor.offset !== undefined) {
           box.scrollTop = Math.max(0, row.offsetTop - anchor.offset);
-        } else if (row) centre(box, row);
+        } else if (row) centre(box, row, anchor.file);
       } else if (atBottomRef.current) {
         box.scrollTop = box.scrollHeight;
       }
@@ -520,12 +531,12 @@ export function MessageList({
     if (!row) return;
     handledFocusRef.current = focus.token;
     initialisedRef.current = true;
-    anchorRef.current = { seq: focus.seq };
+    anchorRef.current = { seq: focus.seq, file: focus.quiet };
     atBottomRef.current = false;
     drawRowsNow(box, row);
-    centre(box, row);
+    centre(box, row, focus.quiet);
+    if (!focus.quiet) flash(row);
     focusCentredInRef.current = thread.messages;
-    flash(row);
     setReturnSeq(focus.from ?? null);
     setSeenMentions((seen) =>
       seen.has(focus.seq) ? seen : new Set([...seen, focus.seq]),

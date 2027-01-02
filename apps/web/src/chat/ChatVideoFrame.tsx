@@ -61,7 +61,7 @@ export function ChatVideoFrame({
   showSettings?: boolean;
   /**
    * The whole room, black beside the picture, with no controls: the viewer
-   * on a phone held sideways draws its own. The player stays the same one.
+   * on a phone draws its own. The player stays the same one.
    */
   fillScreen?: boolean;
   onController?: (controller: PlayerController | null) => void;

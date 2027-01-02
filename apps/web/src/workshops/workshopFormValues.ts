@@ -1,5 +1,8 @@
 import {
   WORKSHOP_DEFAULT_CURRENCY,
+  WORKSHOP_MAX_PRICE_MINOR,
+  WORKSHOP_MAX_SEATS,
+  WORKSHOP_MIN_PRICE_MINOR,
   type CreateWorkshopRequest,
   type UpdateWorkshopRequest,
   type WorkshopAdmin,
@@ -159,24 +162,55 @@ function sessionInputs(
   return inputs;
 }
 
-/** The request for what is filled in, or what is missing. */
+const inRupees = (minor: number) => `₹${(minor / 100).toLocaleString("en-IN")}`;
+
+function priceProblem(rupees: number, priceMinor: number): string | null {
+  if (!(Number.isFinite(rupees) && rupees > 0)) return "Add a price";
+  if (rupees * 100 < WORKSHOP_MIN_PRICE_MINOR)
+    return `The lowest price is ${inRupees(WORKSHOP_MIN_PRICE_MINOR)}`;
+  if (rupees * 100 > WORKSHOP_MAX_PRICE_MINOR)
+    return `The highest price is ${inRupees(WORKSHOP_MAX_PRICE_MINOR)}`;
+  if (priceMinor / 100 !== rupees) return "No more than two decimals";
+  return null;
+}
+
+/**
+ * The request for what is filled in, or what is missing. `saved` is what an
+ * open workshop has: its price, left as it is, may be from before the limits.
+ */
 export function workshopRequest(
   values: WorkshopValues,
+  saved: WorkshopValues | null = null,
 ): CreateWorkshopRequest | WorkshopProblem {
   const title = values.title.trim();
   if (title.length < 3)
-    return { field: "title", message: "Write a title first" };
+    return {
+      field: "title",
+      message: title ? "At least 3 letters" : "Write a title first",
+    };
   const sessions = sessionInputs(values.sessions);
   if (!Array.isArray(sessions)) return sessions;
   // A course's own learners do not pay again, and seats are only sold.
   const sold = values.isPaid && !values.courseId;
   const rupees = Number(values.priceRupees);
-  if (sold && !(Number.isFinite(rupees) && rupees > 0))
-    return { field: "price", message: "Add a price" };
+  const priceMinor = Math.round(rupees * 100);
+  const savedPrice =
+    saved?.isPaid &&
+    !saved.courseId &&
+    saved.priceRupees === values.priceRupees;
+  if (sold && !savedPrice) {
+    const problem = priceProblem(rupees, priceMinor);
+    if (problem) return { field: "price", message: problem };
+  }
   const limited = sold && values.capacity.trim() !== "";
   const seats = Number(values.capacity);
   if (limited && !(Number.isInteger(seats) && seats > 0))
-    return { field: "seats", message: "A whole number" };
+    return { field: "seats", message: "1 or more" };
+  if (limited && seats > WORKSHOP_MAX_SEATS)
+    return {
+      field: "seats",
+      message: `Up to ${WORKSHOP_MAX_SEATS.toLocaleString("en-IN")} seats`,
+    };
   if (
     values.resources.some(
       ({ key, title: name, url }) =>
@@ -204,7 +238,7 @@ export function workshopRequest(
     coverUrl: values.coverUrl,
     ...(values.hostUserId ? { hostUserId: values.hostUserId } : {}),
     courseId: values.courseId || null,
-    priceMinor: sold ? Math.round(rupees * 100) : null,
+    priceMinor: sold ? priceMinor : null,
     currency: WORKSHOP_DEFAULT_CURRENCY,
     capacity: limited ? seats : null,
     resources,
@@ -220,8 +254,17 @@ export function changedRequest(
   base: WorkshopValues,
   request: CreateWorkshopRequest,
 ): UpdateWorkshopRequest {
-  const before = workshopRequest(base);
-  if ("field" in before) return request;
+  const before = workshopRequest(base, base);
+  if ("field" in before) {
+    // What was saved cannot be compared, but a price left as it is still stays
+    // out: one from before the limits is refused.
+    const { priceMinor, currency, ...rest } = request;
+    const saved =
+      base.isPaid && !base.courseId
+        ? Math.round(Number(base.priceRupees) * 100)
+        : null;
+    return priceMinor === saved ? rest : { ...rest, priceMinor, currency };
+  }
   const changed = Object.fromEntries(
     Object.entries(request).filter(
       ([key, value]) =>

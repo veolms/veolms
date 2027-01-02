@@ -49,16 +49,19 @@ export const loadProfileMenuModule = () =>
   Promise.all([profileMenuBody.preload(), profileMenuIdentityBody.preload()]);
 export const ProfileMenu = profileMenuBody.Body;
 export const ProfileMenuIdentity = profileMenuIdentityBody.Body;
-export const NotificationsDrawer = lazy(() =>
-  import("../notifications/NotificationsDrawer").then((module) => ({
-    default: module.NotificationsDrawer,
-  })),
+// These open on a tap, in a `PartOnTap`, which loads them first.
+const notificationsDrawerBody = definePrerenderedBody(
+  () => import("../notifications/NotificationsDrawer"),
+  (module) => module.NotificationsDrawer,
 );
-export const LogoutConfirmModal = lazy(() =>
-  import("./LogoutConfirmModal").then((module) => ({
-    default: module.LogoutConfirmModal,
-  })),
+export const loadNotificationsDrawer = notificationsDrawerBody.preload;
+export const NotificationsDrawer = notificationsDrawerBody.Body;
+const logoutConfirmModalBody = definePrerenderedBody(
+  () => import("./LogoutConfirmModal"),
+  (module) => module.LogoutConfirmModal,
 );
+export const loadLogoutConfirmModal = logoutConfirmModalBody.preload;
+export const LogoutConfirmModal = logoutConfirmModalBody.Body;
 
 // The sheet's content, title and description first render when it opens, so
 // as bare `lazy()` parts each suspended once on that first open even though
@@ -83,7 +86,7 @@ const drawerDescriptionBody = definePrerenderedBody(
   loadDrawerModule,
   (module) => module.DrawerDescription,
 );
-export const loadMobileMenuDrawerModule = () =>
+const loadMobileMenuDrawerModule = () =>
   Promise.all([
     drawerBody.preload(),
     drawerContentBody.preload(),
@@ -105,16 +108,18 @@ export const OrderHistoryPageRoute = lazy(() =>
   })),
 );
 export const CreatorDashboard = creatorDashboardBody.Body;
-export const ReadingModeQuickMenu = lazy(() =>
-  import("../reading-mode/ReadingModeQuickMenu").then((module) => ({
-    default: module.ReadingModeQuickMenu,
-  })),
+const readingModeQuickMenuBody = definePrerenderedBody(
+  () => import("../reading-mode/ReadingModeQuickMenu"),
+  (module) => module.ReadingModeQuickMenu,
 );
-export const SettingsQuickMenu = lazy(() =>
-  import("../settings/SettingsQuickMenu").then((module) => ({
-    default: module.SettingsQuickMenu,
-  })),
+export const loadReadingModeQuickMenu = readingModeQuickMenuBody.preload;
+export const ReadingModeQuickMenu = readingModeQuickMenuBody.Body;
+const settingsQuickMenuBody = definePrerenderedBody(
+  () => import("../settings/SettingsQuickMenu"),
+  (module) => module.SettingsQuickMenu,
 );
+export const loadSettingsQuickMenu = settingsQuickMenuBody.preload;
+export const SettingsQuickMenu = settingsQuickMenuBody.Body;
 export const CourseOverviewPage = courseOverviewBody.Body;
 export const AnalyticsDashboardPage = analyticsDashboardPageBody.Body;
 

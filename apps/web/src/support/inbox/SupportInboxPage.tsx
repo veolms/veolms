@@ -4,7 +4,10 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
-import type { SupportTicketKind } from "@veolms/contracts/support";
+import {
+  SUPPORT_SEARCH_MAX,
+  type SupportTicketKind,
+} from "@veolms/contracts/support";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -24,6 +27,7 @@ import { isItemClosing } from "../../navigation/useBackDismiss";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { getNavigationIconColor } from "../../shell/navigation";
 import { fullId, shortId } from "../../components/addressIds";
+import { searchAfterClear } from "../../hooks/usePageSearchShortcut";
 import { useAuthStore } from "../../store/auth.store";
 import { useReturnAddress } from "../../routing/sectionReturn";
 import { SearchField } from "../../team/TeamBits";
@@ -200,16 +204,22 @@ function SupportInbox({
   const viewerId = useAuthStore((state) => state.user?.id);
   const listRef = useRef<HTMLUListElement>(null);
   /** Where the keyboard goes once the list has been drawn again. */
-  const focusRow = useRef<{ gone: string } | { index: number } | null>(null);
+  const focusRow = useRef<
+    { gone: string } | { back: string } | { index: number } | null
+  >(null);
   useEffect(() => {
     const wanted = focusRow.current;
     if (!wanted) return;
     const row =
       "index" in wanted
         ? listRef.current?.children[wanted.index]
-        : tickets.some(({ id }) => id === wanted.gone)
-          ? null
-          : listRef.current?.children[0];
+        : "back" in wanted
+          ? listRef.current?.children[
+              tickets.findIndex(({ id }) => id === wanted.back)
+            ]
+          : tickets.some(({ id }) => id === wanted.gone)
+            ? null
+            : listRef.current?.children[0];
     if (!row) return;
     focusRow.current = null;
     // Not taken from where the person has gone on meanwhile.
@@ -266,24 +276,43 @@ function SupportInbox({
           return;
         }
         if (listed === false) focusRow.current = { gone: ticket.id };
+        const onUndo = () => {
+          setNotice(null);
+          // The button goes: on to the row that comes back, or to the
+          // report that is open.
+          if (latestView.current.selectedId)
+            document
+              .querySelector<HTMLElement>("[data-side-panel]")
+              ?.focus({ preventScroll: true });
+          else focusRow.current = { back: ticket.id };
+          send(undo, body, true).then(
+            () => {
+              // Not in the list as it is now: nothing to wait for.
+              if (!isListed(latestView.current.query, ticket.id))
+                focusRow.current = null;
+              setNotice({
+                text: senderTold
+                  ? `Undone. ${ticket.requester.name.split(" ")[0]} was already told, in a chat message, that it was done.`
+                  : "Undone.",
+              });
+            },
+            (error: { message: string }) => {
+              focusRow.current = null;
+              setNotice({
+                text: error.message,
+                tone: "error",
+                // Still to be had once there is a network again.
+                ...(navigator.onLine ? {} : { onUndo }),
+              });
+            },
+          );
+        };
         setNotice({
           text:
             listed === null
               ? `${said ?? "Changed"}. The list could not be loaded again.`
               : `${said ?? "Changed"}. It left this list.`,
-          onUndo: () => {
-            setNotice(null);
-            send(undo, body, true).then(
-              () =>
-                setNotice({
-                  text: senderTold
-                    ? `Undone. ${ticket.requester.name.split(" ")[0]} was already told, in a chat message, that it was done.`
-                    : "Undone.",
-                }),
-              (error: { message: string }) =>
-                setNotice({ text: error.message, tone: "error" }),
-            );
-          },
+          onUndo,
         });
       } catch (error) {
         setNotice({
@@ -294,6 +323,10 @@ function SupportInbox({
     },
     [changeRow, isListed, members, say, viewerId],
   );
+  const clearAll = () => {
+    searchAfterClear();
+    clear();
+  };
   const total = list.data?.pages[0]?.totalCount;
   const moreRows = list.data?.pages.at(-1)?.moreRows;
 
@@ -307,7 +340,7 @@ function SupportInbox({
       inUse={inUse}
       narrowed={narrowed}
       total={total}
-      onClear={clear}
+      onClear={clearAll}
     />
   );
 
@@ -329,6 +362,7 @@ function SupportInbox({
             placeholder={page.search}
             shortcut
             keepOnEscape
+            maxLength={SUPPORT_SEARCH_MAX}
             className="@max-[860px]/support:[&_kbd]:hidden"
           />
           {/* In a narrow list the filters are one button here. */}
@@ -391,7 +425,7 @@ function SupportInbox({
               defaultFilters(kind).status.selected.join() &&
             filters.status.mode === "include"
           }
-          onClear={clear}
+          onClear={clearAll}
           onShowResolved={() =>
             setFilters({
               ...filters,
@@ -455,6 +489,7 @@ function SupportInbox({
       {/* The open report or feedback, in the Discussions page's side panel. */}
       <SaySupport value={say}>
         <StaffTicketPanel
+          kind={kind}
           ticketId={selectedId}
           ticketNumber={
             selectedTicket?.repeats?.find((repeat) => repeat.id === selectedId)

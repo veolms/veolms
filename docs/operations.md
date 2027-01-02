@@ -192,11 +192,17 @@ step alone. Run it on the API host so it reads that environment's `.env`.
 ## Changing MFA_ENCRYPTION_KEY
 
 `MFA_ENCRYPTION_KEY` encrypts authenticator-app secrets
-(`user_totp_credentials.secret_encrypted`) and creator gateway credentials
+(`user_totp_credentials.secret_encrypted`), creator gateway credentials
 (`creator_payment_configs.encrypted_key_id`, `encrypted_key_secret`,
-`encrypted_webhook_secret`). Changing it in `.env` alone makes all of them
-unreadable: authenticator sign-in returns 500. Re-encrypt first, with the API
-stopped:
+`encrypted_webhook_secret`), AI provider keys
+(`ai_provider_keys.api_key_encrypted`, and Anthropic's copy in
+`ai_settings.api_key_encrypted`), the storage secret saved by web setup
+(`self_host_storage_settings.secret_access_key_encrypted`), outgoing webhooks
+(`outgoing_webhook_endpoints.address_encrypted`, `secret_encrypted`,
+`previous_secret_encrypted`) and the meeting links of workshops
+(`workshop_sessions.join_url_encrypted`). Changing it in `.env` alone makes all of them
+unreadable: authenticator sign-in returns 500, and AI features, storage,
+webhooks and meeting links lose what was saved. Re-encrypt first, with the API stopped:
 
 ```bash
 OLD_MFA_ENCRYPTION_KEY=… NEW_MFA_ENCRYPTION_KEY=… \
@@ -221,7 +227,7 @@ with the old key.
 | `CACHE_ENABLED`                           | true    | Every process-local cache; `false` sends every read to the database. See docs/caching.md.                                                                                                                                                                                                                                            |
 | `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process).                                                                                                                                                                                                                                           |
 | `LEARNING_PROGRESS_SYNC_SECONDS`          | 60      | Seconds between lesson progress batches while a video plays (15–600); pauses, a lesson's end and leaving the page send at once. Raise it in a load spike: pages follow after an API reload.                                                                                                                                          |
-| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`, `keepPictureOnReload`. Who gets it when: see below.                                                            |
+| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`, `keepPictureOnReload`, `stillBeforePicture`. Who gets it when: see below.                                      |
 | `CAPACITY_CPU_FULL_PERCENT`               | 80      | `GET /v1/ready/capacity` answers 503 (full) from this whole-machine CPU use, 5 s average; the proxy in front sends new requests to another server. Lower on the database boss.                                                                                                                                                       |
 | `CAPACITY_CPU_ROOM_PERCENT`               | 65      | Room again only below this, so a server does not flip around one value.                                                                                                                                                                                                                                                              |
 | `CAPACITY_MEMORY_FULL_PERCENT`            | 85      | The same for memory in use (page cache not counted).                                                                                                                                                                                                                                                                                 |
@@ -276,6 +282,14 @@ or with 4 cores or fewer), and not on Apple's browsers, in picture-in-picture
 or when the video itself is full screen; there, and with the switch off, the
 screen is black during the reload as it was. Turn it off if a wrong or frozen
 picture is reported after a repair.
+
+`stillBeforePicture`: a lesson with no first picture 0.4 s after it is opened
+shows a still of the place it starts at, from its own storyboard, until the
+picture comes. Only where the page has measured its video pieces coming at 10
+Mbps or more (on a slower line the still would hold the picture back), so
+mostly from the second lesson a page opens; not where a poster stands, nor in
+Firefox before 132. It asks for the storyboard's index and one small sheet at
+low priority. Turn it off if a still of the wrong place or lesson is reported.
 
 ## Migration notes
 
