@@ -26,18 +26,20 @@ export async function claimSubtitle(database: DatabaseExecutor, now: Date) {
         )
       )`,
     })
-    .where("id", "=", (eb) =>
-      eb
+    .where("id", "=", (eb) => {
+      const next = eb
         .selectFrom("lesson_subtitles")
         .select("id")
-        .where((or) => or.or([anotherFile, or("search_check_at", "<=", now)]))
-        .orderBy(anotherFile, "desc")
-        .orderBy("created_at")
-        .orderBy("id")
         .limit(1)
         .forUpdate()
-        .skipLocked(),
-    )
+        .skipLocked();
+      // Two questions, not one with "or": each has an index of its own, and
+      // the second is asked only when there is no new file.
+      return eb.fn.coalesce(
+        next.where(anotherFile).orderBy("created_at").orderBy("id"),
+        next.where("search_check_at", "<=", now).orderBy("search_check_at"),
+      );
+    })
     .returning(["id", "lesson_id", "storage_key", "search_read_version"])
     .executeTakeFirst();
 }

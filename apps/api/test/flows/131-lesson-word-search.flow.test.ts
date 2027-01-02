@@ -9,6 +9,7 @@ import { test } from "node:test";
 
 import type { LessonSearchResponse } from "@veolms/contracts";
 
+import { claimSubtitle } from "../../src/modules/courses/lesson-search/lesson-search.repository.ts";
 import { readNewSubtitles } from "../../src/modules/courses/lesson-search/lesson-search.worker.ts";
 import {
   signedInAdmin,
@@ -308,6 +309,21 @@ await test("a file that never comes is looked for less and less, at least once a
   await publish(lesson, [[1, "A memo."]]);
   await readAll();
   assert.deepEqual(await lessonsFound(admin, course, "memo"), [1]);
+});
+
+await test("a new file is read before files that are only looked at again", async () => {
+  const course = await createCourse(flow, { lessons: [{}, {}] });
+  const [known, added] = course.lessons;
+  await publish(known!, [[1, "A known file."]]);
+  await readAll();
+  await waitIsOver(known!.id);
+  await publish(added!, [[1, "A new file."]]);
+
+  const next = async () =>
+    (await claimSubtitle(flow.database, new Date()))?.lesson_id;
+  assert.equal(await next(), added!.id);
+  assert.equal(await next(), known!.id);
+  assert.equal(await next(), undefined);
 });
 
 await test("two servers reading at once read each file once", async () => {
