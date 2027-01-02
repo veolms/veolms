@@ -71,13 +71,24 @@ function fakeBus(t: TestContext) {
     if (connection.dead) await new Promise(() => {});
   });
 
-  const publisher = { attempts: 0, failing: false };
+  const publisher = {
+    attempts: 0,
+    failing: false,
+    /** Publishes wait for this. */
+    held: undefined as Promise<void> | undefined,
+    /** What each attempt that got through carried. */
+    sent: [] as string[][],
+  };
   class Driver extends DummyDriver {
     override async acquireConnection() {
       return {
-        async executeQuery<R>() {
+        async executeQuery<R>(query: { parameters: readonly unknown[] }) {
           publisher.attempts += 1;
+          await publisher.held;
           if (publisher.failing) throw new Error("database hiccup");
+          publisher.sent.push(
+            decodeInvalidation(String(query.parameters[1]))?.t ?? [],
+          );
           return { rows: [] as R[] };
         },
         async *streamQuery() {},
@@ -153,8 +164,14 @@ await test("a connection that stops answering is given up within 15 s, then repl
   assert.equal(connection.checks, 4);
 });
 
-await test("a publish that fails is tried again after 1, 5 and 15 s, then given up", async (t) => {
+await test("a publish that fails is tried again after 1, 5 and then every 15 s, for 5 minutes", async (t) => {
+  let now = Math.ceil(performance.now());
+  t.mock.method(performance, "now", () => now);
   const { publisher, errors, pass } = fakeBus(t);
+  const wait = async (ms: number) => {
+    now += ms;
+    await pass(ms);
+  };
   await pass();
   publisher.failing = true;
   invalidateCache([cacheTags.site]);
@@ -163,36 +180,68 @@ await test("a publish that fails is tried again after 1, 5 and 15 s, then given 
     [1, 1_000],
     [2, 5_000],
     [3, 15_000],
+    [4, 15_000],
   ] as const) {
-    await pass(pause - 1);
+    await wait(pause - 1);
     assert.equal(publisher.attempts, attempts);
-    await pass(1);
+    await wait(1);
     assert.equal(publisher.attempts, attempts + 1);
   }
+  assert.equal(errors.length, 0, "not given up yet");
+  for (let i = 0; i < 20; i += 1) await wait(15_000);
   assert.equal(errors.length, 1);
-  await pass(60_000);
-  assert.equal(publisher.attempts, 4);
+  const attempts = publisher.attempts;
+  await wait(60_000);
+  assert.equal(publisher.attempts, attempts, "nothing left to try");
+});
 
-  // One that gets through on the second try is not reported.
+await test("what waits to be published goes out as one", async (t) => {
+  const { publisher, errors, pass } = fakeBus(t);
+  await pass();
+  publisher.failing = true;
+  invalidateCache([cacheTags.site]);
+  invalidateCache([cacheTags.rbac]);
   invalidateCache([cacheTags.site]);
   await pass();
   publisher.failing = false;
   await pass(1_000);
+  assert.deepEqual(publisher.sent, [[cacheTags.site, cacheTags.rbac]]);
   await pass(60_000);
-  assert.equal(publisher.attempts, 6);
-  assert.equal(errors.length, 1);
+  assert.equal(publisher.attempts, 4);
+  assert.equal(errors.length, 0);
 });
 
-await test("stopping the bus ends the retries and reports what was not published", async (t) => {
+await test("a stopping bus publishes what waits once more", async (t) => {
   const { bus, publisher, errors, pass } = fakeBus(t);
   await pass();
   publisher.failing = true;
   invalidateCache([cacheTags.site]);
   await pass();
+  publisher.failing = false;
   await bus.stop();
+  assert.deepEqual(publisher.sent, [[cacheTags.site]]);
+  assert.equal(errors.length, 0);
+});
+
+await test("a stopping bus that cannot publish says what is lost, within 2 s", async (t) => {
+  const { bus, publisher, errors, pass } = fakeBus(t);
+  await pass();
+  publisher.failing = true;
+  invalidateCache([cacheTags.site]);
+  await pass();
+  let release!: () => void;
+  publisher.held = new Promise((resolve) => (release = resolve));
+  let stopped = false;
+  void bus.stop().then(() => (stopped = true));
+  await pass(1_999);
+  assert.equal(stopped, false);
+  await pass(1);
+  assert.equal(stopped, true);
   assert.equal(errors.length, 1);
   await pass(60_000);
-  assert.equal(publisher.attempts, 1);
+  assert.equal(publisher.attempts, 2);
+  release();
+  await pass();
 });
 
 /**
