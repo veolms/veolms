@@ -162,6 +162,34 @@ function daysIn(text: string, today: string): Found[] {
 }
 
 /**
+ * Whether the words are a day or a time and nothing else ("tomorrow",
+ * "5 Jan", "next Monday at 5 pm"): such words are nobody's name. A month
+ * alone ("April") is not a day, and may be one.
+ */
+export function isOnlyDayOrTime(text: string): boolean {
+  // "@sunday" is a username.
+  if (text.includes("@")) return false;
+  // Any day will do: only where the days stand is read.
+  let rest = text;
+  for (const { at, end } of daysIn(text, "2000-01-01").sort(
+    (a, b) => b.at - a.at,
+  )) {
+    rest = `${rest.slice(0, at)} ${rest.slice(end)}`;
+  }
+  rest = rest.replace(
+    /\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock|baje)(?![\p{L}\p{N}])|\b\d{1,2}:\d{2}\b/giu,
+    " ",
+  );
+  if (rest === text) return false;
+  return !/[\p{L}\p{N}]/u.test(
+    rest.replace(
+      /\b(?:on|at|by|the|in|morning|afternoon|evening|night)\b/gi,
+      " ",
+    ),
+  );
+}
+
+/**
  * The due day these words give, relative to `today` (India's date).
  * `report`: they tell what is wrong, so "it broke today" gives none; only
  * "by Friday" and the like do.
