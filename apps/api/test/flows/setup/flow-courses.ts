@@ -28,6 +28,8 @@ export interface FlowLesson {
    * instead of a video. `video` is then ignored.
    */
   pdf?: boolean;
+  /** A reading whose text is its description. `video` is then ignored. */
+  reading?: boolean;
 }
 
 /** The PDF a reading lesson made with `pdf: true` holds. */
@@ -166,7 +168,7 @@ export async function createCourse(
         })
         .execute();
       flow.storage.put(storageKey, FLOW_LESSON_PDF, "application/pdf");
-    } else if (video !== "none") {
+    } else if (video !== "none" && !lesson.reading) {
       mediaId = crypto.randomUUID();
       await db
         .insertInto("media_assets")
@@ -226,7 +228,7 @@ export async function createCourse(
         section_id: sectionIds[(lesson.section ?? 1) - 1]!,
         title: lesson.title ?? `Lesson ${index + 1}`,
         description: lesson.description ?? `What lesson ${index + 1} teaches.`,
-        content_type: lesson.pdf ? "document" : "video",
+        content_type: lesson.pdf || lesson.reading ? "document" : "video",
         content_media_id: mediaId,
         position: index + 1,
         is_preview: lesson.preview ?? false,

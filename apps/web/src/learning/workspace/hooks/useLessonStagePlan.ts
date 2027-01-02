@@ -326,6 +326,12 @@ export function useLessonStagePlan({
     (courseAccessQuery.isPending ||
       courseAccessQuery.isFetching ||
       Boolean(emiPlan && emiPlan.paid < emiPlan.parts.length));
+  // A lesson in the list with no lock on it is open: its text stays, also
+  // with EMIs left to pay and while the access is asked for again.
+  const textUnexplained =
+    lockUnexplained &&
+    (courseAccessQuery.isPending ||
+      !adaptedCurriculum?.lessonsByNumber.has(selectedLesson));
   const refusedUnexplained =
     lockUnexplained &&
     (playbackBootstrapError?.status === 403 ||
@@ -424,7 +430,10 @@ export function useLessonStagePlan({
       );
       // The loader stands in meanwhile; see `lessonTextPending`.
       if (stage.kind === "pending") return null;
-      if (lockUnexplained && (stage.kind === "locked" || "article" in stage)) {
+      if (
+        (lockUnexplained && stage.kind === "locked") ||
+        (textUnexplained && "article" in stage)
+      ) {
         return null;
       }
       if (stage.kind === "locked") {
@@ -515,6 +524,7 @@ export function useLessonStagePlan({
     emiLock,
     lessonDescriptionState,
     lockUnexplained,
+    textUnexplained,
     refusedUnexplained,
     onUnlockCourse,
     onOpenLogin,
