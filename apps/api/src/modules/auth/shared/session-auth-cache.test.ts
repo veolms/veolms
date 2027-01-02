@@ -103,7 +103,7 @@ await test("changed sign-in rules or edited roles drop every session", async () 
 
 await test("a sign-in is remembered for 5 minutes only while other processes are heard", async (t) => {
   clearAllCaches();
-  let now = performance.now();
+  let now = Math.ceil(performance.now()); // whole: ages come out exact
   t.mock.method(performance, "now", () => now);
   setCachesHearOthers(true);
   t.after(() => setCachesHearOthers(false));

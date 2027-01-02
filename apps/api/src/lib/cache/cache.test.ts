@@ -280,7 +280,7 @@ await test("caches are named, counted, and a name can be used once", async () =>
 
 /** Moves the clock entry ages are measured on. */
 function mockClock(t: TestContext) {
-  let now = performance.now();
+  let now = Math.ceil(performance.now()); // whole: ages come out exact
   t.mock.method(performance, "now", () => now);
   return (ms: number) => {
     now += ms;

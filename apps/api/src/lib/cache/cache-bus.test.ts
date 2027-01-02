@@ -114,7 +114,7 @@ function fakeBus(t: TestContext) {
 }
 
 await test("a connection that stops answering is given up within 15 s, then replaced", async (t) => {
-  let now = performance.now();
+  let now = Math.ceil(performance.now()); // whole: ages come out exact
   t.mock.method(performance, "now", () => now);
   const { bus, connection, pass } = fakeBus(t);
   const cache = createCache<string>({ name: "test.bus-dead", ttlMs: 300_000 });
@@ -254,7 +254,7 @@ await test(
   "after losing its connection the bus reconnects and clears what it may have missed",
   { skip: !databaseUrl },
   async (t) => {
-    let now = performance.now();
+    let now = Math.ceil(performance.now()); // whole: ages come out exact
     t.mock.method(performance, "now", () => now);
     const database = createDatabase(databaseUrl!, { max: 2 });
     const cache = createCache<string>({
