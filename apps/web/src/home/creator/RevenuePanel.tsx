@@ -66,8 +66,8 @@ export function RevenuePanel({
           <p>Tracks sales and order activity for the selected time range.</p>
           <ul>
             <li>
-              <strong>Revenue chart</strong> — plots net revenue by UTC day for
-              the selected 7D, 30D, 3M, or 1Y range.
+              <strong>Revenue chart</strong> — plots net revenue by day for the
+              selected 7D, 30D, 3M, or 1Y range.
             </li>
             <li>
               <strong>Gross Sales</strong> — sum of total order amounts for
@@ -93,7 +93,7 @@ export function RevenuePanel({
             </li>
           </ul>
           <p className="creator-panel-info-note">
-            Revenue chart dates use UTC day buckets.
+            Days and months start at midnight in your device&apos;s time zone.
           </p>
         </>
       }
