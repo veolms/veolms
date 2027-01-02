@@ -1,16 +1,14 @@
 import { CHECKOUT_WINDOW_SECONDS } from "@veolms/contracts";
+// Dodo Payments' overlay script, pinned and part of our own build. It puts
+// the session's hosted checkout in a frame over the page and reports what
+// happens in it.
+import { DodoPayments, type CheckoutEvent } from "dodopayments-checkout";
+
 import type {
   GatewayCheckoutCallbacks,
   GatewayCheckoutRequest,
   StopGatewayCheckout,
 } from "./gatewayCheckout";
-
-/**
- * Dodo Payments' overlay script, pinned. It puts the session's hosted
- * checkout in a frame over the page and reports what happens in it.
- */
-const SCRIPT_URL =
-  "https://cdn.jsdelivr.net/npm/dodopayments-checkout@2.0.0/dist/index.js";
 
 /** How long the checkout may take to come up before it is given up on. */
 const LOAD_TIMEOUT_MS = 20_000;
@@ -18,66 +16,15 @@ const LOAD_TIMEOUT_MS = 20_000;
 export const DODO_CHECKOUT_BLOCKED_MESSAGE =
   "The payment window couldn't open. Nothing was charged. Check your connection and try again, or contact us and we'll help you enrol.";
 
-interface DodoCheckoutEvent {
-  event_type: string;
-  data?: Record<string, unknown>;
-}
-
-interface DodoCheckoutSdk {
-  Initialize(config: {
-    mode: "test" | "live";
-    displayType: "overlay";
-    onEvent: (event: DodoCheckoutEvent) => void;
-  }): void;
-  Checkout: {
-    open(options: {
-      checkoutUrl: string;
-      options?: { manualRedirect?: boolean; showTimer?: boolean };
-    }): void;
-    close(): void;
-  };
-}
-
-declare global {
-  interface Window {
-    DodoPaymentsCheckout?: { DodoPayments: DodoCheckoutSdk };
-  }
-}
-
-let sdkLoad: Promise<DodoCheckoutSdk> | null = null;
 let initializedMode: "test" | "live" | null = null;
 /** Where the open checkout's events go; the script takes one listener. */
-let listener: ((event: DodoCheckoutEvent) => void) | null = null;
-
-function loadSdk(): Promise<DodoCheckoutSdk> {
-  sdkLoad ??= new Promise<DodoCheckoutSdk>((resolve, reject) => {
-    const loaded = window.DodoPaymentsCheckout?.DodoPayments;
-    if (loaded) return resolve(loaded);
-    const script = document.createElement("script");
-    script.src = SCRIPT_URL;
-    script.async = true;
-    script.onload = () => {
-      const sdk = window.DodoPaymentsCheckout?.DodoPayments;
-      if (sdk) resolve(sdk);
-      else reject(new Error("Payment checkout is unavailable."));
-    };
-    script.onerror = () => {
-      script.remove();
-      reject(new Error("Unable to load payment checkout."));
-    };
-    document.head.appendChild(script);
-  }).catch((error: unknown) => {
-    sdkLoad = null;
-    throw error;
-  });
-  return sdkLoad;
-}
+let listener: ((event: CheckoutEvent) => void) | null = null;
 
 /**
  * A field of an event, which the checkout puts under `data.message`
  * (`data` itself in some versions).
  */
-function eventField(event: DodoCheckoutEvent, field: string): unknown {
+function eventField(event: CheckoutEvent, field: string): unknown {
   const message = event.data?.message;
   if (message && typeof message === "object" && field in message) {
     return (message as Record<string, unknown>)[field];
@@ -108,9 +55,8 @@ export async function openDodoCheckout(
     ? "test"
     : "live";
 
-  const sdk = await loadSdk();
   if (initializedMode !== mode) {
-    sdk.Initialize({
+    DodoPayments.Initialize({
       mode,
       displayType: "overlay",
       onEvent: (event) => listener?.(event),
@@ -127,7 +73,7 @@ export async function openDodoCheckout(
     window.clearTimeout(closeTimer);
   };
 
-  function onEvent(event: DodoCheckoutEvent) {
+  function onEvent(event: CheckoutEvent) {
     if (ended) return;
     switch (event.event_type) {
       case "checkout.opened":
@@ -140,7 +86,7 @@ export async function openDodoCheckout(
         // try again; only a payment that went through ends it here.
         if (eventField(event, "status") !== "succeeded") return;
         end();
-        sdk.Checkout.close();
+        DodoPayments.Checkout.close();
         const paymentId = eventField(event, "payment_id");
         callbacks.onPaid({
           gatewayOrderId: gateway.gatewayOrderId,
@@ -162,7 +108,7 @@ export async function openDodoCheckout(
         // Before the checkout came up, nothing can have been paid in it.
         if (shown) return;
         end();
-        sdk.Checkout.close();
+        DodoPayments.Checkout.close();
         callbacks.onBlocked(DODO_CHECKOUT_BLOCKED_MESSAGE);
         return;
       case "checkout.closed":
@@ -174,12 +120,15 @@ export async function openDodoCheckout(
   }
 
   listener = onEvent;
-  sdk.Checkout.open({ checkoutUrl, options: { manualRedirect: true } });
+  DodoPayments.Checkout.open({
+    checkoutUrl,
+    options: { manualRedirect: true },
+  });
 
   const loadTimer = window.setTimeout(() => {
     if (shown || ended) return;
     end();
-    sdk.Checkout.close();
+    DodoPayments.Checkout.close();
     callbacks.onBlocked(DODO_CHECKOUT_BLOCKED_MESSAGE);
   }, LOAD_TIMEOUT_MS);
   // Answered as the buyer closing it: the server keeps the order if a
@@ -187,7 +136,7 @@ export async function openDodoCheckout(
   const closeTimer = window.setTimeout(() => {
     if (ended) return;
     end();
-    sdk.Checkout.close();
+    DodoPayments.Checkout.close();
     callbacks.onDismissed();
   }, CHECKOUT_WINDOW_SECONDS * 1000);
 
