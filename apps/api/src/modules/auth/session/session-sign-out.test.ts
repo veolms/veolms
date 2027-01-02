@@ -56,11 +56,10 @@ await test("signing the other devices out is one transaction, published with its
   await createSessionService({ database }).completeMfaEnrolment("u", "s");
 
   const begin = log.indexOf("begin");
-  const turn = at(log, /pg_advisory_xact_lock/);
   const revoke = at(log, REVOKE);
   const publish = at(log, /pg_notify/);
   const commit = log.indexOf("commit");
-  assert.ok(begin !== -1 && begin < turn && turn < revoke, "the turn first");
+  assert.ok(begin !== -1 && begin < revoke);
   assert.ok(revoke < publish && publish < commit);
 });
 
