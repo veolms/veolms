@@ -1,5 +1,6 @@
 export {
   createCache,
+  UNSYNCED_TTL_MS,
   type Cache,
   type CacheEntryOptions,
   type CacheOptions,
@@ -13,6 +14,7 @@ export {
   invalidateCache,
   isCachingEnabled,
   onCacheInvalidation,
+  setCachesHearOthers,
 } from "./registry.ts";
 export { ALL_CACHE_TAG, cacheTags } from "./tags.ts";
 export {
