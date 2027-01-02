@@ -95,8 +95,11 @@ export function filesAtLevel42(names, read) {
       if (!line.startsWith("#EXT-X-STREAM-INF:")) return;
       const [, width, height] = /RESOLUTION=(\d+)x(\d+)/u.exec(line) ?? [];
       const rate = Number(/FRAME-RATE=([\d.]+)/u.exec(line)?.[1]);
-      if (!needsLevel42(Number(width), Number(height), rate)) return;
       if (!/avc[13]\.[0-9a-f]{4}29/iu.test(line)) return;
+      if (Number.isNaN(rate) && Number(height) >= 1080) {
+        notes.push(`${name}: ${width}x${height} says no FRAME-RATE; left.`);
+      }
+      if (!needsLevel42(Number(width), Number(height), rate)) return;
       const at = lines.findIndex(
         (each, later) => later > index && each.trim() && !each.startsWith("#"),
       );
@@ -146,9 +149,13 @@ export function filesAtLevel42(names, read) {
             ) {
               return whole;
             }
-            const first =
+            const named =
               attribute(rest, "initialization") ?? attribute(rest, "sourceURL");
-            if (!first || first.includes("$")) {
+            const first = named?.replaceAll(
+              "$RepresentationID$",
+              () => attribute(tag, "id") ?? "",
+            );
+            if (!named || !first || first.includes("$")) {
               throw new Error(
                 `${name}: a quality does not name its first file itself.`,
               );
@@ -162,7 +169,7 @@ export function filesAtLevel42(names, read) {
                 )
               : `${tag} codecs="${codecs42(codecs)}"`;
             return (
-              label + close + rest.replaceAll(`"${first}"`, `"${newFirst}"`)
+              label + close + rest.replaceAll(`"${named}"`, `"${newFirst}"`)
             );
           },
         ) +
