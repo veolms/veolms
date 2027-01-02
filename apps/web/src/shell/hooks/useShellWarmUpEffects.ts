@@ -7,13 +7,18 @@ import {
 } from "../../routing/prerenderedBodies";
 import {
   loadCourseCatalogueModule,
+  loadLogoutConfirmModal,
   loadMobileSheetModules,
+  loadNotificationsDrawer,
+  loadReadingModeQuickMenu,
 } from "../academyLazyPages";
 import { SETTINGS_ENTRY_SELECTOR } from "../academyShellConstants";
+import { isOffline, onBackOnline } from "../../lib/connection";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
 
 export interface UseShellWarmUpEffectsArgs {
   compactNavigation: boolean;
+  isAuthenticated: boolean;
   /** Known to be signed out (not while the session is still being checked). */
   isGuest: boolean;
   mobileMenuOpen: boolean;
@@ -27,6 +32,7 @@ export interface UseShellWarmUpEffectsResult {
 
 export function useShellWarmUpEffects({
   compactNavigation,
+  isAuthenticated,
   isGuest,
   mobileMenuOpen,
   mobileNavigationSheetMounted,
@@ -120,6 +126,31 @@ export function useShellWarmUpEffects({
       5000,
     );
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    // What opens on a tap is fetched ahead, so that it also opens without
+    // internet. Many browsers never ask again for a file that once failed:
+    // tapped offline first, it stayed shut until a reload. For the same
+    // reason it is not asked for while offline.
+    const fetchAhead = () =>
+      scheduleWarmUp(() => {
+        if (isOffline()) return;
+        void loadNotificationsDrawer().catch(() => undefined);
+        void loadLogoutConfirmModal().catch(() => undefined);
+        void loadReadingModeQuickMenu().catch(() => undefined);
+      }, 6000);
+    let cancel = fetchAhead();
+    // What could not come then is asked for once back online.
+    const stopListening = onBackOnline(() => {
+      cancel();
+      cancel = fetchAhead();
+    });
+    return () => {
+      cancel();
+      stopListening();
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (mobileNavigationSheetMounted) return undefined;

@@ -81,8 +81,8 @@ export interface EnrollmentService {
     filters: enrollmentRepo.EnrollmentAnalyticsFilters,
   ): Promise<{ totalEnrollments: number }>;
   getEnrollmentActivityBuckets(
-    filters: enrollmentRepo.EnrollmentAnalyticsFilters,
-  ): Promise<Array<{ start: Date; value: number }>>;
+    filters: enrollmentRepo.EnrollmentAnalyticsFilters & { timeZone: string },
+  ): Promise<Array<{ localStart: string; value: number }>>;
   listTopCoursesByEnrollment(options: {
     limit: number;
     from?: Date;
@@ -327,7 +327,7 @@ export function createEnrollmentService({
   }
 
   async function getEnrollmentActivityBuckets(
-    filters: enrollmentRepo.EnrollmentAnalyticsFilters,
+    filters: enrollmentRepo.EnrollmentAnalyticsFilters & { timeZone: string },
   ) {
     return await enrollmentRepo.getEnrollmentActivityBuckets(database, filters);
   }
