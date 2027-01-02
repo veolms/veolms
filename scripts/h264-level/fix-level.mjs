@@ -9,6 +9,10 @@
  * each under a new name (`…-l42`), into an empty folder: the first files and
  * the playlists. The video pieces are not read into it, changed or copied;
  * the new playlists name the old ones. Nothing is sent anywhere.
+ *
+ * An encode laid out in a way it does not know (pieces inside one file, a
+ * 1080p quality that does not say its frame rate) stops it with a reason and
+ * nothing is written, rather than half of the labels changed.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -18,8 +22,13 @@ const LEVEL_42 = 0x2a;
 /** 16x16 blocks a second each level allows (H.264, table A-1). */
 const MOST_41 = 245_760;
 const MOST_42 = 522_240;
+/** 16x16 blocks in one picture level 4.2 allows. */
+const MOST_IN_PICTURE = 8_704;
+const LABEL_41 = /\bavc[13]\.[0-9a-f]{4}29\b/iu;
 
-const renamed = (name) => name.replace(/(\.\w+)$/u, "-l42$1");
+const renamed = (name) => name.replace(/(\.\w+)?$/u, "-l42$1");
+/** A file named in a playlist, from the top folder: names start at the list. */
+const beside = (list, name) => path.join(path.dirname(list), name);
 const codecs42 = (text) =>
   text.replace(/\b(avc[13]\.[0-9a-f]{4})29\b/giu, (_all, start) =>
     /[A-F]/u.test(start) ? `${start}2A` : `${start}2a`,
@@ -27,29 +36,38 @@ const codecs42 = (text) =>
 
 /** Whether pictures of this size, this many a second, are level 4.2. */
 export function needsLevel42(width, height, rate) {
-  const blocks = Math.ceil(width / 16) * Math.ceil(height / 16) * rate;
-  return blocks > MOST_41 && blocks <= MOST_42;
+  const blocks = Math.ceil(width / 16) * Math.ceil(height / 16);
+  return (
+    blocks <= MOST_IN_PICTURE &&
+    blocks * rate > MOST_41 &&
+    blocks * rate <= MOST_42
+  );
 }
 
-/** A first file with its level 4.1 label changed to 4.2; null if it has none. */
+/** A first file with its level 4.1 labels changed to 4.2; null if it has none. */
 export function initAtLevel42(init) {
-  const box = init.indexOf("avcC", 0, "latin1");
-  if (box < 0) return null;
-  const at = box + 4;
-  if (init[at + 3] !== LEVEL_41) return null;
   const changed = Buffer.from(init);
-  changed[at + 3] = LEVEL_42;
-  // The picture's own settings (SPS) say it again.
-  let next = at + 6;
-  for (let left = init[at + 5] & 0x1f; left > 0; left -= 1) {
-    const length = init.readUInt16BE(next);
-    if (init[next + 5] !== LEVEL_41) {
-      throw new Error("The first file says two different levels.");
+  // One with a clear beginning holds two descriptions of the picture.
+  for (
+    let box = init.indexOf("avcC", 0, "latin1");
+    box >= 0;
+    box = init.indexOf("avcC", box + 4, "latin1")
+  ) {
+    const at = box + 4;
+    if (init[at + 3] !== LEVEL_41) continue;
+    changed[at + 3] = LEVEL_42;
+    // The picture's own settings (SPS) say it again.
+    let next = at + 6;
+    for (let left = init[at + 5] & 0x1f; left > 0; left -= 1) {
+      const length = init.readUInt16BE(next);
+      if (init[next + 5] !== LEVEL_41) {
+        throw new Error("The first file says two different levels.");
+      }
+      changed[next + 5] = LEVEL_42;
+      next += 2 + length;
     }
-    changed[next + 5] = LEVEL_42;
-    next += 2 + length;
   }
-  return changed;
+  return changed.equals(init) ? null : changed;
 }
 
 /** Whether a piece repeats the picture settings, with the old level in them. */
@@ -79,50 +97,77 @@ const rateOf = (text) => {
 export function filesAtLevel42(names, read) {
   const files = new Map();
   const notes = [];
-  /** The new name of a first file, written once; null when it needs none. */
+  /** Writes the corrected first file, once; false when it needs none. */
   const fixInit = (name) => {
-    if (files.has(renamed(name))) return renamed(name);
+    if (files.has(renamed(name))) return true;
     const changed = initAtLevel42(read(name));
-    if (!changed) return null;
-    files.set(renamed(name), changed);
-    return renamed(name);
+    if (changed) files.set(renamed(name), changed);
+    return changed !== null;
+  };
+  /** Whether a quality labelled 4.1 is really 4.2. */
+  const isWrong = (where, codecs, width, height, rate) => {
+    if (!LABEL_41.test(codecs)) return false;
+    if (!(width > 0 && height > 0 && (rate > 0 || height < 1080))) {
+      throw new Error(
+        `${where}: a quality does not say its size or frame rate.`,
+      );
+    }
+    return needsLevel42(width, height, rate);
   };
 
   for (const name of names.filter((each) => each.endsWith(".m3u8"))) {
     const lines = read(name).toString("utf8").split("\n");
     let changed = false;
     lines.forEach((line, index) => {
-      if (!line.startsWith("#EXT-X-STREAM-INF:")) return;
+      const frames = line.startsWith("#EXT-X-I-FRAME-STREAM-INF:");
+      if (!frames && !line.startsWith("#EXT-X-STREAM-INF:")) return;
       const [, width, height] = /RESOLUTION=(\d+)x(\d+)/u.exec(line) ?? [];
       const rate = Number(/FRAME-RATE=([\d.]+)/u.exec(line)?.[1]);
-      if (!/avc[13]\.[0-9a-f]{4}29/iu.test(line)) return;
-      if (Number.isNaN(rate) && Number(height) >= 1080) {
-        notes.push(`${name}: ${width}x${height} says no FRAME-RATE; left.`);
+      if (frames) {
+        if (LABEL_41.test(line) && !(Number(height) < 1080)) {
+          throw new Error(
+            `${name}: a list of still pictures is not supported.`,
+          );
+        }
+        return;
       }
-      if (!needsLevel42(Number(width), Number(height), rate)) return;
+      if (!isWrong(name, line, Number(width), Number(height), rate)) return;
       const at = lines.findIndex(
         (each, later) => later > index && each.trim() && !each.startsWith("#"),
       );
-      const list = lines[at].trim();
+      const named = lines[at].trim();
+      const list = beside(name, named);
       const text = read(list).toString("utf8");
-      const first = /#EXT-X-MAP:[^\n]*URI="([^"]+)"/u.exec(text)?.[1];
-      const newFirst = first && fixInit(first);
-      if (!newFirst) {
-        notes.push(`${list}: left as it is, its first file is not level 4.1.`);
-        return;
+      if (/BYTERANGE/u.test(text)) {
+        throw new Error(`${list}: pieces inside one file are not supported.`);
+      }
+      const firsts = new Set(
+        [...text.matchAll(/#EXT-X-MAP:[^\n]*URI="([^"]+)"/gu)].map(
+          ([, first]) => first,
+        ),
+      );
+      const fixed = [...firsts].filter((first) => fixInit(beside(list, first)));
+      if (fixed.length === 0) {
+        throw new Error(`${list}: its first file does not say level 4.1.`);
       }
       const piece = /^[^#\s].*$/mu.exec(text)?.[0].trim();
-      if (piece && pieceRepeatsSettings(read(piece))) {
+      if (piece && pieceRepeatsSettings(read(beside(list, piece)))) {
         notes.push(
           `${list}: its pieces repeat "level 4.1"; only the first file and the playlists are changed.`,
         );
       }
       files.set(
         renamed(list),
-        Buffer.from(text.replaceAll(`URI="${first}"`, `URI="${newFirst}"`)),
+        Buffer.from(
+          fixed.reduce(
+            (all, first) =>
+              all.replaceAll(`URI="${first}"`, `URI="${renamed(first)}"`),
+            text,
+          ),
+        ),
       );
       lines[index] = codecs42(line);
-      lines[at] = lines[at].replace(list, renamed(list));
+      lines[at] = lines[at].replace(named, renamed(named));
       changed = true;
     });
     if (changed) files.set(renamed(name), Buffer.from(lines.join("\n")));
@@ -130,6 +175,9 @@ export function filesAtLevel42(names, read) {
 
   for (const name of names.filter((each) => each.endsWith(".mpd"))) {
     const old = read(name).toString("utf8");
+    if (/<(?:AdaptationSet|Representation|Segment\w+)\b[^>]*='/u.test(old)) {
+      throw new Error(`${name}: written with single quotes, not supported.`);
+    }
     const text = old.replace(
       /(<AdaptationSet\b[^>]*>)([\s\S]*?)(<\/AdaptationSet>)/gu,
       (_all, set, inside, end) =>
@@ -140,8 +188,9 @@ export function filesAtLevel42(names, read) {
             const own = (key) => attribute(tag, key) ?? attribute(set, key);
             const codecs = own("codecs") ?? "";
             if (
-              !/avc[13]\.[0-9a-f]{4}29/iu.test(codecs) ||
-              !needsLevel42(
+              !isWrong(
+                name,
+                codecs,
                 Number(own("width")),
                 Number(own("height")),
                 rateOf(own("frameRate")),
@@ -160,8 +209,9 @@ export function filesAtLevel42(names, read) {
                 `${name}: a quality does not name its first file itself.`,
               );
             }
-            const newFirst = fixInit(first);
-            if (!newFirst) return whole;
+            if (!fixInit(beside(name, first))) {
+              throw new Error(`${first}: does not say level 4.1.`);
+            }
             const label = attribute(tag, "codecs")
               ? tag.replace(
                   `codecs="${codecs}"`,
@@ -169,7 +219,9 @@ export function filesAtLevel42(names, read) {
                 )
               : `${tag} codecs="${codecs42(codecs)}"`;
             return (
-              label + close + rest.replaceAll(`"${named}"`, `"${newFirst}"`)
+              label +
+              close +
+              rest.replaceAll(`"${named}"`, `"${renamed(first)}"`)
             );
           },
         ) +

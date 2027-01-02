@@ -14,6 +14,8 @@ test("only 1080p50 and 1080p60 are level 4.2", () => {
   assert.equal(needsLevel42(1920, 1080, 50), true);
   assert.equal(needsLevel42(1920, 1080, 30), false);
   assert.equal(needsLevel42(1280, 720, 60), false);
+  // So large a picture is more than level 4.2 allows, at any rate.
+  assert.equal(needsLevel42(2560, 1440, 30), false);
 });
 
 test("both labels in the first file change, and nothing else", () => {
@@ -22,6 +24,8 @@ test("both labels in the first file change, and nothing else", () => {
   const changed = [...after.keys()].filter((at) => after[at] !== before[at]);
   assert.deepEqual(changed, [11, 19]);
   assert.equal(initAtLevel42(init(0x28)), null);
+  const both = initAtLevel42(Buffer.concat([before, before]));
+  assert.deepEqual(both, Buffer.concat([after, after]));
 });
 
 test("the playlists name the new first file and the old pieces", () => {
@@ -52,5 +56,62 @@ test("the playlists name the new first file and the old pieces", () => {
     files["manifest.mpd"]
       .replace("640029", "64002a")
       .replace("$RepresentationID$init.mp4", "0init-l42.mp4"),
+  );
+});
+
+const made = (files) =>
+  filesAtLevel42(Object.keys(files), (name) => {
+    assert.ok(name in files, `reads ${name}`);
+    return Buffer.from(files[name]);
+  }).files;
+const master = (attributes, list = "high.m3u8") =>
+  `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x1080,CODECS="avc1.640029"${attributes}\n${list}\n`;
+
+test("playlists in folders of their own, two first files, and one without an ending", () => {
+  const files = made({
+    "master.m3u8": master(",FRAME-RATE=60", "1080p/list.m3u8"),
+    "1080p/list.m3u8":
+      '#EXTM3U\n#EXT-X-MAP:URI="init"\n#EXTINF:2,\na.m4s\n#EXT-X-MAP:URI="next.mp4"\n#EXTINF:2,\nb.m4s\n',
+    "1080p/init": init(0x29),
+    "1080p/next.mp4": init(0x29),
+    "1080p/a.m4s": "",
+  });
+  assert.deepEqual([...files.keys()].sort(), [
+    "1080p/init-l42",
+    "1080p/list-l42.m3u8",
+    "1080p/next-l42.mp4",
+    "master-l42.m3u8",
+  ]);
+  assert.match(files.get("master-l42.m3u8").toString(), /\n1080p\/list-l42/u);
+  const list = files.get("1080p/list-l42.m3u8").toString();
+  assert.match(list, /"init-l42"[^]*"next-l42\.mp4"/u);
+});
+
+test("what it does not know stops it, and nothing is made", () => {
+  const list = '#EXTM3U\n#EXT-X-MAP:URI="i.mp4"\n#EXTINF:2,\na.m4s\n';
+  const rest = { "high.m3u8": list, "i.mp4": init(0x29), "a.m4s": "" };
+  const mpd = (attributes) =>
+    `<AdaptationSet><Representation id="0" codecs="avc1.640029" width="1920" height="1080"${attributes}><SegmentTemplate initialization="i.mp4"/></Representation></AdaptationSet>`;
+  const refused = (files, reason) =>
+    assert.throws(() => made({ ...rest, ...files }), reason);
+  refused({ "master.m3u8": master("") }, /frame rate/u);
+  refused({ "a.mpd": mpd("") }, /frame rate/u);
+  refused({ "a.mpd": mpd(" frameRate='60'") }, /single quotes/u);
+  refused(
+    {
+      "master.m3u8": master(",FRAME-RATE=60"),
+      "high.m3u8": `${list}#EXT-X-BYTERANGE:5@0\n`,
+    },
+    /inside one file/u,
+  );
+  refused(
+    { "master.m3u8": master(",FRAME-RATE=60"), "i.mp4": init(0x28) },
+    /does not say level 4\.1/u,
+  );
+  refused(
+    {
+      "master.m3u8": `${master(",FRAME-RATE=60")}#EXT-X-I-FRAME-STREAM-INF:RESOLUTION=1920x1080,CODECS="avc1.640029",URI="f.m3u8"\n`,
+    },
+    /still pictures/u,
   );
 });
