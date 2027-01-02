@@ -763,9 +763,9 @@ export async function findOtherPaidOrderCoveringCourse(
     .where("o.status", "in", ["paid", "partially_refunded"])
     // The other EMIs of one plan are not another purchase of the course.
     .where(
-      sql<boolean>`o.emi_plan_id is distinct from (
+      sql<boolean>`(o.emi_plan_id is null or o.emi_plan_id is distinct from (
         select emi_plan_id from orders where id = ${input.excludeOrderId}
-      ) or o.emi_plan_id is null`,
+      ))`,
     )
     .where((eb) => {
       const recorded = eb
