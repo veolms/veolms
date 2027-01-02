@@ -32,7 +32,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../components/ui/popover";
-import { deviceLabel, type LiveDeviceKind } from "./liveDevices";
+import { deviceLabel, uniqueDevices, type LiveDeviceKind } from "./liveDevices";
 import { LiveModal, MOD_KEY } from "./LiveDialogs";
 import { LIVE_REACTIONS } from "./liveMessages";
 import { LiveRoomController } from "./liveRoomController";
@@ -165,8 +165,8 @@ function DeviceControl({
   iconOn: ReactNode;
   iconOff: ReactNode;
 }) {
-  const devices = controller.devices[kind];
   const active = controller.activeDevice(kind);
+  const devices = uniqueDevices(controller.devices[kind], active);
   return (
     <div className="flex items-center rounded-full bg-(--surface) shadow-[0_1px_2px_rgb(0_0_0/0.12)] ring-1 ring-(--border) ring-inset">
       <DropdownMenu

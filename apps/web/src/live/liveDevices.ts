@@ -101,10 +101,54 @@ export function describeDeviceError(error: unknown): LiveDeviceIssue {
   };
 }
 
+/**
+ * One entry per device. Browsers list the same microphone again as
+ * "Default - …" and "Communications - …" (in the browser's language), and
+ * some drivers list it twice. The same one has the same group and name; two
+ * microphones of one model have groups of their own, and both stay. Of the
+ * same one, the chosen entry is kept, else the device's own.
+ */
+export function uniqueDevices(
+  devices: readonly MediaDeviceInfo[],
+  chosenId?: string,
+): MediaDeviceInfo[] {
+  const alias = (device: MediaDeviceInfo) =>
+    device.deviceId === "default" || device.deviceId === "communications";
+  // "Default - Headset" is the "Headset" of its group, whatever the first
+  // word is in the browser's language.
+  const nameOf = (device: MediaDeviceInfo) =>
+    (alias(device) &&
+      devices.find(
+        (own) =>
+          !alias(own) &&
+          own.label &&
+          own.groupId === device.groupId &&
+          device.label.endsWith(` - ${own.label}`),
+      )?.label) ||
+    device.label;
+  const rank = (device: MediaDeviceInfo) =>
+    device.deviceId === chosenId ? 0 : alias(device) ? 2 : 1;
+  const kept = new Map<string, MediaDeviceInfo>();
+  for (const device of devices) {
+    const name = nameOf(device);
+    // Without a group or a name (before access is allowed) nothing is known
+    // to be the same.
+    const key =
+      device.groupId && name
+        ? `${device.groupId}\n${name}`
+        : `id\n${device.deviceId}`;
+    const known = kept.get(key);
+    if (!known || rank(device) < rank(known)) kept.set(key, device);
+  }
+  return [...kept.values()];
+}
+
 /** A label for a device; browsers hide names until access is allowed. */
 export function deviceLabel(device: MediaDeviceInfo, index: number): string {
   if (device.label)
-    return device.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "");
+    return device.label
+      .replace(/^(default|communications) - /i, "")
+      .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "");
   if (device.deviceId === "default") return "System default";
   const noun =
     device.kind === "audioinput"
