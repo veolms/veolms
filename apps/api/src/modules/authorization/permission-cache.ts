@@ -18,6 +18,8 @@ import type {
  * - per user, the roles they hold and where (`user:<id>`), kept for
  *   SESSION_AUTH_CACHE_TTL_MS like the rest of a sign-in.
  *
+ * While the process does not hear the others, both are kept 30 s at most.
+ *
  * and each check is decided from them as `checkUserPermission` decides it
  * in SQL: a platform role applies everywhere, a course role only to its
  * course, expired assignments not at all, a deny beats any allow.
