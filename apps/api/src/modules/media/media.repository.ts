@@ -662,6 +662,12 @@ export async function findVideoJobProgress(
       "video_jobs.started_at as started_at",
       "video_jobs.error_message as error_message",
       "media_assets.veo_media_video_id as veo_media_video_id",
+      // Read when the upload was confirmed; null for a video not looked at.
+      sql<
+        boolean | null
+      >`media_assets.metadata #>> '{probed,hasAudio}' = 'false'`.as(
+        "without_sound",
+      ),
     ])
     .where("media_assets.id", "=", videoId);
 
