@@ -53,7 +53,10 @@ import { findLessonResourceForDownload } from "../courses/curriculum/lesson-reso
 import * as mediaRepo from "./media.repository.ts";
 import { findYoutubeImportProgress } from "./youtube-import/youtube-import.progress.ts";
 import { resolveYoutubeSource } from "./youtube-source.ts";
-import { probeVideoSource } from "../../lib/video-prober.ts";
+import {
+  probeVideoSource,
+  type ProbedVideoMetadata,
+} from "../../lib/video-prober.ts";
 import { getCdnDeliveryUrl } from "../../services/cdn-delivery.ts";
 import {
   createVeoMediaClient,
@@ -1433,6 +1436,62 @@ export function createMediaService({
     }
   }
 
+  /**
+   * Reads an uploaded video and refuses one that could never play: damaged,
+   * without a length, or without a picture. What ffprobe found is given back,
+   * or null when it could not look (the video then goes on unchecked).
+   */
+  async function checkUploadedVideo(
+    media: { id: string; storage_key: string },
+    logger?: FastifyBaseLogger,
+  ): Promise<ProbedVideoMetadata | null> {
+    let damaged = 0;
+    const look = async () =>
+      await probeVideoSource(
+        await services.storage.getPresignedGetUrl(media.storage_key),
+        {
+          onWarning: (message) => logger?.warn({ mediaId: media.id }, message),
+          onDamaged: () => {
+            damaged += 1;
+          },
+        },
+      );
+    let probed: ProbedVideoMetadata | null = null;
+    try {
+      probed = await look();
+      // Refused only when a second look says the same.
+      if (damaged > 0) probed = await look();
+    } catch (err) {
+      logger?.warn(
+        { err, mediaId: media.id },
+        "An uploaded video could not be checked",
+      );
+      return null;
+    }
+    const refusal: readonly [code: string, message: string] | null =
+      damaged > 1
+        ? [
+            "VIDEO_UNREADABLE",
+            "This video can't be read. The file may be damaged or not completely saved. Export it again, then upload it.",
+          ]
+        : probed && !probed.hasVideo
+          ? [
+              "VIDEO_WITHOUT_PICTURE",
+              "This file has no video in it. Choose a file with a picture, or add it as an audio lesson.",
+            ]
+          : probed && probed.exactDurationSeconds === 0
+            ? [
+                "VIDEO_WITHOUT_LENGTH",
+                "This video is 0 seconds long. Export it again, then upload it.",
+              ]
+            : null;
+    if (!refusal) return probed;
+    await services.storage
+      .deleteObject(media.storage_key)
+      .catch(() => undefined);
+    throw new AppError(400, ...refusal);
+  }
+
   async function confirmUpload(
     mediaId: string,
     ownerId: string,
@@ -1532,11 +1591,14 @@ export function createMediaService({
       return { status: "ready" };
     }
 
+    const probed =
+      media.type === "video" ? await checkUploadedVideo(media, logger) : null;
+
     await mediaRepo.updateMediaAssetStatus(database, mediaId, "uploaded");
 
     // Once video is uploaded, automatically queue and dispatch it for processing
     if (media.type === "video" && logger) {
-      await queueTranscodeJob(mediaId, ownerId, logger, userRoles);
+      await queueTranscodeJob(mediaId, ownerId, logger, userRoles, probed);
     }
 
     return { status: "uploaded" };
@@ -1552,6 +1614,8 @@ export function createMediaService({
     ownerId: string,
     logger?: FastifyBaseLogger,
     userRoles?: readonly string[],
+    /** What was read of the file just now; null asks again. */
+    alreadyProbed: ProbedVideoMetadata | null = null,
   ): Promise<{ should202: boolean; jobId: string | null }> {
     const isAdmin = await reachesAllMedia(ownerId, userRoles, "manage");
     const media = await mediaRepo.findMediaAssetById(
@@ -1647,16 +1711,15 @@ export function createMediaService({
     // Check if probe is needed before dispatching (missing size, dimensions, or duration)
     if (videoSize <= 0 || !width || !height || !durationSeconds) {
       try {
-        const presignedUrl = await services.storage.getPresignedGetUrl(
-          media.storage_key,
-        );
-        logger?.info(
-          { mediaId: media.id, storageKey: media.storage_key },
-          "[media-service] Probing video source with ffprobe to extract size and dimensions before dispatch",
-        );
-        const probed = await probeVideoSource(presignedUrl, {
-          onWarning: (message) => logger?.warn({ mediaId: media.id }, message),
-        });
+        const probed =
+          alreadyProbed ??
+          (await probeVideoSource(
+            await services.storage.getPresignedGetUrl(media.storage_key),
+            {
+              onWarning: (message) =>
+                logger?.warn({ mediaId: media.id }, message),
+            },
+          ));
         if (probed) {
           if (videoSize <= 0 && probed.sizeBytes > 0) {
             videoSize = probed.sizeBytes;
@@ -1692,6 +1755,7 @@ export function createMediaService({
                 codec: probed.codec,
                 fps: probed.fps,
                 bitrate: probed.bitrate,
+                hasAudio: probed.hasAudio,
               },
             },
           });
@@ -2233,6 +2297,12 @@ export function createMediaService({
       // text (AWS account ids, role and queue ARNs, bucket paths). It stays
       // in the database and the logs; the author sees a fixed message.
       error: status === "failed" ? VIDEO_JOB_FAILED_MESSAGE : null,
+      ...(progress.without_sound
+        ? {
+            notice:
+              "This video has no sound. If it should have some, upload it again with sound.",
+          }
+        : {}),
       ...(status === "queued" &&
       progress.error_message === "WAITING_FOR_CAPACITY"
         ? {
