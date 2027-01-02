@@ -327,7 +327,11 @@ export function createViewerAccessService({
       ? await findEmiPlanState(database, user.id, course.id)
       : null;
     const emi =
-      !emiPlan && !summary.enrolled && summary.access !== "full"
+      !emiPlan &&
+      !summary.enrolled &&
+      summary.access !== "full" &&
+      // Part of it is theirs already (a link): the rest is bought at once.
+      !summary.openSectionIds?.length
         ? await findEmiOffer(database, course.id)
         : null;
 

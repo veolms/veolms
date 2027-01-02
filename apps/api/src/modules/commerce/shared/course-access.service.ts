@@ -17,6 +17,7 @@ import {
 } from "../../access/refund-held-access.ts";
 import { revokeCertificatesForRefundedCourses } from "../../certificates/certificate-refund-revocation.ts";
 import type { Executor } from "./repository.types.ts";
+import { grantSectionIds } from "../../access/course-openness.ts";
 import * as emiRepo from "../emi/emi.repository.ts";
 import { grantEmiOrder, restoreEmiShare } from "../emi/emi.service.ts";
 import * as courseConfigRepo from "../../courses/configuration/configuration.repository.ts";
@@ -580,11 +581,28 @@ export function createCourseAccessService({
     if (!plan) return await releaseOrderHold(database, order, waitingItems);
     // Another EMI of the plan is still going back: everything stays held.
     if (await emiRepo.isPlanRefunded(database, plan.planId)) return [];
+    // A whole course staff gave, before the refund or while it waited, is
+    // not cut down to the EMIs paid.
+    const { course_id: courseId } = (await emiRepo.findPlan(
+      database,
+      plan.planId,
+    ))!;
+    const grant = await findAccessGrant(database, order.user_id, courseId);
+    const wasGiven =
+      grant !== undefined &&
+      grant !== null &&
+      grant.source !== "emi" &&
+      grantSectionIds(grant) === null;
     const withoutCopy: string[] = [];
     for (const one of await ordersOfPlan(database, order)) {
       withoutCopy.push(...(await releaseOrderHold(database, one, [])));
     }
-    await restoreEmiShare(database, order.id);
+    if (!wasGiven) {
+      await restoreEmiShare(database, order.id);
+      await syncLinkedCourseAccess(database, [order.user_id], {
+        isHoldReleased: true,
+      });
+    }
     return [...new Set(withoutCopy)];
   }
 

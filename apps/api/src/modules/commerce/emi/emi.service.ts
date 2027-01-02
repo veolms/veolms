@@ -90,6 +90,21 @@ export async function findEmiOffer(
   };
 }
 
+/** Sections of the course already open to them, by a link for one. */
+export async function holdsPartOfCourse(
+  database: Executor,
+  userId: string,
+  courseId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const grant = await findAccessGrant(database, userId, courseId);
+  return (
+    grant?.status === "active" &&
+    (!grant.valid_until || new Date(grant.valid_until) > now) &&
+    grantSectionIds(grant) !== null
+  );
+}
+
 interface EmiCharge {
   userId: string;
   courseId: string;
@@ -116,6 +131,11 @@ export async function findEmiRefusal(
     return "This EMI is already paid.";
   }
   if (charge.from === 1) {
+    if (
+      await holdsPartOfCourse(database, charge.userId, charge.courseId, now)
+    ) {
+      return "You already have part of this course. Pay for the rest at once.";
+    }
     const owned = await enrollmentRepo.listUserEnrolledCourseIds(
       database,
       charge.userId,
@@ -134,12 +154,13 @@ export async function findEmiRefusal(
   if (await emiRepo.isPlanRefunded(database, plan.id)) {
     return "This EMI plan was refunded, so no more of it can be paid.";
   }
-  if (plan.access_until && new Date(plan.access_until) <= now) {
-    return "Your access to this course has ended.";
-  }
   const grant = await findAccessGrant(database, plan.user_id, plan.course_id);
   if (grant?.status !== "active") {
     return "Your access to this course was taken away.";
+  }
+  // The grant's end, not the plan's: staff may have extended it.
+  if (grant.valid_until && new Date(grant.valid_until) <= now) {
+    return "Your access to this course has ended.";
   }
   // Staff, or another purchase, opened all of it: nothing is left to buy.
   return grantSectionIds(grant) === null
@@ -251,7 +272,9 @@ export async function priceEmiOrder({
   const pricing = await calculate();
   if (emi.number !== 1 || emi.rest) throw CommerceErrors.EMI_ALREADY_PAID();
   const offer =
-    pricing.currency === "INR" && !pricing.upgradeCredit
+    pricing.currency === "INR" &&
+    !pricing.upgradeCredit &&
+    !(await holdsPartOfCourse(database, userId, courseId, now))
       ? await findEmiOffer(database, courseId, pricing.totalAmount, now)
       : null;
   if (!offer) throw CommerceErrors.EMI_NOT_AVAILABLE();

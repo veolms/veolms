@@ -694,6 +694,14 @@ async function failRefundOf(gatewayPaymentId: string) {
 const refundOrder = (orderId: string) =>
   admin.post(`/v1/orders/${orderId}/refund`, {});
 
+async function giveWholeCourse(userId: string, course: FlowCourse) {
+  const granted = await admin.post("/v1/access/grants", {
+    userId,
+    courseId: course.id,
+  });
+  assert.ok(granted.status < 300, JSON.stringify(granted.body));
+}
+
 await test("an EMI refund the gateway failed later is sent anew when asked again", async () => {
   const course = await emiCourse();
   const { client } = await signedUpLearner(flow, "emi");
@@ -729,6 +737,94 @@ await test("a refund waits for the buyer's payment in progress", async () => {
   });
 
   assert.ok((await refund).status < 300);
+});
+
+await test("access staff extended is what a later EMI goes by", async () => {
+  const course = await emiCourse();
+  const { client, userId } = await signedUpLearner(flow, "emi");
+  await buyEmi(client, course, 1);
+  await flow.database
+    .updateTable("emi_plans")
+    .set({ access_until: new Date(Date.now() - DAY) })
+    .where("user_id", "=", userId)
+    .execute();
+  await flow.database
+    .updateTable("access_grants")
+    .set({ valid_until: new Date(Date.now() + 30 * DAY) })
+    .where("user_id", "=", userId)
+    .execute();
+
+  assert.equal((await buyEmi(client, course, 2)).amount, 400_000);
+});
+
+await test("an EMI 1 paid after part of the course was given takes none of it away", async () => {
+  const course = await emiCourse();
+  const parent = await courseThatBrings(course);
+  await flow.database
+    .updateTable("course_links")
+    .set({ section_ids: [course.sections[2]!] })
+    .where("course_id", "=", parent.id)
+    .execute();
+  clearAllCaches();
+  const { client, userId } = await signedUpLearner(flow, "emi");
+  const started = await checkout(client, course, { number: 1 });
+  await giveWholeCourse(userId, parent);
+
+  await pay(client, started.body.data!);
+
+  assert.equal((await play(client, course, 5)).status, 200);
+  assert.equal((await play(client, course, 2)).status, 403);
+});
+
+// A bought link leaves upgrade credit; one staff gave leaves none.
+for (const how of ["bought", "given"] as const) {
+  await test(`part of a course already held (${how}) is not bought by EMI`, async () => {
+    const course = await emiCourse();
+    const parent = await courseThatBrings(course);
+    await flow.database
+      .updateTable("course_links")
+      .set({ section_ids: [course.sections[2]!] })
+      .where("course_id", "=", parent.id)
+      .execute();
+    clearAllCaches();
+    const { client, userId } = await signedUpLearner(flow, "emi");
+    if (how === "bought") await buyWhole(client, parent);
+    else await giveWholeCourse(userId, parent);
+
+    assert.equal((await accessOf(client, course)).emi, undefined);
+    const refused = await checkout(client, course, { number: 1 });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal((await play(client, course, 5)).status, 200);
+  });
+}
+
+for (const when of ["before", "during"] as const) {
+  await test(`a refund that fails leaves the whole course staff gave ${when} it`, async () => {
+    const course = await emiCourse();
+    const { client, userId } = await signedUpLearner(flow, "emi");
+    const first = await buyEmi(client, course, 1);
+    if (when === "before") await giveWholeCourse(userId, course);
+    settleLater(first.gatewayPaymentId);
+    assert.ok((await refundOrder(first.orderId)).status < 300);
+    if (when === "during") await giveWholeCourse(userId, course);
+
+    await failRefundOf(first.gatewayPaymentId);
+
+    assert.equal((await play(client, course, 5)).status, 200);
+  });
+}
+
+await test("a refund that fails gives back only the EMIs paid", async () => {
+  const course = await emiCourse();
+  const { client } = await signedUpLearner(flow, "emi");
+  const first = await buyEmi(client, course, 1);
+  settleLater(first.gatewayPaymentId);
+  assert.ok((await refundOrder(first.orderId)).status < 300);
+
+  await failRefundOf(first.gatewayPaymentId);
+
+  assert.equal((await play(client, course, 2)).status, 200);
+  assert.equal((await play(client, course, 3)).status, 403);
 });
 
 test.after(async () => {

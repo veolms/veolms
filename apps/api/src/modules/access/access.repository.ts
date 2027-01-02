@@ -214,9 +214,12 @@ export async function insertAccessGrant(
         end`,
         status: values.status,
         section_ids: values.section_ids ?? null,
-        source: sql<
-          typeof values.source
-        >`case when ${keepsPayingOrder} then access_grants.source else excluded.source end`,
+        source: sql<typeof values.source>`case
+          when ${keepsPayingOrder} and access_grants.source = 'emi'
+            and ${!values.section_ids}::boolean then 'purchase'
+          when ${keepsPayingOrder} then access_grants.source
+          else excluded.source
+        end`,
         valid_from: sql<Date>`case
           when ${keepsPayingOrder} then access_grants.valid_from
           else ${values.valid_from ?? new Date()}
