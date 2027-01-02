@@ -30,9 +30,13 @@ write committed ──► invalidateCache(["course:<id>"])
   stored more than 30 s ago (`UNSYNCED_TTL_MS`), whatever its TTL. A
   connection that silently died is noticed within 15 s: it is asked
   `select 1` every 10 s and given 5 s to answer.
+- **A write is answered after the others were told**: the answer to anything
+  but `GET`, `HEAD` or `OPTIONS` waits for the publish in flight, 500 ms at
+  most, so that what is read back at once is not another process's old copy.
 - **A publish that fails** (a database hiccup) is tried again after about 1,
-  5 and 15 s, without holding up the request, and then given up with an
-  error in the log.
+  5 and then every 15 s, for the 5 minutes a sign-in can be kept, and then
+  given up with an error in the log. Nobody waits for these. A stopping
+  process tries once more, for 2 s at most.
 - **Successful writes under `/courses/:id/...` and the site-wide routes** are
   invalidated automatically by api-core's factory
   (`detectSiteContentChange`). Anything else invalidates explicitly.
@@ -90,8 +94,8 @@ await publishCacheInvalidation(database, [cacheTags.course(courseId)]);
    signed-in request reads it. A sign-out or role change still shows at once,
    carried by the bus, and a process that does not hear the bus keeps it 30 s
    at most. The price is the worst case while the bus is listening: a change
-   that was never published, or was lost after every retry, is seen only when
-   the entry expires, up to 5 minutes later.
+   that was never published (every retry failed, or the process stopped first),
+   is seen only when the entry expires, up to 5 minutes later.
 6. Tests: `clearAllCaches()` between cases, or `CACHE_ENABLED=false`.
 
 ## Operations
