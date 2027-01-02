@@ -2234,10 +2234,10 @@ export function LessonPlayerControls({
           fullscreen={fullscreen}
           // Lined up with the frame of the buttons beside it, which ends at
           // the picture's own edge while the lessons are open there.
-          className={`absolute! top-1.75 z-40 ${
+          className={`absolute! z-40 ${
             fullscreenCoursePanelVisible
-              ? "right-0.75"
-              : `right-[calc(var(--player-fullscreen-edge)+3px)] ${FULLSCREEN_EDGE_CLASS}`
+              ? "top-px right-0.75"
+              : `top-1.75 right-[calc(var(--player-fullscreen-edge)+3px)] ${FULLSCREEN_EDGE_CLASS}`
           }`}
         />
       ) : null}
