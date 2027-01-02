@@ -421,22 +421,6 @@ async function pullDown(page: Page, from: Locator) {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("a learner closes the lesson list with its own button", async ({
-    page,
-    academy,
-  }) => {
-    const course = await academy.createCourse();
-    await openLesson(page, course, 1);
-    await page.getByRole("button", { name: "Open lessons" }).click();
-    await expect(lessonInList(page, 1)).toBeInViewport();
-
-    // In reach as the list opens, which it does at the lesson being played.
-    const hide = page.getByRole("button", { name: "Hide lessons" });
-    await expect(hide).toBeInViewport();
-    await hide.click();
-    await expect(lessonInList(page, 1)).not.toBeInViewport();
-  });
-
   test("a learner pulls the lesson list down with a finger, and goes on with the lesson", async ({
     page,
     academy,
@@ -448,11 +432,16 @@ test.describe("on a phone", () => {
     const openLessons = page.getByRole("button", { name: "Open lessons" });
     await openLessons.click();
     await expect(lessonInList(page, 1)).toBeInViewport();
-    const hide = page.getByRole("button", { name: "Hide lessons" });
-    await expect(hide).toBeInViewport();
+    const topBar = page.getByRole("button", {
+      name: /^Go to current chapter/u,
+    });
+    await expect(topBar).toBeInViewport();
+    // The sheet has no cross of its own: it is pulled down.
+    await expect(
+      page.getByRole("button", { name: "Hide lessons" }),
+    ).toHaveCount(0);
 
-    // From the list's top bar: a pull let go before halfway stays open.
-    await pullDown(page, hide);
+    await pullDown(page, topBar);
     await expect(lessonInList(page, 1)).not.toBeInViewport();
 
     // Nothing of the list is left over the page: what it covered takes a tap,
@@ -520,17 +509,17 @@ test.describe("on a phone", () => {
     await expectVideoToPlay(page);
   });
 
-  test("the next button shows the name of the lesson it opens, without pointing at it", async ({
+  test("the next button leaves the picture free, and says its lesson only to a screen reader", async ({
     page,
     academy,
   }) => {
     const course = await academy.createCourse({ lessons: NAMED_LESSONS });
     await openLesson(page, course, 1);
-    await expect(
-      page
-        .getByRole("button", { name: "Next lesson: Arrays in depth" })
-        .getByText("Arrays in depth"),
-    ).toBeVisible();
+    const next = page.getByRole("button", {
+      name: "Next lesson: Arrays in depth",
+    });
+    await expect(next).toBeVisible();
+    await expect(next.getByText("Arrays in depth")).toBeHidden();
   });
 });
 
