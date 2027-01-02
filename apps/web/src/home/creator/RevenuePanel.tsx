@@ -93,7 +93,7 @@ export function RevenuePanel({
             </li>
           </ul>
           <p className="creator-panel-info-note">
-            Days and months start at midnight in your device's time zone.
+            Days and months start at midnight in your device&apos;s time zone.
           </p>
         </>
       }
