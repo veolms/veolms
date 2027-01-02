@@ -235,7 +235,8 @@ const proxy = http.createServer((request, response) => {
   }
   const upstream = http.request(
     {
-      hostname,
+      // "[::1]" is how an address writes it, not its name.
+      hostname: hostname.replace(/^\[|\]$/gu, ""),
       port,
       path: request.url,
       method: request.method,

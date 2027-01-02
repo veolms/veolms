@@ -51,7 +51,7 @@ test(
       await session.watch(12_000);
 
       const auto = await pickQuality(session, "Auto");
-      const autoAt = Date.now();
+      const autoAt = auto.pickedAt ?? Date.now();
       facts.menus = { before360: low.menu, beforeAuto: auto.menu };
       facts.tracks = { before, afterPick: picked };
       const reached = () =>

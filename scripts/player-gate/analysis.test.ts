@@ -12,6 +12,7 @@ import {
   findJumps,
   frameDrawnBetween,
   framesPerPlayedS,
+  heightLost,
   lastingMessageAt,
   longestReadingGapS,
   oldLessonPictureS,
@@ -546,6 +547,18 @@ describe("the clock over a watch period", () => {
     assert.ok(readClock(samples, 0, 42_000).longestNoFrameS <= 0.5);
   });
 
+  it("does not add up two freezes with a frame drawn in the pause between", () => {
+    const frozen = (fromW: number, fromCt: number, count: number, n: number) =>
+      playing(fromW, count, fromCt, { frames: n });
+    const samples = [
+      ...frozen(0, 0, 13, 5),
+      ...playing(1_300, 5, 1.2, { paused: true, ct: 1.2, frames: 6 }),
+      ...frozen(1_800, 1.3, 14, 6),
+    ];
+    const { longestNoFrameS } = readClock(samples, 0, Infinity);
+    assert.ok(longestNoFrameS < 1.5, String(longestNoFrameS));
+  });
+
   it("finds a picture that froze while the clock ran on", () => {
     const frozen = playing(5_000, 350, 5).map((sample) => ({
       ...sample,
@@ -608,6 +621,37 @@ describe("the numbers every case reports", () => {
     );
   });
 
+  it("count a reload before a retry that was given up for another lesson", () => {
+    const load = (w: number, id: string) => mark(w, "shaka-load", { id });
+    const given = [
+      load(1, "a"),
+      load(2, "a"),
+      mark(3, "load-retry"),
+      load(4, "b"),
+    ];
+    assert.equal(countLessonReloads(given), 1);
+    // Given up by the second lesson, for the first one again.
+    assert.equal(
+      countLessonReloads([
+        load(1, "a"),
+        load(2, "b"),
+        mark(3, "load-retry"),
+        load(4, "a"),
+      ]),
+      1,
+    );
+    // Nor does the retry excuse the first lesson's later return.
+    assert.equal(
+      countLessonReloads([
+        load(1, "a"),
+        mark(2, "load-retry"),
+        load(3, "b"),
+        load(4, "a"),
+      ]),
+      1,
+    );
+  });
+
   it("include the lesson files a server failed on", () => {
     const metrics = commonMetrics({
       ...emptyRecording(),
@@ -652,6 +696,21 @@ describe("a lesson opened by a click", () => {
     assert.equal(
       pictureAfterChange({ samples, events: [] }, 1_950, next),
       2_000,
+    );
+  });
+
+  it("is there when the same element plays another file", () => {
+    const samples = [
+      ...playing(0, 5, 40, { file: 1 }),
+      ...playing(500, 5, 0, { file: 2, path: "/learn/course/lecture-2" }),
+    ];
+    assert.equal(
+      pictureAfterChange(
+        { samples, events: [] },
+        450,
+        "/learn/course/lecture-2",
+      ),
+      500,
     );
   });
 
@@ -808,6 +867,32 @@ describe("whether a case reached the state it tests", () => {
     );
     assert.equal(ready.pickThenAuto(track(), low, [low]), false);
     assert.equal(ready.pickThenAuto(null, low, autoOn), false);
+  });
+});
+
+describe("the height lost in pauses", () => {
+  const track = (height: number): TrackReading => ({
+    height,
+    top: 1080,
+    codec: "avc1",
+    auto: true,
+    estimate: 0,
+    manifest: "DASH",
+  });
+  it("is the lowest since the pauses began", () => {
+    const samples = [
+      ...playing(0, 1, 0, { track: track(720) }),
+      ...playing(1_000, 1, 1, { track: track(1080) }),
+    ];
+    assert.equal(heightLost(track(1080), samples, 0, 900), 360);
+    assert.equal(heightLost(track(1080), samples, 500, 900), 0);
+  });
+  it("is not measured when the player says nothing after the last resume", () => {
+    const samples = [
+      ...playing(0, 1, 0, { track: track(1080) }),
+      ...playing(1_000, 30, 1),
+    ];
+    assert.equal(heightLost(track(1080), samples, 0, 900), null);
   });
 });
 
