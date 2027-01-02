@@ -989,6 +989,11 @@ await test("several matches are offered, none is asked for, missing words are as
   assert.equal(empty!.question!.text, "What should I tell Karan Mehta?");
   const [worded] = await turn(admin, room, "See you on Monday");
   assert.equal((worded!.draft as Draft).text, "See you on Monday");
+
+  // A date is nobody's name: it is not looked up as one.
+  await turn(admin, room, "Tell Zorbo Qux that hello");
+  const [date] = await turn(admin, room, "5/1");
+  assert.doesNotMatch(date!.question?.text ?? "", /learner called/);
 });
 
 await test("an instructor reaches only their own learners, checked again at Send", async () => {
