@@ -699,6 +699,8 @@ function PhonePanel({
         finalFocus={() =>
           variantRef.current === "phone" &&
           openedFrom instanceof HTMLElement &&
+          // Opened by a link, nothing opened it: the page says where to go.
+          openedFrom !== document.body &&
           openedFrom.isConnected
             ? openedFrom
             : false

@@ -213,7 +213,10 @@
         "apps/web/tests/journeys/70-quiz-try-again.spec.ts",
         "apps/web/tests/journeys/71-quiz-try-again-edges.spec.ts",
         "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
-        "apps/web/tests/journeys/84-late-answers.spec.ts"
+        "apps/web/tests/journeys/84-late-answers.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
+        "apps/web/tests/journeys/106-quiz-student-leaves-the-search.spec.ts"
       ]
     },
     {
@@ -601,10 +604,13 @@
       ],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
         "apps/web/tests/journeys/72-back-then-stay.spec.ts",
         "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
@@ -624,6 +630,8 @@
         "apps/web/tests/journeys/80-panel-follows-its-item.spec.ts",
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },

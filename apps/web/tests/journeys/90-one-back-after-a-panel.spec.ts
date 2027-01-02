@@ -74,6 +74,42 @@ async function oneBackLeaves(page: Page) {
   await expect(page).toHaveURL(/\/students$/u);
 }
 
+test.describe("on a phone that is busy", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a step back that takes seconds is not taken twice", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const { word, made } = await coupons(page, 1);
+    const { code } = made[0]!;
+    const list = `/coupons?q=${word}`;
+    // Every step back the page itself asks for comes late.
+    await page.addInitScript(() => {
+      const back = History.prototype.back;
+      History.prototype.back = function () {
+        window.setTimeout(() => back.call(this), 1_500);
+      };
+    });
+    await openPage(page, list, row(page, code));
+    const at = await steps(page);
+    for (const way of ["Escape", "the cross"])
+      await test.step(way, async () => {
+        await row(page, code).click();
+        await expect(codeField(page)).toHaveValue(code);
+        await page.waitForTimeout(500);
+        if (way === "Escape") await page.keyboard.press("Escape");
+        else await panel(page).click();
+        await closedToList(page, list, at);
+        // One step too many would come now.
+        await page.waitForTimeout(3_500);
+        await closedToList(page, list, at);
+      });
+    await oneBackLeaves(page);
+  });
+});
+
 for (const [device, viewport] of [
   ["a laptop", { width: 1440, height: 900 }],
   ["a phone", { width: 390, height: 844 }],
@@ -418,3 +454,133 @@ test("with the page edge to edge, a pressed row and Create open in sight, beside
   await expect(panel(page)).toBeInViewport({ ratio: 1 });
   expect((await panel(page).boundingBox())!.y).toBeLessThan(100);
 });
+
+for (const [device, width] of [
+  ["a laptop, with a small window over the form", 1440],
+  ["a phone", 390],
+] as const) {
+  test(`Stay keeps the open coupon's address when the step forward is slow: ${device}`, async ({
+    page,
+    academy,
+  }) => {
+    // The router takes a stopped Back back by a step forward. Slow here, as on
+    // a busy computer, so that everything else comes before it.
+    await page.addInitScript(() => {
+      const { go } = History.prototype;
+      History.prototype.go = function (delta) {
+        if (delta && delta > 0) setTimeout(() => go.call(this, delta), 300);
+        else go.call(this, delta);
+      };
+      const { traverseTo } = Navigation.prototype;
+      Navigation.prototype.traverseTo = function (key) {
+        const gone = new Promise<NavigationHistoryEntry>((resolve) => {
+          setTimeout(
+            () => void traverseTo.call(this, key).finished?.then(resolve),
+            300,
+          );
+        });
+        return { committed: gone, finished: gone };
+      };
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await academy.signInAsAdmin();
+    const { word, made } = await coupons(page, 1);
+    const { code } = made[0]!;
+    const list = `/coupons?q=${word}`;
+    const value = page.getByRole("spinbutton", { name: /Discount Value/u });
+    const question = page.getByRole("dialog", {
+      name: "Leave without saving?",
+    });
+    const cross = (times = 1) =>
+      panel(page).evaluate((button: HTMLElement, presses) => {
+        for (let n = 0; n < presses; n++)
+          setTimeout(() => button.click(), n * 150);
+      }, times);
+    await openPage(page, list, row(page, code));
+    const at = await steps(page);
+    let address = "";
+    const open = async () => {
+      await row(page, code).click();
+      await expect(codeField(page)).toHaveValue(code);
+      await value.fill("33");
+      await page.waitForTimeout(500);
+    };
+    const stay = async () => {
+      await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    };
+
+    await open();
+    address = addressOf(page);
+    for (const [way, close] of [
+      ["the cross", () => cross()],
+      ["the cross, twice", () => cross(2)],
+      ["Back", () => page.evaluate(() => history.back())],
+      // On a laptop only a window over the panel has a Back step of its own.
+      ...(width === 1440
+        ? ([
+            [
+              "the cross, with the calendar open",
+              async () => {
+                await page.getByRole("button", { name: /^Expires/u }).click();
+                await page.waitForFunction(
+                  () => "__veolmsOverlayHistoryEntry" in history.state,
+                );
+                await cross();
+              },
+            ],
+          ] as const)
+        : []),
+    ] as const)
+      await test.step(`${way}, then Stay`, async () => {
+        await close();
+        await stay();
+      });
+
+    await test.step("a second Back right behind the first leaves the form open", async () => {
+      // Pressed as the first one arrives, before the page has drawn anything.
+      await page.evaluate(() => {
+        window.addEventListener("popstate", () => history.back(), {
+          once: true,
+        });
+        history.back();
+      });
+      await page.waitForTimeout(1500);
+      // The second one may have answered the question: that is "Stay" too.
+      if (await question.isVisible())
+        await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    });
+
+    await test.step("after a reload it is still open, and one Back closes it", async () => {
+      await page.reload();
+      await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+      await page.waitForTimeout(500);
+      await page.goBack();
+      await closedToList(page, list, at);
+    });
+
+    await test.step("Stay, then Leave, closes it without loading the page again", async () => {
+      await open();
+      await page.evaluate(() => {
+        document.documentElement.dataset.sameLoad = "yes";
+      });
+      await cross();
+      await stay();
+      await cross();
+      await question.getByRole("button", { name: "Leave" }).click();
+      await closedToList(page, list, at);
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-same-load",
+        "yes",
+      );
+    });
+    await oneBackLeaves(page);
+  });
+}
