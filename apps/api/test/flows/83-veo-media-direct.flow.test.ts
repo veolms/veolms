@@ -16,7 +16,6 @@ import { test } from "node:test";
 
 import type { VideoJobEvent } from "@veolms/contracts";
 
-import { learnerCode } from "../../src/modules/media/learner-code.ts";
 import {
   signedInAdmin,
   signedUpLearner,
@@ -25,6 +24,9 @@ import {
 } from "./setup/flow-app.ts";
 import { createCourse, play } from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+// After the setup: it reads the API's config, which the setup points at
+// the test database first.
+import { learnerCode } from "../../src/modules/media/learner-code.ts";
 
 const API_KEY = "flow-veo-media-key";
 const WEBHOOK_SECRET = "flow-veo-media-webhook-secret";
