@@ -322,6 +322,7 @@ export function useLessonStagePlan({
       // TEST DATA: paying does nothing yet.
       return {
         kind: "access",
+        title: `Opens with EMI ${emiLock.part}`,
         message: `Opens with EMI ${emiLock.part}`,
         actionLabel: `Pay EMI ${emiLock.next}`,
         onAction: () => {},
