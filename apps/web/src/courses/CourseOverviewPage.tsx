@@ -317,7 +317,6 @@ interface CoursePurchaseSectionProps {
    * is bought until the price comes. `paid` says which kind of box.
    */
   pendingPrice?: { paid: boolean };
-  /** TEST DATA: what the EMIs are split over; left out where not offered. */
   /** The server's offer to buy this course by EMI, and its sections. */
   emiOffer?: EmiOffer;
   emiSections?: readonly EmiSection[];
