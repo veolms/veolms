@@ -24,6 +24,7 @@ import {
 } from "../services/accountSessionCopies";
 import {
   useInRouterContext,
+  useLocation,
   useNavigate,
   useRouteLoaderData,
   useSearchParams,
@@ -1727,6 +1728,7 @@ function DiscussionInner({
       return;
     }
     handledNoteDeepLinkRef.current = noteDeepLinkId;
+    setNoteDeepLinkHandled(true);
     setNotice("This note is no longer available.");
     setCreationToast({
       message: "This note is no longer available.",
@@ -3271,7 +3273,16 @@ function DiscussionInner({
 }
 
 function DiscussionRouterBridge(props: DiscussionProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setParams] = useSearchParams();
+  const { pathname } = useLocation();
+  // Once Back was pressed, the page gone back to is on its way: changing this
+  // lesson's address then would bring the learner back into the lesson.
+  const setSearchParams: SetURLSearchParams = useCallback(
+    (nextInit, options) => {
+      if (window.location.pathname === pathname) setParams(nextInit, options);
+    },
+    [pathname, setParams],
+  );
   const navigate = useNavigate();
   const pageData = useRouteLoaderData("root") as
     AcademyStaticPageData | null | undefined;
