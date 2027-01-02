@@ -10,7 +10,9 @@ import type { AuthenticatedRequestContext } from "./auth.types.ts";
  * request needs it.
  *
  * Coherence:
- * - Entries live for SESSION_AUTH_CACHE_TTL_MS (0 disables the cache).
+ * - Entries live for SESSION_AUTH_CACHE_TTL_MS (0 disables the cache), but
+ *   30 s at most while this process does not hear the others (the bus off,
+ *   connecting or lost): a sign-out elsewhere would not reach it.
  * - Entries are labelled with their session, their user, `auth` and
  *   `rbac`, and the helpers below clear by label in EVERY API process (the
  *   cache bus): a logout, revocation, rotation or MFA verification
@@ -19,7 +21,7 @@ import type { AuthenticatedRequestContext } from "./auth.types.ts";
  *   (team), a role edited (`rbac`) or the sign-in rules changed (`auth`).
  * - A session past its expiry is never served from the cache.
  * - Writes that bypass the API (the CLI) publish the same labels; anything
- *   else is seen when the entry expires.
+ *   else (plain SQL by hand) is seen when the entry expires.
  */
 const authContexts = createCache<AuthenticatedRequestContext | null>({
   name: "auth.sessions",

@@ -299,14 +299,16 @@ const serverConfigSchema = z.object({
    * roles behind permission checks, the side navigation. Revocation, role
    * and MFA changes clear them in every process at once (the cache bus);
    * this bounds only a change the bus did not carry (a lost message, a
-   * write outside the API that does not publish). 0 disables them.
+   * write outside the API that does not publish). A process that does not
+   * hear the others keeps nothing longer than 30 s, whatever this says.
+   * 0 disables them.
    */
   SESSION_AUTH_CACHE_TTL_MS: z.coerce
     .number()
     .int()
     .min(0)
-    .max(60_000)
-    .default(30_000),
+    .max(300_000)
+    .default(300_000),
   /**
    * Seconds a page waits, while a video plays, between two lesson progress
    * batches (pauses, a lesson's end and leaving the page send at once). The
