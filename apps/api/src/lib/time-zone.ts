@@ -85,8 +85,12 @@ export function localInstant(
   timeZone: string,
 ): Date {
   const wall = Date.UTC(year, month - 1, day, hour, 0, 0);
-  let instant = wall - offsetAt(new Date(wall), timeZone);
+  const first = wall - offsetAt(new Date(wall), timeZone);
   // The offset can differ at the corrected instant (a clock change); settle it.
-  instant = wall - offsetAt(new Date(instant), timeZone);
-  return new Date(instant);
+  const offset = offsetAt(new Date(first), timeZone);
+  const instant = wall - offset;
+  // The clocks skip this time: the later of the two is after the change, so a
+  // day without a midnight starts at its first moment, not the evening before.
+  const skipped = offsetAt(new Date(instant), timeZone) !== offset;
+  return new Date(skipped ? Math.max(first, instant) : instant);
 }
