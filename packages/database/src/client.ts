@@ -1,6 +1,10 @@
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool, types } from "pg";
 
+import {
+  PreparedStatementClient,
+  preparedStatementsEnabled,
+} from "./prepared-statements.ts";
 import { createRoutingPool } from "./routing.ts";
 import type { Database } from "./schema.ts";
 
@@ -51,6 +55,9 @@ function intFromEnv(name: string): number | undefined {
  *   rogue. 30 s gives headroom for the heaviest analytics aggregates;
  *   reduce via env once the slowest production queries are profiled.
  *   Migrations pass 0/unset to disable via env.
+ * - `DATABASE_PREPARED_STATEMENTS` (on unless `false`) — often-run queries are
+ *   prepared once per connection (see prepared-statements.ts). Needs a direct
+ *   or session-mode connection.
  */
 export interface DatabasePoolMetrics {
   /** The pool's application_name, to tell multiple pools apart. */
@@ -98,6 +105,7 @@ export function createDatabase(
     "veolms";
   const readUrl = options.readUrl ?? process.env.DATABASE_READ_URL ?? "";
   const max = options.max ?? intFromEnv("DATABASE_POOL_MAX") ?? 10;
+  const prepared = preparedStatementsEnabled();
   const newPool = (
     connectionString: string,
     poolMax: number,
@@ -112,6 +120,7 @@ export function createDatabase(
         5_000,
       ...(statementTimeout > 0 ? { statement_timeout: statementTimeout } : {}),
       application_name: poolName,
+      ...(prepared ? { Client: PreparedStatementClient } : {}),
     });
     // node-postgres emits errors from connections that are idle in the pool.
     // EventEmitter treats an `error` event without a listener as fatal, which
