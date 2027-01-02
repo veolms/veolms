@@ -17,6 +17,11 @@ import {
   isFuzzySearchTerm,
 } from "../../../lib/fuzzy-search.ts";
 import { CHAT_CHANNEL } from "../realtime/chat-bus.ts";
+import {
+  sharedGroupPositions,
+  sharedMemberCount,
+  sharedMemberNames,
+} from "./chat.group-counts.ts";
 
 /**
  * A file its owner sent to the Veo Agent takes none of their space there.
@@ -740,25 +745,27 @@ export function createChatRepository() {
      */
     async groupPositions(db: Executor, roomIds: readonly string[]) {
       if (roomIds.length === 0) return [];
-      // Members whose read receipts are off here (staff only) don't count
-      // for "read by everyone": nobody can tell whether they read it.
-      return db
-        .selectFrom("chat_members as cm")
-        .innerJoin("users as u", "u.id", "cm.user_id")
-        .where("u.is_deleted", "=", false)
-        .leftJoin("chat_profiles as p", "p.user_id", "cm.user_id")
-        .select([
-          "cm.room_id",
-          sql<string>`min(cm.last_delivered_seq)`.as("delivered"),
-          sql<string>`min(cm.last_read_seq) filter (
-            where coalesce(cm.read_receipts, p.read_receipts, true)
-          )`.as("read"),
-          sql<string>`count(*)`.as("members"),
-        ])
-        .where("cm.room_id", "in", roomIds)
-        .where("cm.state", "=", "active")
-        .groupBy("cm.room_id")
-        .execute();
+      return sharedGroupPositions(db, roomIds, (ids) => {
+        // Members whose read receipts are off here (staff only) don't count
+        // for "read by everyone": nobody can tell whether they read it.
+        return db
+          .selectFrom("chat_members as cm")
+          .innerJoin("users as u", "u.id", "cm.user_id")
+          .where("u.is_deleted", "=", false)
+          .leftJoin("chat_profiles as p", "p.user_id", "cm.user_id")
+          .select([
+            "cm.room_id",
+            sql<string>`min(cm.last_delivered_seq)`.as("delivered"),
+            sql<string>`min(cm.last_read_seq) filter (
+              where coalesce(cm.read_receipts, p.read_receipts, true)
+            )`.as("read"),
+            sql<string>`count(*)`.as("members"),
+          ])
+          .where("cm.room_id", "in", ids)
+          .where("cm.state", "=", "active")
+          .groupBy("cm.room_id")
+          .execute();
+      });
     },
 
     /** Per-chat read receipt choices (staff) for these members. */
@@ -1120,17 +1127,19 @@ export function createChatRepository() {
 
     /** A few active members' names, for a group header. */
     async memberNames(db: Executor, roomId: string, limit: number) {
-      const rows = await db
-        .selectFrom("chat_members as cm")
-        .innerJoin("users as u", "u.id", "cm.user_id")
-        .select(["u.id", "u.display_name"])
-        .where("cm.room_id", "=", roomId)
-        .where("cm.state", "=", "active")
-        .where("u.is_deleted", "=", false)
-        .orderBy("cm.joined_at")
-        .limit(limit)
-        .execute();
-      return rows;
+      return sharedMemberNames(db, roomId, limit, async () => {
+        const rows = await db
+          .selectFrom("chat_members as cm")
+          .innerJoin("users as u", "u.id", "cm.user_id")
+          .select(["u.id", "u.display_name"])
+          .where("cm.room_id", "=", roomId)
+          .where("cm.state", "=", "active")
+          .where("u.is_deleted", "=", false)
+          .orderBy("cm.joined_at")
+          .limit(limit)
+          .execute();
+        return rows;
+      });
     },
 
     // ------------------------------------------------------------- profiles
@@ -1513,15 +1522,17 @@ export function createChatRepository() {
     },
 
     async countActiveMembers(db: Executor, roomId: string) {
-      const row = await db
-        .selectFrom("chat_members")
-        .innerJoin("users", "users.id", "chat_members.user_id")
-        .where("users.is_deleted", "=", false)
-        .select(sql<string>`count(*)`.as("n"))
-        .where("room_id", "=", roomId)
-        .where("state", "=", "active")
-        .executeTakeFirstOrThrow();
-      return Number(row.n);
+      return sharedMemberCount(db, roomId, async () => {
+        const row = await db
+          .selectFrom("chat_members")
+          .innerJoin("users", "users.id", "chat_members.user_id")
+          .where("users.is_deleted", "=", false)
+          .select(sql<string>`count(*)`.as("n"))
+          .where("room_id", "=", roomId)
+          .where("state", "=", "active")
+          .executeTakeFirstOrThrow();
+        return Number(row.n);
+      });
     },
 
     /** One page of a room's members, by name (keyset on name, id). */
