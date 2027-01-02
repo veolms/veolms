@@ -42,7 +42,6 @@ test("a lesson opened from Discussions is asked for only at its course's own add
   await expect(
     page.getByText("Where does this part begin?").first(),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Play lesson" }).first().click();
   await expectVideoToPlay(page);
   expect(
     [...new Set(starts)],
