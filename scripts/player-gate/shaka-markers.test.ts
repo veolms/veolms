@@ -23,7 +23,8 @@ const patched = readFileSync(
   "utf8",
 );
 
-// The patch's changes to that file: one line taken out, one put in, per fix.
+// The patch's changes to that file: a line taken out, a line put in. One fix
+// a line, but for SHARED_LINE below.
 const compiledPart =
   readFileSync(
     path.join(repository, "patches/shaka-player@5.2.7.patch"),

@@ -2,7 +2,8 @@
  * Is the player library a page loaded the project's patched build?
  *
  * The patch is patches/shaka-player@5.2.7.patch (one changed line for each
- * fix in Shaka's compiled file; the two in the decryption share a line). The unit test next to the player
+ * fix in Shaka's compiled file; the two in the decryption share a line). The
+ * unit test next to the player
  * (packages/video-player/src/engines/shaka/__tests__/shaka-patch.test.ts)
  * looks for the patch's literal text in node_modules. A web build minifies
  * that file again: local names change (`veoV` becomes one letter, `a.g.Zb()`
