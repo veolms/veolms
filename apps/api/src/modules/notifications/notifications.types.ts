@@ -10,6 +10,7 @@ export type NotificationTemplateKey =
   | "purchase.completed"
   | "payment.failed"
   | "refund.completed"
+  | "emi.due"
   | "video.processing_completed"
   | "video.processing_failed"
   | "auth.mfa_enabled"

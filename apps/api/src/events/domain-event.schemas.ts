@@ -40,6 +40,18 @@ export const refundCompletedEventSchema = z.strictObject({
   currency: z.string().length(3),
 });
 
+/** An EMI whose month has come and that is not paid yet. */
+export const emiDueEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  courseSlug: z.string().min(1),
+  courseTitle: z.string().min(1),
+  /** The EMI to pay next, of `of`. */
+  number: z.number().int().positive(),
+  of: z.number().int().positive(),
+  /** In paise. */
+  amount: z.number().int().positive(),
+});
+
 export const videoProcessingEventSchema = z.strictObject({
   mediaId: z.uuid(),
   recipientUserId: z.uuid(),
