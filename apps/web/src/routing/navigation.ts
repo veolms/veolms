@@ -33,6 +33,12 @@ export interface NavigationOptions {
    * section (`sectionReturn.ts`): that section is then the active one.
    */
   fromMenu?: boolean;
+  /**
+   * The number of the lesson at `destination`, picked in a list of lessons:
+   * it opens also when another lesson of its course plays in the small
+   * player. Any other way into that course brings back the one that plays.
+   */
+  pickedLesson?: number;
   replace?: boolean;
 }
 
