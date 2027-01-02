@@ -904,6 +904,8 @@ export default function AcademyLayout() {
             presentation: playerPresentationRef.current,
             activeCourseRouteKey: persistentPlayerRef.current?.courseRouteKey,
             requestedCourseRouteKey: getLearningCourseRouteKey(path),
+            activeLesson: persistentPlayerRef.current?.selectedLesson,
+            pickedLesson: options?.pickedLesson,
           })
         ) {
           restoreLearningMiniPlayerRef.current();
