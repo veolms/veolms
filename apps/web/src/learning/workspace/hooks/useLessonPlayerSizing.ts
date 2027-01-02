@@ -91,12 +91,11 @@ export function useLessonPlayerSizing({
   // a little below the middle of the space left under the video. With the
   // video put away, it sits where the course content's own scroller does.
   //
-  // The video's height changes on every frame of a resize (of the video, the
-  // course content or the sidebar). A variable set on the page is inherited
-  // by everything in it, so setting it there restyles the whole page; done
-  // each frame, that halved the frame rate of those resizes. So while the
-  // height is changing the scroller alone is told, and the page hears once
-  // it has settled, for a scroller that is only mounted later.
+  // The scroller alone is told, never the page. A variable set on the page
+  // is inherited by everything in it, so setting it there restyles the whole
+  // page: each frame of a resize (of the video, the course content or the
+  // sidebar) that halved the frame rate, and once after a resize it still
+  // froze a long lesson page for a moment (57 ms, 2 Jan 2027).
   useEffect(() => {
     const playerWrap = playerWrapRef.current;
     const main = playerWrap?.closest<HTMLElement>(".courses-main");
@@ -104,12 +103,14 @@ export function useLessonPlayerSizing({
     const property = "--learning-elastic-scroller-clearance";
     const findScroller = () =>
       main.querySelector<HTMLElement>(":scope > .elastic-scroller");
-    let settleTimer: number | undefined;
     let clearance = "";
-    const tellPage = () => {
-      window.clearTimeout(settleTimer);
-      if (main.style.getPropertyValue(property) !== clearance) {
-        main.style.setProperty(property, clearance);
+    const tellScroller = () => {
+      const scroller = findScroller();
+      if (
+        clearance &&
+        scroller?.style.getPropertyValue(property) !== clearance
+      ) {
+        scroller?.style.setProperty(property, clearance);
       }
     };
     const place = () => {
@@ -123,26 +124,26 @@ export function useLessonPlayerSizing({
           ? 268
           : Math.max(96, (main.clientHeight - videoHeight) * 0.45),
       )}px`;
-      findScroller()?.style.setProperty(property, clearance);
-      window.clearTimeout(settleTimer);
-      settleTimer = window.setTimeout(tellPage, 160);
+      tellScroller();
     };
     const sizes = new ResizeObserver(place);
     sizes.observe(playerWrap);
     sizes.observe(main);
+    // The scroller is often added after the value was worked out (a long
+    // page gets one only once it is long), so one that arrives later is
+    // given the last value. Only the page's own children are watched.
+    const arrivals = new MutationObserver(tellScroller);
+    arrivals.observe(main, { childList: true });
     const stopCatchingUp = onPhoneLayoutRelease(place);
-    // The page hears with the first settle, not at once: on a lesson just
-    // opened that restyled all of it in the middle of drawing the video.
-    // Nor is it measured here: the observer reports both sizes as soon as
+    // Nothing is measured here: the observer reports both sizes as soon as
     // the page has been laid out, and measuring before that laid out the
     // whole lesson page an extra time (0.4 s of a 600-lesson page's opening
     // at phone speed, 8 Dec 2026).
     return () => {
       sizes.disconnect();
+      arrivals.disconnect();
       stopCatchingUp();
-      window.clearTimeout(settleTimer);
       findScroller()?.style.removeProperty(property);
-      main.style.removeProperty(property);
     };
   }, [playerWrapRef]);
 
