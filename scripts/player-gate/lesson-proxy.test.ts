@@ -39,6 +39,16 @@ describe("the local lesson's proxy: damaged pieces", () => {
     assert.equal(pieceFate(rules, 16), "serve");
   });
 
+  it("counts the damaged pieces of each case by itself", () => {
+    const rules = noDamage();
+    ask(rules, asked("pieces=1&at=57"));
+    damagedSent(rules);
+    ask(rules, asked(""));
+    assert.equal(rules.served, 1);
+    ask(rules, asked("pieces=1&at=57&hold=1"));
+    assert.equal(rules.served, 0);
+  });
+
   it("keeps the reload open after the damaged piece until it is told to let go", () => {
     const rules = noDamage();
     ask(rules, asked("pieces=1&at=61&hold=1&then=hold"));

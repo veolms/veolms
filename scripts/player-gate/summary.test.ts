@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { missingInput } from "../../apps/web/tests/player-gate/support/env.ts";
+import {
+  missingInput,
+  readGateEnv,
+} from "../../apps/web/tests/player-gate/support/env.ts";
 import { overlayProblem } from "../../apps/web/tests/player-gate/support/overlay.ts";
 import summary from "../../apps/web/tests/player-gate/support/summary.ts";
 
@@ -33,6 +36,8 @@ describe("a run that tested less than it seems", () => {
     try {
       process.env.PLAYER_GATE_RESULTS = results;
       process.env.PLAYER_GATE_RUN_ID = "run";
+      // Set for the reload cases on this computer, it would add those.
+      process.env.PLAYER_GATE_DAMAGE_URL = "";
       process.env.PLAYER_GATE_PROFILES = path.join(results, "profiles");
       fs.mkdirSync(path.join(results, "run"));
       fs.writeFileSync(
@@ -55,6 +60,43 @@ describe("a run that tested less than it seems", () => {
     } finally {
       process.env = saved;
       fs.rmSync(results, { recursive: true, force: true });
+    }
+  });
+
+  it("lists every case when none left a result", () => {
+    const results = fs.mkdtempSync(path.join(os.tmpdir(), "gate-summary-"));
+    const saved = { ...process.env };
+    try {
+      process.env.PLAYER_GATE_RESULTS = results;
+      process.env.PLAYER_GATE_RUN_ID = "empty";
+      process.env.PLAYER_GATE_PROFILES = path.join(results, "profiles");
+      process.env.PLAYER_GATE_DAMAGE_URL = "";
+      summary();
+      const written = JSON.parse(
+        fs.readFileSync(path.join(results, "empty", "summary.json"), "utf8"),
+      ) as { cases: unknown[]; notRun: string[] };
+      assert.deepEqual(written.cases, []);
+      assert.equal(written.notRun.length, 8);
+    } finally {
+      process.env = saved;
+      fs.rmSync(results, { recursive: true, force: true });
+    }
+  });
+
+  it("gives two runs of the same second a folder each", () => {
+    const saved = process.env.PLAYER_GATE_RUN_ID;
+    try {
+      const ids = [0, 1].map(() => {
+        delete process.env.PLAYER_GATE_RUN_ID;
+        const { runId } = readGateEnv();
+        // A worker of the same run keeps its id.
+        assert.equal(readGateEnv().runId, runId);
+        return runId;
+      });
+      assert.notEqual(ids[0], ids[1]);
+    } finally {
+      if (saved === undefined) delete process.env.PLAYER_GATE_RUN_ID;
+      else process.env.PLAYER_GATE_RUN_ID = saved;
     }
   });
 

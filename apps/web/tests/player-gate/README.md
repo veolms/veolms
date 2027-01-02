@@ -18,8 +18,8 @@ cd apps/web
 pnpm test:player-gate:self
 
 # the cases, against a site
-PLAYER_GATE_URL=https://<site> \
-PLAYER_GATE_LESSONS=learn/<course>/lecture-1,learn/<course>/lecture-3 \
+export PLAYER_GATE_URL=https://<site>
+export PLAYER_GATE_LESSONS=learn/<course>/lecture-1,learn/<course>/lecture-3
 pnpm test:player-gate
 
 # one case

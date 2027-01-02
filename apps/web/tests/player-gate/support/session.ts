@@ -23,6 +23,7 @@ import { colourShares, patternSeconds, readPng } from "./png.ts";
 import {
   classifyRequest,
   makeScrub,
+  readReport,
   storable,
   type Scrub,
 } from "./requests.ts";
@@ -238,8 +239,8 @@ export class GateSession {
     await this.context.exposeBinding(
       "__playerGateReport",
       (_source, message: string) => {
-        // Cleaned as text, before anything of it is kept.
-        const [kind, origin, payload] = JSON.parse(this.scrub(message)) as [
+        // Cleaned before anything of it is kept.
+        const [kind, origin, payload] = readReport(message, this.scrub) as [
           string,
           number,
           unknown,

@@ -199,6 +199,20 @@ function picturesSeen(run: CaseRun, untilW: number): boolean {
 }
 
 /**
+ * Enough screenshots in the three seconds from `fromW` on to say what was on
+ * screen. Too few just then (a busy computer): a held picture could slip
+ * through, and none at all would read as "none seen".
+ */
+function screenSeenFrom(run: CaseRun, fromW: number): boolean {
+  const { looks = [] } = run.session.recording;
+  const gapS = longestLookGapS(looks, fromW, fromW + 3_000);
+  run.facts.longestLookGapS = gapS;
+  if (gapS <= 1) return true;
+  run.facts.notValid = `${gapS} s without a screenshot in the three seconds that count`;
+  return false;
+}
+
+/**
  * `oldPictureLooks`: screenshots that showed the first lesson's picture
  * from a quarter of a second after the page became another lesson's,
  * following a click at `clickedAt`. None is allowed: whatever the old
@@ -221,13 +235,7 @@ function oldPictureAfter(run: CaseRun, clickedAt: number, damagedAt: number) {
   ).greenS;
   const after = readLooks(looks, pageW, Date.now());
   run.facts.looksAfter = after;
-  // Too few just then (a busy computer): a held picture could slip through.
-  const gapS = longestLookGapS(looks, pageW, pageW + 3_000);
-  run.facts.longestLookGapAfterPageChangeS = gapS;
-  if (gapS > 1) {
-    run.facts.notValid = `${gapS} s without a screenshot in the three seconds after the page changed`;
-    return null;
-  }
+  if (!screenSeenFrom(run, pageW)) return null;
   run.metrics.oldPictureLooks = oldPictureLooksFrom(looks, pageW);
   return after;
 }
@@ -339,7 +347,8 @@ test(
       await session.watch(4_000);
       await stopLooking();
 
-      metrics.caseReady = (await damage(env, "pieces=0")) >= 1 ? 1 : 0;
+      metrics.caseReady = (await damage(env)) >= 1 ? 1 : 0;
+      await damage(env, "pieces=0");
       const { samples, looks, events } = session.recording;
       const errorW = samples.find((s) => s.w >= damagedAt && s.error)?.w;
       metrics.messageAfterErrorMarkS = errorMessageAfterMarkS(
@@ -351,7 +360,9 @@ test(
         (s) => s.error && s.errorCovered,
       ).length;
       metrics.pictureOverErrorS =
-        errorW === undefined || !picturesSeen(run, damagedAt)
+        errorW === undefined ||
+        !picturesSeen(run, damagedAt) ||
+        !screenSeenFrom(run, errorW)
           ? null
           : readLooks(looks ?? [], errorW, Date.now()).greenS;
     },
@@ -382,7 +393,7 @@ test(
       if (!after) return;
       // The second lesson's own picture was seen too.
       if (!(served >= 1 && open && after.blueS > 0)) metrics.caseReady = 0;
-      await playedOn(run, change.movingAt);
+      await playedOn(run, change.movingAt, change);
       // The second lesson has its sound, to the end.
       metrics.silentReadingsAfterChange = readSound(
         session.recording.samples,
@@ -474,9 +485,10 @@ test(
       const shownW = lastingMessageAt(samples, damagedAt);
       if (shownW === null) return;
       metrics.accessLostMessageS = secondsBetween(damagedAt, shownW);
-      metrics.pictureOverMessageLooks = picturesSeen(run, damagedAt)
-        ? oldPictureLooksFrom(looks, shownW)
-        : null;
+      metrics.pictureOverMessageLooks =
+        picturesSeen(run, damagedAt) && screenSeenFrom(run, shownW)
+          ? oldPictureLooksFrom(looks, shownW)
+          : null;
     },
   }),
 );

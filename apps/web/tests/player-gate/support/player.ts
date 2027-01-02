@@ -141,12 +141,13 @@ export async function showLessonRow(
 
 /**
  * Picks a quality in the player's settings menu by the start of its label
- * ("360p", "Auto"). Returns the labels the menu showed, for the result.
+ * ("360p", "Auto"). Returns the labels the menu showed, for the result, and
+ * the wall time of the click on the quality (null: it was not in the menu).
  */
 export async function pickQuality(
   session: GateSession,
   label: string,
-): Promise<{ picked: boolean; menu: string[] }> {
+): Promise<{ picked: boolean; menu: string[]; pickedAt: number | null }> {
   const { page } = session;
   const root = page.locator(ROOT).first();
   const box = await root.boundingBox();
@@ -178,13 +179,14 @@ export async function pickQuality(
     .filter({ hasText: new RegExp(`^\\s*${label}`, "iu") })
     .first();
   const found = (await target.count()) > 0;
+  let pickedAt: number | null = null;
   if (found) {
-    session.act("quality", label);
+    pickedAt = session.act("quality", label);
     await target.click({ timeout: 4_000 });
   }
   await sleep(400);
   await page.keyboard.press("Escape").catch(() => {});
-  return { picked: found, menu };
+  return { picked: found, menu, pickedAt };
 }
 
 /** Moves the playhead from outside the page (recorded as the test's seek). */
@@ -249,19 +251,29 @@ export async function startLesson(
   return { openedAt, pictureAt, pressedAt, movingAt };
 }
 
+export interface LessonChange {
+  clickedAt: number;
+  pictureAt: number;
+  movingAt: number;
+  /** The lesson clicked, by its name in the recording. */
+  target: string;
+}
+
 /**
  * Opens another lesson of the same course by a click on its row in the
  * lesson list, after resting the pointer on the row for `hoverMs` when that
- * is given. Writes `changePictureS` and `changePlayS`.
+ * is given. Writes `changePictureS` and `changePlayS`. Whether the first
+ * lesson's picture comes back is known only at the case's end: `playedOn`.
  */
 export async function changeLesson(
   run: { session: GateSession; metrics: Metrics },
   targetPath: string,
   options: { hoverMs?: number } = {},
-): Promise<{ clickedAt: number; pictureAt: number; movingAt: number }> {
+): Promise<LessonChange> {
   const { session, metrics } = run;
   metrics.changePictureS = null;
   metrics.changePlayS = null;
+  metrics.oldLessonPictureS = null;
   metrics.caseReady = null;
   const hoverAt = options.hoverMs === undefined ? undefined : Date.now();
   const number = Number(/(\d+)\/?$/u.exec(targetPath)?.[1]);
@@ -296,17 +308,17 @@ export async function changeLesson(
     ready.otherLessonPlays(samples, clickedAt, target)
       ? 1
       : 0;
-  metrics.oldLessonPictureS = oldLessonPictureS(samples, clickedAt, target);
   // The later of the two lessons' starts: both start at their start.
   const startsAt = startsAtS(samples, clickedAt, target);
   metrics.startsAtS =
     startsAt === null ? null : Math.max(startsAt, metrics.startsAtS ?? 0);
-  return { clickedAt, pictureAt, movingAt };
+  return { clickedAt, pictureAt, movingAt, target };
 }
 
 /**
  * The numbers of a case's last watch period, from `fromW` to now: did the
- * video play on? Every case ends with this, whatever it did before.
+ * video play on? Every case ends with this, whatever it did before. After a
+ * lesson change (`change`) also: how long the first lesson's picture showed.
  */
 export async function playedOn(
   run: {
@@ -315,14 +327,29 @@ export async function playedOn(
     facts: Record<string, unknown>;
   },
   fromW: number,
+  change?: LessonChange,
 ): Promise<void> {
   const toW = Date.now();
   // Readings arrive in batches, later on a busy computer: wait for the one
   // that closes the period, so that a late batch is not read as standing.
-  await run.session.until(
+  const closed = await run.session.until(
     (recording) => (recording.samples.at(-1)?.w ?? 0) >= toW,
-    3_000,
+    20_000,
   );
+  if (!closed) {
+    // What the end of the period looked like, nobody knows: not measured,
+    // which fails the limits.
+    run.metrics.clockRatio = null;
+    run.facts.noReadingAtEnd = true;
+    return;
+  }
+  if (change) {
+    run.metrics.oldLessonPictureS = oldLessonPictureS(
+      run.session.recording.samples,
+      change.clickedAt,
+      change.target,
+    );
+  }
   const clock = readClock(run.session.recording.samples, fromW, toW);
   const frames = framesPerPlayedS(clock);
   Object.assign(run.metrics, {

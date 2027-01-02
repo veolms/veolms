@@ -22,7 +22,7 @@ test(
       const change = await changeLesson(run, lessons[1] as string);
       await session.watch(25_000);
 
-      await playedOn(run, change.movingAt);
+      await playedOn(run, change.movingAt, change);
     },
   }),
 );

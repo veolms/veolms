@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   classifyRequest,
   makeScrub,
+  readReport,
   storable,
   withoutQuery,
 } from "../../apps/web/tests/player-gate/support/requests.ts";
@@ -194,6 +195,65 @@ describe("what may be written down or printed", () => {
     assert.equal(read[1], 1790000000000.5);
     assert.equal(read[2].path, "lesson A");
     assert.ok(!scrub(report).includes("media.example"));
+  });
+
+  it("keeps a report whole whatever the course is called", () => {
+    for (const course of ["true", "media", "mark", "first-frame"]) {
+      const named = makeScrub("https://site.example", [
+        [`/learn/${course}/lecture-1`, "lesson A"],
+      ]);
+      for (const payload of [
+        [{ t: 1, root: true, path: `/learn/${course}/lecture-2` }],
+        { t: 1, kind: "media", name: "pause", standby: true },
+        { t: 1, kind: "mark", name: "first-frame", detail: null },
+      ]) {
+        const message = JSON.stringify(["sm", 1790000000000.5, payload]);
+        const read = readReport(message, named);
+        assert.deepEqual(
+          read,
+          JSON.parse(
+            message.replace(`/${course}/lecture-2`, "/<course>/lecture-2"),
+          ),
+        );
+      }
+    }
+  });
+
+  it("cleans every text of a report, and knows a token by its field", () => {
+    const report = JSON.stringify([
+      "ev",
+      1,
+      {
+        kind: "player-error",
+        name: "https://media.example/a/b.mpd?t=x",
+        detail: {
+          segmentToken: "0123456789abcdef",
+          list: ["/learn/c/lecture-1", "Bearer abc.DEF-123_xyz"],
+          why: 'said "no" \\ at https://media.example/x?t=1',
+        },
+      },
+    ]);
+    const text = JSON.stringify(readReport(report, scrub));
+    for (const secret of [
+      "media.example",
+      "0123456789abcdef",
+      "/learn/c/",
+      "abc.DEF",
+      "?t=",
+    ]) {
+      assert.ok(!text.includes(secret), `${secret} in: ${text}`);
+    }
+    // A page's own address comes as an event's name.
+    const page = JSON.stringify([
+      "ev",
+      1,
+      { kind: "doc", name: "/learn/c/lecture-1" },
+    ]);
+    assert.deepEqual(readReport(page, scrub), [
+      "ev",
+      1,
+      { kind: "doc", name: "lesson A" },
+    ]);
   });
 
   it("stores a lesson file without its host and folders, and still tells two files apart", () => {

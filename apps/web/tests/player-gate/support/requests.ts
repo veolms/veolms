@@ -136,6 +136,31 @@ export function makeScrub(
   };
 }
 
+/** Words of the collector's own (collector.ts), which the analysis reads. */
+const OWN_WORDS = new Set(["mark", "media", "first-frame"]);
+
+/**
+ * A page's report, read and cleaned. Cleaned text by text, each with its
+ * field's name (a token is known by it): a course named "true" or "media"
+ * would otherwise change the report itself, and its readings be lost.
+ */
+export function readReport(message: string, scrub: Scrub): unknown {
+  return JSON.parse(message, function (this: unknown, key, value: unknown) {
+    if (typeof value !== "string") return value;
+    if (Array.isArray(this)) {
+      // ["ev" | "sm", origin, payload]
+      return value === "ev" || value === "sm" ? value : scrub(value);
+    }
+    if (key === "kind") return value;
+    const kind = (this as { kind?: unknown }).kind;
+    if (key === "name" && OWN_WORDS.has(String(kind))) return value;
+    const cleaned = JSON.parse(
+      scrub(JSON.stringify({ [key]: value })),
+    ) as Record<string, string>;
+    return Object.values(cleaned)[0];
+  });
+}
+
 const short = (text: string) =>
   createHash("sha256").update(text).digest("hex").slice(0, 8);
 

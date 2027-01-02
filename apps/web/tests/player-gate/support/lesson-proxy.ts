@@ -12,7 +12,7 @@ export interface DamageRules {
   left: number;
   /** ... from this piece number on. */
   from: number;
-  /** How many went out damaged so far. */
+  /** How many went out damaged since pieces were last asked for. */
   served: number;
   /** Keep the pieces to damage back until "hold=0". */
   hold: boolean;
@@ -56,6 +56,7 @@ export const noDamage = (): DamageRules => ({
 export function ask(rules: DamageRules, asked: URLSearchParams): boolean {
   if (asked.has("pieces")) {
     rules.left = Number(asked.get("pieces")) || 0;
+    rules.served = 0;
     rules.page = asked.get("as") === "page";
     rules.from = Math.floor((Number(asked.get("at")) || 0) / PIECE_SECONDS) + 1;
     rules.thenHold = asked.get("then") === "hold";

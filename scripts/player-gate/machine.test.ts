@@ -3,7 +3,10 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import { describe, it } from "node:test";
 
-import { limitProcessors } from "../../apps/web/tests/player-gate/support/machine.ts";
+import {
+  lastProcessors,
+  limitProcessors,
+} from "../../apps/web/tests/player-gate/support/machine.ts";
 
 describe("the processor limit of the older-laptop case", () => {
   const usable = () => Number(execFileSync("nproc", { encoding: "utf8" }));
@@ -23,4 +26,33 @@ describe("the processor limit of the older-laptop case", () => {
       assert.equal(usable(), all);
     },
   );
+
+  it(
+    "gives back the processors it had, not all of them",
+    { skip: process.platform !== "linux" || os.cpus().length <= 3 },
+    () => {
+      const mask = (...change: string[]) =>
+        execFileSync("taskset", ["-p", ...change, String(process.pid)], {
+          encoding: "utf8",
+        })
+          .trim()
+          .split(" ")
+          .at(-1) ?? "";
+      const all = mask();
+      try {
+        mask("7");
+        const limit = limitProcessors(2);
+        assert.equal(mask(), "6");
+        limit.lift();
+        assert.equal(mask(), "7");
+      } finally {
+        mask(all);
+      }
+    },
+  );
+
+  it("takes the last processors of those it may use", () => {
+    assert.equal(lastProcessors(0b1111_0000n, 2), 0b1100_0000n);
+    assert.equal(lastProcessors(0b0101_0001n, 2), 0b0101_0000n);
+  });
 });

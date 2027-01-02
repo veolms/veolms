@@ -34,14 +34,14 @@ export default function summary(): void {
   const env = readGateEnv();
   removeLeftProfiles(env.profilesDirectory, env.runId);
   const directory = path.join(env.resultsDirectory, env.runId);
-  if (!fs.existsSync(directory)) return;
+  // Also of a run that left no result at all: that is what it has to say.
+  fs.mkdirSync(directory, { recursive: true });
   const results: CaseResult[] = [];
   for (const id of EVERY_CASE) {
     const file = path.join(directory, `${id}.json`);
     if (!fs.existsSync(file)) continue;
     results.push(JSON.parse(fs.readFileSync(file, "utf8")) as CaseResult);
   }
-  if (results.length === 0) return;
   // The reload cases can only run with the gate's own lesson.
   const expected = env.damageUrl ? EVERY_CASE : ALL_CASES;
   const notRun = expected.filter(
