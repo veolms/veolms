@@ -82,7 +82,7 @@ export const TicketRow = memo(function TicketRow({
   return (
     <li
       data-open={open ? "" : undefined}
-      // `item-look` only marks the row for the panel; its line and tint are off.
+      // `item-look` only marks the row for the panel; its own greys follow.
       className={`item-look relative grid grid-cols-[44px_132px_minmax(0,1fr)_52px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 pt-4 pb-3 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_52px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)_28px] group-data-narrow/support:px-4 group-data-narrow/support:pb-2.25 ${openRowLineClasses} ${open ? clearMutedClasses : ""}`}
     >
       {ticket.unread ? (
