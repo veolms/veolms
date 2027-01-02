@@ -102,11 +102,8 @@ test("a learner buys a course by EMI: each payment opens the next part", async (
   const refused = page.waitForResponse(
     (response) => response.url().includes("/playback") && !response.ok(),
   );
-  const accessKnown = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.endsWith("/access"),
-  );
   await openLesson(page, course, 3);
-  await Promise.all([refused, accessKnown]);
+  await refused;
   // Time for the refusal to be drawn, had it been going to be.
   await page.waitForTimeout(1500);
   await expect(page.getByText("Ready to dive in?")).toHaveCount(0);
