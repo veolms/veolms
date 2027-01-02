@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { emiTestLocks, emiTestPlan } from "../../../courses/emi/emiTestData";
+import { emiPartOf } from "../../../courses/emi/emi";
 import type { AdaptedCurriculum } from "../../courseCurriculumAdapter";
 import type {
   LessonContentAccessState,
@@ -62,34 +62,6 @@ export function useLessonAccess({
     return open;
   }, [adaptedCurriculum, courseAccess?.openSectionIds]);
 
-  /** TEST DATA: every learner of a paid course has paid EMI 1. */
-  const emiLessons = useMemo(() => {
-    const lessons = new Map<number, number>();
-    if (
-      !courseAccess?.enrolled ||
-      courseAccess.viewer !== "learner" ||
-      courseAccess.pricing.pricingType !== "paid" ||
-      !adaptedCurriculum
-    ) {
-      return lessons;
-    }
-    const locks = emiTestLocks(emiTestPlan(12000, adaptedCurriculum.sections));
-    for (const section of adaptedCurriculum.sections) {
-      const part = locks.get(section.sectionId);
-      if (part === undefined) continue;
-      for (const lesson of section.lessons) {
-        if (!lesson[4]) lessons.set(lesson[0], part);
-      }
-    }
-    return lessons;
-  }, [adaptedCurriculum, courseAccess]);
-  const emiPart = emiLessons.get(selectedLesson);
-  const emiNext = emiLessons.size ? Math.min(...emiLessons.values()) : 0;
-  const emiLock = useMemo(
-    () => (emiPart === undefined ? null : { part: emiPart, next: emiNext }),
-    [emiPart, emiNext],
-  );
-
   const lessonContentAccess = useMemo<LessonContentAccessState>(() => {
     if (!courseOverview || !adaptedCurriculum) return "pending";
 
@@ -106,7 +78,6 @@ export function useLessonAccess({
     if (isAuthResolutionPending) return "pending";
     if (!isAuthenticated) return "denied";
     if (!courseAccess) return "pending";
-    if (emiLock) return "denied";
     return opensEveryLesson || openLessonNumbers.has(selectedLesson)
       ? "granted"
       : "denied";
@@ -114,7 +85,6 @@ export function useLessonAccess({
     adaptedCurriculum,
     courseAccess,
     courseOverview,
-    emiLock,
     isAuthResolutionPending,
     isAuthenticated,
     openLessonNumbers,
@@ -130,7 +100,7 @@ export function useLessonAccess({
    * so locks never flash on and off.
    */
   const lockedLessonNumbers = useMemo<ReadonlySet<number>>(() => {
-    const locked = new Set<number>(emiLessons.keys());
+    const locked = new Set<number>();
     if (!courseAccess || !adaptedCurriculum || opensEveryLesson) {
       return locked;
     }
@@ -145,13 +115,24 @@ export function useLessonAccess({
       locked.add(number);
     }
     return locked;
-  }, [
-    adaptedCurriculum,
-    courseAccess,
-    emiLessons,
-    openLessonNumbers,
-    opensEveryLesson,
-  ]);
+  }, [adaptedCurriculum, courseAccess, openLessonNumbers, opensEveryLesson]);
+
+  /** Paying by EMI: the open lesson waits for a later one. */
+  const emiPlan = courseAccess?.emiPlan;
+  const emiSectionId = lockedLessonNumbers.has(selectedLesson)
+    ? adaptedCurriculum?.sections.find((section) =>
+        section.lessons.some((lesson) => lesson[0] === selectedLesson),
+      )?.sectionId
+    : undefined;
+  const emiPart =
+    emiPlan && emiPlan.paid < emiPlan.parts.length && emiSectionId
+      ? emiPartOf(emiPlan.parts, emiSectionId)
+      : undefined;
+  const emiNext = emiPlan ? emiPlan.paid + 1 : 0;
+  const emiLock = useMemo(
+    () => (emiPart === undefined ? null : { part: emiPart, next: emiNext }),
+    [emiPart, emiNext],
+  );
 
   const lessonContentAccessReason =
     lessonContentAccess === "denied"

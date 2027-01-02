@@ -28,6 +28,8 @@ import {
   type CourseOverviewResponse,
   type InternationalCoursePrice,
   type PartialAccessOffer,
+  type EmiOffer,
+  type EmiPlanState,
 } from "@veolms/contracts";
 import { formatMoney, toMajorUnits } from "@veolms/contracts/commerce/money";
 import { usePriceRegion } from "./priceRegion";
@@ -116,7 +118,8 @@ import { CourseLearnerProgressBar } from "./overview/CourseLearnerProgressBar";
 import { CourseCertificatePanel } from "../certificates/CourseCertificatePanel";
 import { CourseLearnerProgressBarEarly } from "./overview/CourseLearnerProgressBarEarly";
 import { CourseOverviewCurriculum } from "./overview/CourseOverviewCurriculum";
-import { emiTestLocks, emiTestPlan, type EmiSection } from "./emi/emiTestData";
+import { emiPartOf, type EmiSection } from "./emi/emi";
+import { useCourseUpgradePurchase } from "../learning/upgrade/useCourseUpgradePurchase";
 import { EmiStrip } from "./emi/EmiStrip";
 import {
   CourseOverviewHero,
@@ -263,6 +266,7 @@ function appliedCouponFromPreview(
     discountLabel,
     pricedForAmount,
     ...(minimumCharge !== undefined ? { minimumCharge } : {}),
+    ...(res.emi ? { emi: res.emi } : {}),
   };
 }
 
@@ -314,6 +318,8 @@ interface CoursePurchaseSectionProps {
    */
   pendingPrice?: { paid: boolean };
   /** TEST DATA: what the EMIs are split over; left out where not offered. */
+  /** The server's offer to buy this course by EMI, and its sections. */
+  emiOffer?: EmiOffer;
   emiSections?: readonly EmiSection[];
   onRequestAllSections?: () => void;
 }
@@ -335,7 +341,8 @@ function CoursePurchaseSection({
   purchaseCourseId,
   purchaseTitle,
   pendingPrice,
-  emiSections,
+  emiOffer,
+  emiSections = [],
   onRequestAllSections,
 }: CoursePurchaseSectionProps) {
   const pricePending = Boolean(pendingPrice);
@@ -387,6 +394,7 @@ function CoursePurchaseSection({
   const [phoneGate, setPhoneGate] = useState<{
     amount: number | undefined;
     couponCode: string | undefined;
+    emi: boolean;
   } | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
@@ -931,12 +939,15 @@ function CoursePurchaseSection({
       phoneChecked = false,
       couponCode: couponOverride,
       resumed = false,
+      emi = false,
     }: {
       phoneChecked?: boolean;
       /** The coupon to buy with, when it is not (yet) the applied one. */
       couponCode?: string;
       /** Carried on after signing in; the press was counted then. */
       resumed?: boolean;
+      /** Pays the first EMI instead of the price. */
+      emi?: boolean;
     } = {},
   ) => {
     if (isReadOnlyPreview) return;
@@ -958,15 +969,19 @@ function CoursePurchaseSection({
       // once signed in, the page carries on with this purchase (see
       // pendingPurchase.ts).
       if (onNavigatePage) {
-        rememberPendingPurchase({
-          courseId: buyCourseId,
-          ...(voluntaryContributionAmount !== undefined
-            ? { amount: voluntaryContributionAmount }
-            : {}),
-          ...(!isFree && appliedCoupon
-            ? { couponCode: appliedCoupon.code }
-            : {}),
-        });
+        // An EMI press is not carried on after signing in: it would come
+        // back as a payment of the whole price.
+        if (emi) forgetPendingPurchase(buyCourseId);
+        else
+          rememberPendingPurchase({
+            courseId: buyCourseId,
+            ...(voluntaryContributionAmount !== undefined
+              ? { amount: voluntaryContributionAmount }
+              : {}),
+            ...(!isFree && appliedCoupon
+              ? { couponCode: appliedCoupon.code }
+              : {}),
+          });
         onNavigatePage("/login");
       } else setPaymentError("Please log in before enrolling.");
       return;
@@ -1024,7 +1039,7 @@ function CoursePurchaseSection({
       // The key identifies this purchase, not this click: a second click on
       // the same course, amount and coupon must reach the same order. A new
       // key per click made the server see every retry as a new purchase.
-      const intent = JSON.stringify([item, couponCode ?? null]);
+      const intent = JSON.stringify([item, couponCode ?? null, emi]);
       if (checkoutIntentRef.current?.intent !== intent) {
         checkoutIntentRef.current = { intent, key: crypto.randomUUID() };
       }
@@ -1032,6 +1047,7 @@ function CoursePurchaseSection({
         items: [item],
         ...(couponCode ? { couponCode } : {}),
         idempotencyKey: checkoutIntentRef.current.key,
+        ...(emi ? { emi: { number: 1 } } : {}),
       });
       trackAnalyticsEvent("checkout_start", {
         courseId: course.id,
@@ -1088,6 +1104,7 @@ function CoursePurchaseSection({
         {
           gateway: order.gateway,
           name: productName,
+          noBankEmi: emi,
           description:
             (voluntaryContributionAmount ?? 0) > baseNumericPrice ||
             (isFree && (voluntaryContributionAmount ?? 0) > 0)
@@ -1186,6 +1203,7 @@ function CoursePurchaseSection({
         setPhoneGate({
           amount: voluntaryContributionAmount,
           couponCode: couponOverride,
+          emi,
         });
         trackAnalyticsEvent("checkout_step", {
           courseId: course.id,
@@ -1647,26 +1665,30 @@ function CoursePurchaseSection({
         }
       : undefined;
 
-  const emiPlan =
-    emiSections &&
+  // The server decides whether EMI is offered and what each one is; with a
+  // coupon on, the coupon's preview carries them.
+  const offeredEmi = appliedCoupon ? appliedCoupon.emi : emiOffer;
+  const emi =
+    offeredEmi &&
     isPaidPurchase &&
     !isReadOnlyPreview &&
     !isEnrolled &&
     !includingCourse &&
     !pricePending &&
+    !couponTotalIsStale &&
     voluntaryAmount <= baseNumericPrice &&
     !(pricingForAllRegions?.international && priceRegion === null) &&
     courseCurrency === "INR"
-      ? emiTestPlan(appliedCoupon?.totalAmount ?? baseNumericPrice, emiSections)
+      ? offeredEmi
       : null;
 
   return (
     <CoursePriceBar
       panelRef={buyPanelRef}
       emi={
-        emiPlan
+        emi
           ? {
-              parts: emiPlan.length,
+              parts: emi.parts.length,
               disabled: ctaDisabled,
               onClick: () => {
                 onRequestAllSections?.();
@@ -1818,12 +1840,15 @@ function CoursePurchaseSection({
           onCustomAmountErrorChange={setCustomAmountError}
         />
       ) : null}
-      {emiOpen && emiPlan ? (
+      {emiOpen && emi ? (
         <Suspense fallback={null}>
-          {/* TEST DATA: paying only closes it. */}
           <EmiDialog
-            parts={emiPlan}
-            onPay={() => setEmiOpen(false)}
+            offer={emi}
+            sections={emiSections}
+            onPay={() => {
+              setEmiOpen(false);
+              void handlePayNow(undefined, { emi: true });
+            }}
             onClose={() => setEmiOpen(false)}
           />
         </Suspense>
@@ -1839,9 +1864,13 @@ function CoursePurchaseSection({
             }
             onClose={() => setPhoneGate(null)}
             onVerified={() => {
-              const { amount, couponCode } = phoneGate;
+              const { amount, couponCode, emi } = phoneGate;
               setPhoneGate(null);
-              void handlePayNow(amount, { phoneChecked: true, couponCode });
+              void handlePayNow(amount, {
+                phoneChecked: true,
+                couponCode,
+                emi,
+              });
             }}
           />
         </Suspense>
@@ -2493,6 +2522,9 @@ export function CourseOverviewPage(props: CourseOverviewPageProps) {
         priceStatus={pricedByPage ? priceStatus : "known"}
         accessFailed={pricedByPage && accessFailed}
         onRetryAccess={refetchOverview}
+        emiOffer={access?.emi}
+        emiPlan={access?.emiPlan}
+        openSectionIds={access?.openSectionIds}
         enrolmentPending={Boolean(access?.enrolled) && !accessAnswered}
         enrolmentAccess={
           access?.enrolled
@@ -2557,6 +2589,10 @@ type CourseOverviewContentProps = CourseOverviewPageProps & {
   accessFailed?: boolean;
   /** Asks again for the access answer (the band's "Try again"). */
   onRetryAccess?: () => void;
+  /** From the access answer: EMI as the server offers or records it. */
+  emiOffer?: EmiOffer;
+  emiPlan?: EmiPlanState;
+  openSectionIds?: readonly string[];
 };
 
 /** The sections left open on this course's page, in this tab. */
@@ -2612,6 +2648,9 @@ function CourseOverviewContent({
   priceStatus = "known",
   accessFailed = false,
   onRetryAccess,
+  emiOffer,
+  emiPlan,
+  openSectionIds,
 }: CourseOverviewContentProps) {
   const offer = partialOffer?.status === "ready" ? partialOffer.offer : null;
   // The part is shown against the whole course's price; what it saves is
@@ -2818,10 +2857,27 @@ function CourseOverviewContent({
     getCourseRouteKey(course),
     { enabled: learnerPlays && !resume },
   );
-  // TEST DATA: every learner of a paid course has paid EMI 1.
-  const emiPlan =
-    learnerPlays && isPaidCourse ? emiTestPlan(12000, courseSections) : null;
-  const emiLocks = emiPlan ? emiTestLocks(emiPlan) : undefined;
+  // A learner paying by EMI: the sections the server has not opened yet
+  // say which EMI opens them.
+  const unpaidEmi =
+    emiPlan && emiPlan.paid < emiPlan.parts.length ? emiPlan : undefined;
+  const emiPayment = useCourseUpgradePurchase({
+    courseId: course.id,
+    courseTitle: course.title,
+    onUnlocked: () => {},
+  });
+  const payNextEmi = () => {
+    if (unpaidEmi) void emiPayment.pay({ number: unpaidEmi.paid + 1 });
+  };
+  const emiLocks = unpaidEmi
+    ? new Map(
+        courseSections.flatMap(({ sectionId }) =>
+          sectionId && !openSectionIds?.includes(sectionId)
+            ? [[sectionId, emiPartOf(unpaidEmi.parts, sectionId)] as const]
+            : [],
+        ),
+      )
+    : undefined;
   const learnerPercent = course.progress ?? 0;
   // The lesson the learner carries on with, readied ahead of the press on
   // the picture's play button or the band's "Continue Learning", and once
@@ -3092,12 +3148,19 @@ function CourseOverviewContent({
               />
             ) : isEnrolled ? (
               <div className="flex flex-col gap-4">
-                {emiPlan ? (
+                {unpaidEmi ? (
                   <EmiStrip
-                    parts={emiPlan}
-                    paid={1}
-                    onPayNext={() => {}}
-                    onPayRest={() => {}}
+                    plan={unpaidEmi}
+                    busy={emiPayment.busy}
+                    error={emiPayment.error}
+                    notice={emiPayment.notice}
+                    onPayNext={payNextEmi}
+                    onPayRest={() =>
+                      void emiPayment.pay({
+                        number: unpaidEmi.paid + 1,
+                        rest: true,
+                      })
+                    }
                   />
                 ) : null}
                 <CourseLearnerProgressBar
@@ -3157,7 +3220,8 @@ function CourseOverviewContent({
                 viewerKnown={viewer === "known"}
                 purchaseCourseId={offer?.courseId}
                 purchaseTitle={offer?.title}
-                emiSections={offer ? undefined : courseSections}
+                emiOffer={offer ? undefined : emiOffer}
+                emiSections={courseSections}
                 onRequestAllSections={
                   sectionsComplete ? undefined : onRequestAllSections
                 }
@@ -3208,7 +3272,8 @@ function CourseOverviewContent({
           onRequestAllSections={onRequestAllSections}
           includedSectionIds={includedSectionIds}
           emiLocks={emiLocks}
-          onPayEmi={() => {}}
+          emiNext={unpaidEmi ? unpaidEmi.paid + 1 : undefined}
+          onPayEmi={payNextEmi}
         />
 
         {/* 4. About this course, under the curriculum */}

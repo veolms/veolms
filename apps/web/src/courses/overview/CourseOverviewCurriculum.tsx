@@ -326,7 +326,13 @@ function CurriculumSectionRow({
                       // What the lesson is: a video, a document or a quiz,
                       // or a tick once it is done. It leads the line under
                       // the title, before the lesson's length.
-                      const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
+                      // Waiting for an EMI: a lock stands for the kind.
+                      const emiLocked = emiPart !== undefined && !isPreview;
+                      const TypeIcon = emiLocked
+                        ? Lock
+                        : isDone
+                          ? CheckCircle
+                          : typeGlyph.Icon;
                       const typeLabel = typeGlyph.label;
                       // A link to the lesson's own address, for Ctrl/⌘ or
                       // middle click and for whatever reads the page.
@@ -390,19 +396,23 @@ function CurriculumSectionRow({
                               size={17}
                               weight="fill"
                               role="img"
-                              aria-label={typeLabel}
+                              aria-label={
+                                emiLocked ? `Locked ${typeLabel}` : typeLabel
+                              }
                               className={`shrink-0 lg:order-first ${
-                                isDone
-                                  ? "text-emerald-500"
-                                  : kind === "document"
-                                    ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
-                                    : kind === "quiz"
-                                      ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
-                                      : kind === "audio"
-                                        ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
-                                        : kind === "image"
-                                          ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
-                                          : "text-(--accent-ink,var(--accent))"
+                                emiLocked
+                                  ? "text-(--muted)"
+                                  : isDone
+                                    ? "text-emerald-500"
+                                    : kind === "document"
+                                      ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
+                                      : kind === "quiz"
+                                        ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
+                                        : kind === "audio"
+                                          ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
+                                          : kind === "image"
+                                            ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
+                                            : "text-(--accent-ink,var(--accent))"
                               }`}
                             />
                             {/* A document with no length says what it is
@@ -495,6 +505,8 @@ interface CourseOverviewCurriculumProps {
   includedSectionIds?: ReadonlySet<string>;
   /** Paying by EMI: the EMI that opens each section still locked. */
   emiLocks?: ReadonlyMap<string, number>;
+  /** The EMI the learner pays next, which the locked sections' button names. */
+  emiNext?: number;
   onPayEmi?: () => void;
 }
 
@@ -515,6 +527,7 @@ export function CourseOverviewCurriculum({
   onRequestAllSections,
   includedSectionIds,
   emiLocks,
+  emiNext,
   onPayEmi,
 }: CourseOverviewCurriculumProps) {
   const sectionCount = Math.max(courseSections.length, totalSections ?? 0);
@@ -661,7 +674,7 @@ export function CourseOverviewCurriculum({
               emiPart={
                 section.sectionId ? emiLocks?.get(section.sectionId) : undefined
               }
-              emiNext={emiLocks?.size ? Math.min(...emiLocks.values()) : 0}
+              emiNext={emiNext}
               onPayEmi={onPayEmi}
             />
           ))}

@@ -29,6 +29,7 @@ import { LessonContentPanel } from "./workspace/LessonContentPanel";
 import { CurriculumColumn } from "./workspace/CurriculumColumn";
 
 // Fetched, with the payment code it brings, only when it is opened.
+import { useCourseUpgradePurchase } from "./upgrade/useCourseUpgradePurchase";
 const UpgradeCourseDialog = lazy(() => import("./upgrade/UpgradeCourseDialog"));
 import { CourseLessonsDrawerContent } from "./workspace/CourseLessonsDrawerContent";
 import { useLearningCourseData } from "./workspace/hooks/useLearningCourseData";
@@ -171,7 +172,27 @@ export function LearningWorkspace({
   // Stable: the locked lesson's prompt is built from it and handed up to
   // the page header, which a new function every render kept updating.
   const openUpgrade = useCallback(() => setUpgradeOpen(true), []);
-  const unlockCourse = holdsPartOfCourse ? openUpgrade : onUnlockCourse;
+  // A learner paying by EMI unlocks by paying the next one instead.
+  const emiPayment = useCourseUpgradePurchase({
+    courseId: courseOverview?.course?.id ?? "",
+    courseTitle: courseOverview?.course?.title ?? "this course",
+    onUnlocked: () => {},
+  });
+  const emiPlan = courseAccessQuery.data?.emiPlan;
+  const nextEmi =
+    emiPlan && emiPlan.paid < emiPlan.parts.length ? emiPlan.paid + 1 : null;
+  const payEmiRef = useRef(() => {});
+  useEffect(() => {
+    payEmiRef.current = () => {
+      if (nextEmi) void emiPayment.pay({ number: nextEmi });
+    };
+  });
+  const payEmi = useCallback(() => payEmiRef.current(), []);
+  const unlockCourse = nextEmi
+    ? payEmi
+    : holdsPartOfCourse
+      ? openUpgrade
+      : onUnlockCourse;
   const {
     shortcutPlatform,
     selectedLesson,
@@ -369,6 +390,11 @@ export function LearningWorkspace({
     selectedLesson,
     adaptedCurriculum,
   });
+  const emiStatus = emiPayment.error ?? emiPayment.notice;
+  const emiPrompt = useMemo(
+    () => emiLock && { ...emiLock, status: emiStatus },
+    [emiLock, emiStatus],
+  );
   const {
     lessonStagePlan,
     playbackAccessError,
@@ -405,7 +431,7 @@ export function LearningWorkspace({
     stageLesson,
     lessonDescriptionState,
     retryLessonDescription,
-    emiLock,
+    emiLock: emiPrompt,
   });
   // `?view=notes` on a lesson the learner cannot open keeps the player,
   // which shows the lesson's lock, rather than the notes stage. Known from

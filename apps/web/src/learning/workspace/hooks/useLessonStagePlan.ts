@@ -95,7 +95,7 @@ export interface UseLessonStagePlanArgs {
   lessonDescriptionState: LessonDescriptionState;
   retryLessonDescription: () => void;
   /** Paying by EMI: set when the open lesson waits for one. */
-  emiLock?: { part: number; next: number } | null;
+  emiLock?: { part: number; next: number; status?: string | null } | null;
 }
 
 export interface UseLessonStagePlanResult {
@@ -319,13 +319,12 @@ export function useLessonStagePlan({
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {
     if (emiLock) {
-      // TEST DATA: paying does nothing yet.
       return {
         kind: "access",
         title: `Opens with EMI ${emiLock.part}`,
-        message: `Opens with EMI ${emiLock.part}`,
+        message: emiLock.status ?? `Opens with EMI ${emiLock.part}`,
         actionLabel: `Pay EMI ${emiLock.next}`,
-        onAction: () => {},
+        onAction: onUnlockCourse,
       };
     }
     if (courseUnavailable === "no-lessons") {

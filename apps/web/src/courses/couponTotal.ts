@@ -1,3 +1,4 @@
+import type { EmiOffer } from "@veolms/contracts";
 /**
  * A coupon total on the course price card, and the amount it belongs to.
  *
@@ -18,6 +19,8 @@ export interface AppliedCoupon {
   pricedForAmount: number;
   /** Set when the coupon would have left less than the smallest card payment. */
   minimumCharge?: number;
+  /** The EMIs on the coupon's price, when the server offers them at it. */
+  emi?: EmiOffer;
 }
 
 export function checkoutCourseItem(
