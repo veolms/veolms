@@ -1,13 +1,13 @@
 /**
- * A comment opened from the Discussions page opens its lesson once, at the
- * course's own address. Linked by the course's id, the address changed while
+ * A comment opened from the Discussions page opens its lesson at the course's
+ * own address from the first moment. Linked by the course's id, the address changed while
  * the lesson was starting: its video was loaded a second time, with the
  * loader back on screen.
  */
 import { API } from "./support/chatFiles";
 import { expect, expectVideoToPlay, test } from "./support/test";
 
-test("a lesson opened from Discussions starts once and plays", async ({
+test("a lesson opened from Discussions is asked for only at its course's own address, and plays", async ({
   page,
   academy,
 }) => {
@@ -37,8 +37,7 @@ test("a lesson opened from Discussions starts once and plays", async ({
   });
 
   await page.goto("/discussions");
-  // The whole row is one link, without words of its own.
-  await page.locator('a[href*="focus=comment"]').first().click();
+  await page.getByTitle("Open lesson").first().click();
   await expect(page).toHaveURL(new RegExp(`/learn/${course.slug}/lecture-1`));
   await expect(
     page.getByText("Where does this part begin?").first(),
