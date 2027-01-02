@@ -64,8 +64,8 @@ export function formatDuration(seconds: number): string {
 }
 
 /**
- * The label for one day of an analytics trend. The API buckets a trend by
- * UTC calendar day ("2026-10-12"), so the label is that UTC day: formatted
+ * The label for one day of an analytics trend. The API names each
+ * calendar day ("2026-10-12"), so the label is that day as named: formatted
  * in the viewer's own time zone, a day read as the one before it anywhere
  * west of UTC. The dashboard revenue chart labels its days the same way.
  */

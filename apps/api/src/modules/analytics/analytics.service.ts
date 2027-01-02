@@ -10,6 +10,7 @@ import type {
   CoursePerformanceRow,
   DashboardSummaryResponse,
   DashboardLearningActivity,
+  DashboardQuery,
   DashboardRange,
   DashboardYourCourse,
 } from "@veolms/contracts";
@@ -21,7 +22,9 @@ import type { CourseService } from "../courses/course/course.service.ts";
 import type { LearningProgressService } from "../learning-progress/learning-progress.service.ts";
 import type { AnalyticsActor } from "./analytics.types.ts";
 import { hasAcademyPermission } from "../authorization/index.ts";
+import { localDateInZone } from "../../lib/clock.ts";
 import { AppError } from "../../lib/errors.ts";
+import { localInstant, resolveSupportedTimeZone } from "../../lib/time-zone.ts";
 import * as analyticsRepo from "./analytics.repository.ts";
 
 export interface AnalyticsServiceOptions {
@@ -54,24 +57,42 @@ const DASHBOARD_RANGE_DAYS: Record<DashboardRange, number> = {
   "1y": 365,
 };
 const ENROLLMENT_ACTIVITY_DAYS = 7;
-const ENROLLMENT_ACTIVITY_BUCKET_HOURS = 8;
-const ENROLLMENT_ACTIVITY_BUCKET_COUNT =
-  (ENROLLMENT_ACTIVITY_DAYS * 24) / ENROLLMENT_ACTIVITY_BUCKET_HOURS;
+const ENROLLMENT_ACTIVITY_BUCKET_START_HOURS = [0, 8, 16];
 
 interface EnrollmentActivityWindow {
+  timeZone: string;
+  /** The window's days, `YYYY-MM-DD` in the zone. */
+  days: string[];
   from: Date;
   to: Date;
   previousFrom: Date;
   previousTo: Date;
 }
 
-function resolveDashboardDateRanges(now = new Date()) {
-  const currentMonthFrom = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+/** `count` calendar days, `YYYY-MM-DD`, the last one `today`. */
+function daysUntil(today: string, count: number): string[] {
+  const last = Date.parse(`${today}T00:00:00Z`);
+  return Array.from({ length: count }, (_, index) =>
+    new Date(last - (count - 1 - index) * DAY_MS).toISOString().slice(0, 10),
   );
-  const previousMonthFrom = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
-  );
+}
+
+/** The instant a day (`YYYY-MM-DD`), or the day `offset` after it, starts. */
+function startOfLocalDay(day: string, timeZone: string, offset = 0): Date {
+  const [year, month, date] = day.split("-").map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  return localInstant(year, month, date + offset, 0, timeZone);
+}
+
+function resolveDashboardDateRanges(now: Date, timeZone: string) {
+  const [year, month] = localDateInZone(now, timeZone)
+    .split("-")
+    .map(Number) as [number, number];
+  const currentMonthFrom = localInstant(year, month, 1, 0, timeZone);
+  const previousMonthFrom = localInstant(year, month - 1, 1, 0, timeZone);
   const previousMonthTo = new Date(currentMonthFrom.getTime() - 1);
 
   const activeCurrentFrom = new Date(now.getTime() - 7 * DAY_MS);
@@ -117,72 +138,73 @@ function resolveDateRange(query: AnalyticsFilterQuery) {
   return { from, to, prevFrom, prevTo };
 }
 
-function resolveDashboardRevenueRange(range: DashboardRange, now = new Date()) {
-  const days = DASHBOARD_RANGE_DAYS[range];
-  const currentDayStart = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate(),
-  );
-  const from = new Date(currentDayStart - (days - 1) * DAY_MS);
-  const to = now;
-  const prevTo = from;
-  const prevFrom = new Date(prevTo.getTime() - days * DAY_MS);
-  return { from, to, prevFrom, prevTo, days };
+function resolveDashboardRevenueRange(
+  range: DashboardRange,
+  now: Date,
+  timeZone: string,
+) {
+  const count = DASHBOARD_RANGE_DAYS[range];
+  const days = daysUntil(localDateInZone(now, timeZone), count);
+  const from = startOfLocalDay(days[0]!, timeZone);
+  const prevFrom = startOfLocalDay(days[0]!, timeZone, -count);
+  return { from, to: now, prevFrom, prevTo: from, days };
 }
 
 function resolveEnrollmentActivityWindow(
-  now = new Date(),
+  now: Date,
+  timeZone: string,
 ): EnrollmentActivityWindow {
-  const to = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
-  );
-  const from = new Date(to.getTime() - ENROLLMENT_ACTIVITY_DAYS * DAY_MS);
-  const previousFrom = new Date(
-    from.getTime() - ENROLLMENT_ACTIVITY_DAYS * DAY_MS,
-  );
+  const today = localDateInZone(now, timeZone);
+  const days = daysUntil(today, ENROLLMENT_ACTIVITY_DAYS);
+  const from = startOfLocalDay(days[0]!, timeZone);
 
-  return { from, to, previousFrom, previousTo: from };
+  return {
+    timeZone,
+    days,
+    from,
+    to: startOfLocalDay(today, timeZone, 1),
+    previousFrom: startOfLocalDay(
+      days[0]!,
+      timeZone,
+      -ENROLLMENT_ACTIVITY_DAYS,
+    ),
+    previousTo: from,
+  };
 }
 
 function resolveInclusiveEnd(exclusiveEnd: Date) {
   return new Date(exclusiveEnd.getTime() - 1);
 }
 
-/** Inclusive start of each UTC 8-hour bucket in the activity window. */
-function createEnrollmentActivityBucketStarts(from: Date) {
-  return Array.from(
-    { length: ENROLLMENT_ACTIVITY_BUCKET_COUNT },
-    (_, index) =>
-      new Date(
-        from.getTime() +
-          index * ENROLLMENT_ACTIVITY_BUCKET_HOURS * 60 * 60 * 1000,
-      ),
-  );
+/**
+ * Each 8-hour bucket of the activity window: when it starts, and the local
+ * day and hour that names it (as `getEnrollmentActivityBuckets` does).
+ */
+function createEnrollmentActivityBuckets({
+  days,
+  timeZone,
+}: EnrollmentActivityWindow) {
+  return days.flatMap((day) => {
+    const [year, month, date] = day.split("-").map(Number) as [
+      number,
+      number,
+      number,
+    ];
+    return ENROLLMENT_ACTIVITY_BUCKET_START_HOURS.map((hour) => ({
+      localStart: `${day} ${String(hour).padStart(2, "0")}`,
+      start: localInstant(year, month, date, hour, timeZone),
+    }));
+  });
 }
 
 function normalizeRevenueTrend(
   points: Array<{ date: string; value: number }>,
-  from: Date,
-  bucketCount: number,
+  days: readonly string[],
 ) {
   const valuesByDate = new Map(
     points.map((point) => [point.date, point.value]),
   );
-  const start = Date.UTC(
-    from.getUTCFullYear(),
-    from.getUTCMonth(),
-    from.getUTCDate(),
-  );
-  const trend: Array<{ date: string; value: number }> = [];
-
-  for (let index = 0; index < bucketCount; index += 1) {
-    const time = start + index * DAY_MS;
-    const date = new Date(time).toISOString().slice(0, 10);
-    trend.push({ date, value: valuesByDate.get(date) ?? 0 });
-  }
-
-  return trend;
+  return days.map((date) => ({ date, value: valuesByDate.get(date) ?? 0 }));
 }
 
 /**
@@ -375,6 +397,10 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
   ) {
     const scopeInfo = await resolveCoursesInScope(actor, query.courseId);
     const range = resolveDateRange(query);
+    const timeZone =
+      (query.timeZone &&
+        (await resolveSupportedTimeZone(database, query.timeZone))) ||
+      "UTC";
     const courseIdFilter: string | string[] | undefined =
       scopeInfo.isPlatformWide
         ? undefined
@@ -384,7 +410,14 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
     const isEmpty =
       !scopeInfo.isPlatformWide && scopeInfo.courseIds.length === 0;
     const scope = await orderService.getAcademyScope();
-    return { ...scopeInfo, ...range, courseIdFilter, isEmpty, scope };
+    return {
+      ...scopeInfo,
+      ...range,
+      timeZone,
+      courseIdFilter,
+      isEmpty,
+      scope,
+    };
   }
 
   async function buildCoursePerformance(
@@ -458,25 +491,21 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
     });
   }
 
-  /** Every UTC day of the range, in order, a zero row where nothing happened. */
+  /** Every day of the range, in order, a zero row where nothing happened. */
   function fillDays<T extends { date: string }>(
     points: T[],
-    from: Date,
-    to: Date,
+    { from, to, timeZone }: { from: Date; to: Date; timeZone: string },
     empty: (date: string) => T,
   ): T[] {
     const byDate = new Map(points.map((point) => [point.date, point]));
-    const start = Date.UTC(
-      from.getUTCFullYear(),
-      from.getUTCMonth(),
-      from.getUTCDate(),
+    const first = localDateInZone(from, timeZone);
+    // `to` is the end of the last day, or a moment in it.
+    const last = localDateInZone(new Date(to.getTime() - 1), timeZone);
+    const count =
+      Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1;
+    return daysUntil(last, count).map(
+      (date) => byDate.get(date) ?? empty(date),
     );
-    const filled: T[] = [];
-    for (let time = start; time < to.getTime(); time += DAY_MS) {
-      const date = new Date(time).toISOString().slice(0, 10);
-      filled.push(byDate.get(date) ?? empty(date));
-    }
-    return filled;
   }
 
   const emptyDailyOrders = (date: string) => ({
@@ -565,6 +594,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         courseId: courseIdFilter,
         from,
         to,
+        timeZone: context.timeZone,
       }),
     ]);
 
@@ -580,6 +610,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         from,
         to,
         currency,
+        timeZone: context.timeZone,
       }),
       buildCoursePerformance(
         scope,
@@ -606,8 +637,8 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           progressCompletionCurrent.completionRate,
           progressCompletionPrev.completionRate,
         ),
-        dailyOrders: fillDays(dailyOrders, from, to, emptyDailyOrders),
-        dailyEnrollments: fillDays(dailyEnrollments, from, to, emptyTrendPoint),
+        dailyOrders: fillDays(dailyOrders, context, emptyDailyOrders),
+        dailyEnrollments: fillDays(dailyEnrollments, context, emptyTrendPoint),
         coursePerformance,
       },
     };
@@ -668,7 +699,10 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         to: prevTo,
         currency,
       }),
-      analyticsRepo.getDailyOrderSeries(database, scope, window),
+      analyticsRepo.getDailyOrderSeries(database, scope, {
+        ...window,
+        timeZone: context.timeZone,
+      }),
       analyticsRepo.getRevenueByProduct(database, scope, {
         ...window,
         limit: TOP_PRODUCTS_LIMIT,
@@ -707,7 +741,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           paid: funnelCurrent.paid,
           refunded: funnelCurrent.refunded,
         },
-        daily: fillDays(daily, from, to, emptyDailyOrders),
+        daily: fillDays(daily, context, emptyDailyOrders),
         byProduct,
         sources,
         paymentMethods,
@@ -778,6 +812,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         courseId: courseIdFilter,
         from,
         to,
+        timeZone: context.timeZone,
       }),
       analyticsRepo.getContentInsights(database, {
         courseId: courseIdFilter,
@@ -834,7 +869,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           hours(snapshotPrev.videoSeconds),
         ),
         quizAttempts: kpi(quizzesCurrent.attempts, quizzesPrev.attempts),
-        dailyEnrollments: fillDays(dailyEnrollments, from, to, emptyTrendPoint),
+        dailyEnrollments: fillDays(dailyEnrollments, context, emptyTrendPoint),
         topCourses: targetIds.map((courseId) => {
           const progress = progressByCourse.get(courseId);
           const counts = countsByCourse.get(courseId);
@@ -870,9 +905,14 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
   async function buildRevenueOverview(
     scope: OrderScope,
     range: DashboardRange,
+    now: Date,
+    timeZone: string,
   ) {
-    const { from, to, prevFrom, prevTo, days } =
-      resolveDashboardRevenueRange(range);
+    const { from, to, prevFrom, prevTo, days } = resolveDashboardRevenueRange(
+      range,
+      now,
+      timeZone,
+    );
     const current = await orderService.getRawStatsForCourses(scope, {
       from,
       toExclusive: to,
@@ -896,6 +936,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         from,
         toExclusive: to,
         currency: current.currency,
+        timeZone,
       }),
     ]);
 
@@ -907,7 +948,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
 
     return {
       currency: current.currency,
-      trend: normalizeRevenueTrend(trend, from, days),
+      trend: normalizeRevenueTrend(trend, days),
       grossSales: kpi(current.grossPaid, previous.grossPaid),
       netRevenue: kpi(currentNetRevenue, previousNetRevenue),
       orders: kpi(currentFunnel.paid, previousFunnel.paid),
@@ -932,16 +973,17 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         enrollmentService.getEnrollmentActivityBuckets({
           from: window.from,
           to: window.to,
+          timeZone: window.timeZone,
         }),
       ]);
 
     const activityByStart = new Map(
-      activityRows.map((row) => [row.start.toISOString(), row.value]),
+      activityRows.map((row) => [row.localStart, row.value]),
     );
-    const buckets = createEnrollmentActivityBucketStarts(window.from).map(
-      (start) => ({
+    const buckets = createEnrollmentActivityBuckets(window).map(
+      ({ localStart, start }) => ({
         start: start.toISOString(),
-        value: activityByStart.get(start.toISOString()) ?? 0,
+        value: activityByStart.get(localStart) ?? 0,
       }),
     );
 
@@ -967,7 +1009,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
    */
   async function buildDashboard(
     actor: AnalyticsActor,
-    range: DashboardRange = "30d",
+    { range, timeZone }: DashboardQuery,
   ): Promise<DashboardSummaryResponse> {
     const held = await academyAnalytics(actor);
     if (!held.overview && !held.revenue) {
@@ -983,7 +1025,11 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         ),
       };
     }
-    const full = await buildAcademyDashboard(actor, range);
+    const full = await buildAcademyDashboard(
+      actor,
+      range,
+      (await resolveSupportedTimeZone(database, timeZone)) ?? "UTC",
+    );
     return held.revenue
       ? full
       : { ...full, revenue: null, revenueOverview: null };
@@ -992,10 +1038,13 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
   async function buildAcademyDashboard(
     actor: AnalyticsActor,
     range: DashboardRange,
+    timeZone: string,
   ): Promise<DashboardSummaryResponse> {
     const dashboardNow = new Date();
-    const enrollmentActivityWindow =
-      resolveEnrollmentActivityWindow(dashboardNow);
+    const enrollmentActivityWindow = resolveEnrollmentActivityWindow(
+      dashboardNow,
+      timeZone,
+    );
     const dashboardCourses = await resolveDashboardCourses(actor);
     const scope = await orderService.getAcademyScope();
     const {
@@ -1006,7 +1055,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       activeCurrentFrom,
       activePreviousFrom,
       activePreviousTo,
-    } = resolveDashboardDateRanges(dashboardNow);
+    } = resolveDashboardDateRanges(dashboardNow, timeZone);
 
     const [currentRevenue, revenueOverview, learningActivity, yourCourses] =
       await Promise.all([
@@ -1014,7 +1063,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           from: currentMonthFrom,
           to: now,
         }),
-        buildRevenueOverview(scope, range),
+        buildRevenueOverview(scope, range, dashboardNow, timeZone),
         buildLearningActivity(enrollmentActivityWindow),
         buildYourCourses(dashboardCourses),
       ]);
@@ -1174,6 +1223,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       query.courseId ?? "",
       query.from?.toISOString() ?? "",
       query.to?.toISOString() ?? "",
+      query.timeZone ?? "",
     ].join("|");
   }
 
@@ -1194,11 +1244,11 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       cachedResponse(actor, tabKey("courses", actor, query), () =>
         buildCourses(actor, query),
       ),
-    dashboard: (actor: AnalyticsActor, range: DashboardRange = "30d") =>
+    dashboard: (actor: AnalyticsActor, query: DashboardQuery) =>
       cachedResponse(
         actor,
-        ["dashboard", actorKey(actor), range].join("|"),
-        () => buildDashboard(actor, range),
+        ["dashboard", actorKey(actor), query.range, query.timeZone].join("|"),
+        () => buildDashboard(actor, query),
       ),
   };
 }
