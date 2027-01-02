@@ -592,14 +592,35 @@ export interface MarketingConsent {
   at: Date;
 }
 
-/** Records who agreed to offers, and who wants no more. The last one counts. */
+/**
+ * What a choice that waited must pass to count: it is not older than the one
+ * we have. Part of the write itself, so that a choice saved in the same
+ * moment is seen. Meta gives whole seconds, so in the same second as a choice
+ * in settings nobody knows which came first: then a stop counts, a yes not.
+ */
+const NOT_OLDER = sql<boolean>`
+  coalesce(excluded.marketing_opted_in_at, excluded.marketing_opted_out_at) >=
+  case when excluded.marketing_opted_out_at is null
+    then coalesce(greatest(whatsapp_contacts.marketing_opted_in_at,
+      whatsapp_contacts.marketing_opted_out_at), '-infinity')
+    else coalesce(date_trunc('second', greatest(
+      whatsapp_contacts.marketing_opted_in_at,
+      whatsapp_contacts.marketing_opted_out_at)), '-infinity')
+  end`;
+
+/**
+ * Records who agreed to offers, and who wants no more. The last one counts:
+ * the one that arrives last, or with `waited` (choices read late, when their
+ * account is deleted) the one that was said last.
+ */
 export async function setMarketingConsents(
   database: Executor,
   consents: readonly MarketingConsent[],
+  { waited = false } = {},
 ): Promise<void> {
   const last = new Map(consents.map((consent) => [consent.phoneNo, consent]));
   if (!last.size) return;
-  await database
+  const written = await database
     .insertInto("whatsapp_contacts")
     .values(
       sortedByPhone(last.values()).map(({ phoneNo, agreed, at }) => ({
@@ -612,17 +633,22 @@ export async function setMarketingConsents(
         marketing_opted_out_at: agreed ? null : at,
       })),
     )
-    .onConflict((conflict) =>
-      conflict.column("phone_no").doUpdateSet({
+    .onConflict((conflict) => {
+      const update = conflict.column("phone_no").doUpdateSet({
         marketing_opted_in_at: sql<Date | null>`excluded.marketing_opted_in_at`,
         marketing_opted_out_at: sql<Date | null>`excluded.marketing_opted_out_at`,
         updated_at: new Date(),
-      }),
-    )
+      });
+      return waited ? update.where(NOT_OLDER) : update;
+    })
+    .returning("phone_no")
     .execute();
   await forgetWhatsAppStops(
     database,
-    [...last.values()].flatMap((one) => (one.agreed ? [one.phoneNo] : [])),
+    written.flatMap(({ phone_no }) => {
+      const one = last.get(phone_no);
+      return one?.agreed ? [one] : [];
+    }),
   );
 }
 
@@ -673,27 +699,7 @@ export async function resumeMarketing(
     ) as e(phone_no, at)
     where c.phone_no = e.phone_no and c.marketing_opted_out_at <= e.at
   `.execute(database);
-  await forgetWhatsAppStops(
-    database,
-    resumed.map((person) => person.phoneNo),
-  );
-}
-
-/** When this number last said yes or no to offers. */
-export async function lastChoiceAt(
-  database: Executor,
-  phoneNo: string,
-): Promise<Date | null> {
-  const row = await database
-    .selectFrom("whatsapp_contacts")
-    .select(
-      sql<Date | null>`greatest(marketing_opted_in_at, marketing_opted_out_at)`.as(
-        "at",
-      ),
-    )
-    .where("phone_no", "=", phoneNo)
-    .executeTakeFirst();
-  return row?.at ?? null;
+  await forgetWhatsAppStops(database, resumed);
 }
 
 /** The account's verified mobile number, and whether it takes offers. */

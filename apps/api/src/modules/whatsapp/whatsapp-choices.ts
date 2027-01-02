@@ -94,12 +94,10 @@ export async function settleWaitingChoices(
     messages: theirs(changes.flatMap((change) => change.messages)),
     preferences: theirs(ours(payloads.flatMap(readPreferences))),
   });
-  const last = await whatsappRepository.lastChoiceAt(trx, phoneNo);
-  // Meta gives whole seconds.
-  const since = last ? Math.floor(last.getTime() / 1000) * 1000 : 0;
   await whatsappRepository.setMarketingConsents(
     trx,
-    decided.filter((one) => one.phoneNo === phoneNo && +one.at >= since),
+    decided.filter((one) => one.phoneNo === phoneNo),
+    { waited: true },
   );
   await whatsappRepository.resumeMarketing(trx, resumed);
 }
