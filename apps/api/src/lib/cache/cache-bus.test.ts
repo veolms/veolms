@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { setTimeout as sleep } from "node:timers/promises";
-import { test } from "node:test";
+import {
+  setImmediate as nextTurn,
+  setTimeout as sleep,
+} from "node:timers/promises";
+import { test, type TestContext } from "node:test";
 
 import {
   CACHE_INVALIDATION_CHANNEL,
@@ -13,7 +16,14 @@ import {
   startCacheBus,
 } from "@veolms/api-core";
 import { createDatabase } from "@veolms/database";
-import { sql } from "kysely";
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  sql,
+} from "kysely";
 import pg from "pg";
 
 await test("tags are split across payloads that fit NOTIFY's limit, and read back", () => {
@@ -44,6 +54,103 @@ await test("a payload that is not an invalidation is ignored", () => {
   ]) {
     assert.equal(decodeInvalidation(payload), null);
   }
+});
+
+/**
+ * The bus without a database: the listening connection answers as told, and
+ * publishing fails while `failing` is set. Only `setTimeout` is mocked.
+ */
+function fakeBus(t: TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const connection = { checks: 0, dead: false };
+  t.mock.method(pg.Client.prototype, "connect", async () => {});
+  t.mock.method(pg.Client.prototype, "end", async () => {});
+  t.mock.method(pg.Client.prototype, "query", async (query: string) => {
+    if (query !== "select 1") return;
+    connection.checks += 1;
+    if (connection.dead) await new Promise(() => {});
+  });
+
+  const publisher = { attempts: 0, failing: false };
+  class Driver extends DummyDriver {
+    override async acquireConnection() {
+      return {
+        async executeQuery<R>() {
+          publisher.attempts += 1;
+          if (publisher.failing) throw new Error("database hiccup");
+          return { rows: [] as R[] };
+        },
+        async *streamQuery() {},
+      };
+    }
+  }
+  const database = new Kysely<unknown>({
+    dialect: {
+      createDriver: () => new Driver(),
+      createAdapter: () => new PostgresAdapter(),
+      createIntrospector: (db) => new PostgresIntrospector(db),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+
+  const errors: string[] = [];
+  const bus = startCacheBus({
+    connectionString: "postgres://unused",
+    database,
+    logger: {
+      info() {},
+      warn() {},
+      error: (_object, message) => errors.push(message),
+    },
+  });
+  t.after(() => bus.stop());
+
+  /** Lets `ms` pass, then whatever it started run. */
+  const pass = async (ms = 0) => {
+    t.mock.timers.tick(ms);
+    await nextTurn();
+  };
+  return { bus, connection, publisher, errors, pass };
+}
+
+await test("a connection that stops answering is given up within 15 s, then replaced", async (t) => {
+  let now = performance.now();
+  t.mock.method(performance, "now", () => now);
+  const { bus, connection, pass } = fakeBus(t);
+  const cache = createCache<string>({ name: "test.bus-dead", ttlMs: 300_000 });
+  t.after(() => cache.dispose());
+  await pass();
+  assert.equal(bus.isListening(), true);
+
+  await pass(10_000);
+  await pass(10_000);
+  assert.equal(connection.checks, 2);
+  assert.equal(bus.isListening(), true);
+
+  await cache.fetch("key", async () => "value");
+  now += 60_000;
+  assert.ok(cache.get("key"), "served past 30 s while listening");
+
+  connection.dead = true;
+  await pass(10_000);
+  await pass(4_999);
+  assert.equal(bus.isListening(), true);
+  assert.equal(connection.checks, 3, "never two checks at once");
+  await pass(1);
+  assert.equal(bus.isListening(), false);
+  assert.equal(cache.get("key"), undefined, "the 30 s limit is back");
+
+  connection.dead = false;
+  await cache.fetch("key", async () => "value");
+  await pass(1_000);
+  assert.equal(bus.isListening(), true);
+  assert.equal(cache.get("key"), undefined, "cleared on reconnect");
+  await pass(10_000);
+  assert.equal(connection.checks, 4, "one check per connection");
+
+  await bus.stop();
+  await pass(60_000);
+  assert.equal(connection.checks, 4);
 });
 
 /**
@@ -104,11 +211,13 @@ await test(
 await test(
   "after losing its connection the bus reconnects and clears what it may have missed",
   { skip: !databaseUrl },
-  async () => {
+  async (t) => {
+    let now = performance.now();
+    t.mock.method(performance, "now", () => now);
     const database = createDatabase(databaseUrl!, { max: 2 });
     const cache = createCache<string>({
       name: "test.bus-reconnect",
-      ttlMs: 60_000,
+      ttlMs: 300_000,
     });
     const bus = startCacheBus({
       connectionString: databaseUrl!,
@@ -118,12 +227,16 @@ await test(
     try {
       await until(() => bus.isListening());
       await cache.fetch("key", async () => "value");
+      now += 60_000;
+      assert.ok(cache.get("key"), "served past 30 s while listening");
 
       await sql`
       select pg_terminate_backend(pid) from pg_stat_activity
       where application_name = 'veolms-cache-bus' and pid <> pg_backend_pid()
     `.execute(database);
       await until(() => !bus.isListening());
+      assert.equal(cache.get("key"), undefined, "the 30 s limit is back");
+      await cache.fetch("key", async () => "value");
       await until(() => bus.isListening(), 10_000);
       assert.equal(cache.get("key"), undefined);
     } finally {
