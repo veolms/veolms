@@ -118,6 +118,7 @@
       ],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/127-back-from-a-linked-note.spec.ts",
         "apps/web/tests/journeys/97-comment-edit-files.spec.ts",
         "apps/web/tests/journeys/98-mention-usernames.spec.ts",
         "apps/web/tests/journeys/99-discussion-panel-off-list.spec.ts",
