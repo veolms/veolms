@@ -51,7 +51,12 @@ export function useLiveNotice() {
   } | null>(null);
   useEffect(() => {
     if (!notice) return undefined;
-    const timer = window.setTimeout(() => setNotice(null), 8000);
+    const timer = window.setTimeout(
+      // Only its own: due just as the next one was said and not yet drawn,
+      // it would take that one away unseen.
+      () => setNotice((current) => (current === notice ? null : current)),
+      8000,
+    );
     return () => window.clearTimeout(timer);
   }, [notice]);
   const say = useCallback<SayDone>(
