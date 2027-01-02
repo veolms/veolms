@@ -57,6 +57,8 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+import type { EmiPartCount } from "../../course-editor/pricingState";
+
 /** What the "Linked courses" row says while closed. */
 function useLinkedSummary(courseId: string | null, reads: boolean): string {
   const query = useLinkedCourses(courseId, { enabled: reads });
@@ -91,6 +93,9 @@ export function MoreWaysToSell({
   linkedOnly,
   onLinkedOnlyChange,
   linkedOnlyStatus,
+  emiParts,
+  onEmiPartsChange,
+  emiStatus,
   readsSellRows = true,
   couponsHref,
 }: {
@@ -99,6 +104,10 @@ export function MoreWaysToSell({
   onLinkedOnlyChange: (checked: boolean) => void;
   /** "Save failed" beside "Linked course only" when its save failed. */
   linkedOnlyStatus?: ReactNode;
+  emiParts: EmiPartCount;
+  onEmiPartsChange: (emiParts: EmiPartCount) => void;
+  /** "Save failed" beside "EMI" when its save failed. */
+  emiStatus?: ReactNode;
   /**
    * The person may change this course's price: only then are its linked
    * courses and partial access read (they answer 403 otherwise).
@@ -112,8 +121,6 @@ export function MoreWaysToSell({
 }) {
   const linkedSummary = useLinkedSummary(courseId, readsSellRows);
   const partialSummary = usePartialSummary(courseId, readsSellRows);
-  // TEST DATA: not saved yet.
-  const [emi, setEmi] = useState<"off" | "2" | "3">("3");
   return (
     <section
       aria-labelledby="more-ways-to-sell"
@@ -147,12 +154,15 @@ export function MoreWaysToSell({
         colour="green"
         icon={CalendarDots}
         name="EMI"
+        status={emiStatus}
         line="No interest. Each EMI opens its share of the lessons."
       >
         <ChoiceButtons
           label="EMI"
-          value={emi}
-          onChange={setEmi}
+          value={emiParts === 0 ? "off" : emiParts === 2 ? "2" : "3"}
+          onChange={(value) =>
+            onEmiPartsChange(value === "2" ? 2 : value === "3" ? 3 : 0)
+          }
           options={[
             { value: "off", label: "Off" },
             { value: "2", label: "2 EMIs" },
