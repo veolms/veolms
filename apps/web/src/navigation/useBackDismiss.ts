@@ -35,6 +35,15 @@ let closingStepPending = false;
 let stopWatchingClosingStep = () => {};
 const heldEntryIds = new Set<string>();
 
+/**
+ * The router lets a stopped Back happen and takes it back by a step forward,
+ * which arrives later. An entry pushed before that cancels it, and the page
+ * that stayed on the screen has lost its address.
+ */
+let undoingStep = false;
+/** The entry that step forward leads to: the page on the screen. */
+let undoneIndex = -1;
+
 const getOverlayHistoryEntryId = (state: unknown) => {
   if (typeof state !== "object" || state === null) return null;
 
@@ -155,6 +164,31 @@ export const handAddressDownFromLayers = () => {
   // On `history` itself: the router and the pages write to it directly.
   const replaceState = history.replaceState.bind(history);
   const pushState = history.pushState.bind(history);
+  const go = history.go.bind(history);
+  history.go = (delta) => {
+    // Called while a step arrives: the router's undoing, not a move of a page.
+    if (!delta || window.event?.type !== "popstate") {
+      go(delta);
+      return;
+    }
+    if (!undoingStep) waitForUndoneStep(getHistoryIndex() + delta);
+    // One more Back came before that step: the router counts from there, and
+    // would step on, away from the page on the screen.
+    const steps = undoneIndex - getHistoryIndex() || delta;
+    // With one more Back still on its way `go` counts from where that leads,
+    // and ends on this same entry. A step to the entry itself does not.
+    const { navigation } = window;
+    const entry =
+      navigation?.entries()[(navigation.currentEntry?.index ?? -1) + steps];
+    if (!entry) {
+      go(steps);
+      return;
+    }
+    const { committed, finished } = navigation.traverseTo(entry.key);
+    // Cut off by the next step: nothing to do.
+    committed?.catch(() => {});
+    finished?.catch(() => {});
+  };
   history.pushState = (...entry) => {
     pushState(...entry);
     noteItemStep();
@@ -228,7 +262,8 @@ const pushLayerEntry = (entryId: string) => {
 
 const addHeldEntries = () => {
   // An old entry still to be skipped means one more step back: wait for it.
-  if (closingStepPending || staleEntryCleanupFrame !== null) return;
+  if (closingStepPending || undoingStep || staleEntryCleanupFrame !== null)
+    return;
   for (const entryId of heldEntryIds)
     if (activeLayers.has(entryId)) pushLayerEntry(entryId);
   heldEntryIds.clear();
@@ -238,6 +273,23 @@ const endClosingStep = () => {
   closingStepPending = false;
   stopWatchingClosingStep();
   addHeldEntries();
+};
+
+const waitForUndoneStep = (index: number) => {
+  undoingStep = true;
+  undoneIndex = index;
+  const onPopState = () => {
+    if (getHistoryIndex() === index) finish();
+  };
+  const finish = () => {
+    window.removeEventListener("popstate", onPopState);
+    stopWatching();
+    undoingStep = false;
+    addHeldEntries();
+    scheduleActiveLayerRestoration();
+  };
+  window.addEventListener("popstate", onPopState);
+  const stopWatching = ifStepIsLost(finish);
 };
 
 const stepBackOverEntry = () => {
@@ -254,6 +306,8 @@ const scheduleStaleEntryCleanup = () => {
 
   staleEntryCleanupFrame = window.requestAnimationFrame(() => {
     staleEntryCleanupFrame = null;
+    // The entry is only passed by: the step forward leaves it again.
+    if (undoingStep) return;
     const entryId = getOverlayHistoryEntryId(window.history.state);
     currentHistoryEntryId = entryId;
     if (entryId !== null && !activeLayers.has(entryId)) stepBackOverEntry();
@@ -287,21 +341,26 @@ const layerHistoryState = (historyState: object, entryId: string) => {
   };
 };
 
+const restoreActiveLayer = () => {
+  if (undoingStep) return;
+  const topmostLayer = getTopmostActiveLayer();
+  if (!topmostLayer) return;
+
+  const [entryId] = topmostLayer;
+  const browserEntryId = getOverlayHistoryEntryId(window.history.state);
+  currentHistoryEntryId = browserEntryId;
+  if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
+
+  pushLayerEntry(entryId);
+};
+
 /** Gives the topmost open layer its Back entry again, if it lost it. */
 export const scheduleActiveLayerRestoration = () => {
   if (activeLayerRestorationFrame !== null) return;
 
   activeLayerRestorationFrame = window.requestAnimationFrame(() => {
     activeLayerRestorationFrame = null;
-    const topmostLayer = getTopmostActiveLayer();
-    if (!topmostLayer) return;
-
-    const [entryId] = topmostLayer;
-    const browserEntryId = getOverlayHistoryEntryId(window.history.state);
-    currentHistoryEntryId = browserEntryId;
-    if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
-
-    pushLayerEntry(entryId);
+    restoreActiveLayer();
   });
 };
 
@@ -323,8 +382,9 @@ const handlePopState = (event: PopStateEvent) => {
       ];
       if (topmostLayer.dismiss() === false) {
         // Back may have landed on a lower layer's entry, or on a closed
-        // one's: the layer that stays takes its own again either way.
-        if (!itemLeft) scheduleActiveLayerRestoration();
+        // one's: the layer that stays takes its own again either way. At once:
+        // a second quick Back would take the entry under it, the page's own.
+        if (!itemLeft) restoreActiveLayer();
         return;
       }
       activeLayers.delete(topmostEntryId);
@@ -355,7 +415,7 @@ const registerBackDismissLayer = (entryId: string, layer: BackDismissLayer) => {
   ensureHistoryListener();
   activeLayers.set(entryId, layer);
 
-  if (closingStepPending) heldEntryIds.add(entryId);
+  if (closingStepPending || undoingStep) heldEntryIds.add(entryId);
   else pushLayerEntry(entryId);
 };
 
@@ -468,7 +528,8 @@ const stepBack = (then: () => void) => {
  * it: `showList` puts the list in its place.
  */
 export function closeItemStep(showList: () => void): void {
-  if (afterClosing && !slidingAway) return;
+  // Asked about already: the question comes when the item has its entry again.
+  if (undoingStep || (afterClosing && !slidingAway)) return;
   const waiting = slidingAway ?? [];
   slidingAway = null;
   afterClosing = waiting;
@@ -546,7 +607,8 @@ export function createBackLayer(onDismiss: () => unknown) {
       activeLayers.delete(leaving);
       // Held, it has no entry to step over: only the step under way has to
       // end before `afterDismiss` may navigate.
-      const held = heldEntryIds.delete(leaving) && closingStepPending;
+      const held =
+        heldEntryIds.delete(leaving) && (closingStepPending || undoingStep);
       onDismiss();
 
       if (!held && getOverlayHistoryEntryId(window.history.state) !== leaving) {

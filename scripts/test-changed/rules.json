@@ -604,6 +604,7 @@
       ],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
         "apps/web/tests/journeys/72-back-then-stay.spec.ts",
         "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",

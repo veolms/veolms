@@ -485,6 +485,20 @@ test("the lock keeps every touch out until it is opened", async ({
   await expect(button(page, "Hide the files")).toHaveCount(0);
   await page.goBack();
   await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  // Pressed again as each one arrives, before the page has drawn anything.
+  const chat = page.url();
+  await page.evaluate(() => {
+    let more = 3;
+    const again = () => {
+      if (more-- > 0) history.back();
+      else window.removeEventListener("popstate", again);
+    };
+    window.addEventListener("popstate", again);
+    history.back();
+  });
+  await page.waitForTimeout(1_000);
+  expect(page.url()).toBe(chat);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
 
   await expect(async () => {
     await page.touchscreen.tap(422, 195);
