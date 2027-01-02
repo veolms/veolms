@@ -364,6 +364,9 @@ export function createTaAccountsService({
         await repository.deleteTaAccount(trx, userId);
         await repository.closeAccount(trx, userId);
       });
+      // Before anything that can fail: the account and its roles are gone
+      // already, and a cached sign-in would still have both.
+      evictCachedUserSessions(userId);
       await endSessions(userId);
       await audit(userId, "ta.removed", meta, {
         mainUserId: row.main_user_id,

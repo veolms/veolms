@@ -1,7 +1,9 @@
+import { withPrimary } from "@veolms/database";
 import { LRUCache } from "lru-cache";
 
 import { ALL_CACHE_TAG } from "./tags.ts";
 import {
+  cachesHearOthers,
   isCachingEnabled,
   registerCache,
   unregisterCache,
@@ -11,7 +13,10 @@ import {
 export interface CacheOptions<V> {
   /** Unique in the process; names the cache in metrics and logs. */
   name: string;
-  /** How long an entry is served. 0 turns this cache off. */
+  /**
+   * How long an entry is served. 0 turns this cache off. While the process
+   * does not hear other processes, no more than `UNSYNCED_TTL_MS`.
+   */
   ttlMs: number;
   /**
    * Upper bound on the memory the entries take (approximately: see
@@ -90,6 +95,8 @@ export interface Cache<V> {
 interface Entry<V> {
   value: V;
   tags: readonly string[];
+  /** `performance.now()` when stored: a clock that never steps back. */
+  storedAt: number;
 }
 
 interface Load<V> {
@@ -98,6 +105,14 @@ interface Load<V> {
   tags: ReadonlySet<string> | null;
   stale: boolean;
 }
+
+/**
+ * The longest an entry is served while this process does not hear the others
+ * (bus off, not connected yet, or connection lost), whatever its cache's TTL:
+ * a sign-out or role change made elsewhere would not reach it. Long TTLs
+ * only count while the cache bus is listening.
+ */
+export const UNSYNCED_TTL_MS = 30_000;
 
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
 const DEFAULT_MAX_ENTRIES = 10_000;
@@ -162,7 +177,21 @@ export function createCache<V>(options: CacheOptions<V>): Cache<V> {
   }
 
   function store(key: string, value: V, tags: readonly string[]): void {
-    lru.set(key, { value, tags });
+    lru.set(key, { value, tags, storedAt: performance.now() });
+  }
+
+  /** The entry under `key`, unless it is too old to serve unheard. */
+  function read(key: string): Entry<V> | undefined {
+    const entry = lru.get(key);
+    if (
+      entry &&
+      !cachesHearOthers() &&
+      performance.now() - entry.storedAt > UNSYNCED_TTL_MS
+    ) {
+      lru.delete(key);
+      return undefined;
+    }
+    return entry;
   }
 
   async function fetch(
@@ -172,7 +201,7 @@ export function createCache<V>(options: CacheOptions<V>): Cache<V> {
   ): Promise<V> {
     if (!active()) return await load();
 
-    const cached = lru.get(key);
+    const cached = read(key);
     if (cached) {
       counters.hits += 1;
       return cached.value;
@@ -191,7 +220,9 @@ export function createCache<V>(options: CacheOptions<V>): Cache<V> {
     } as Load<V>;
     current.promise = (async () => {
       try {
-        const value = await load();
+        // On the boss: this server's database copy may be behind, and what was
+        // just cleared would be read back old and kept for the whole TTL.
+        const value = await withPrimary(load);
         const allTags = tagsOf ? [...tags, ...tagsOf(value)] : tags;
         counters.loads += 1;
         if (current.stale || !active()) counters.discardedLoads += 1;
@@ -243,7 +274,7 @@ export function createCache<V>(options: CacheOptions<V>): Cache<V> {
     fetch,
     get(key) {
       if (!active()) return undefined;
-      const entry = lru.get(key);
+      const entry = read(key);
       if (entry) counters.hits += 1;
       else counters.misses += 1;
       return entry ? { value: entry.value } : undefined;

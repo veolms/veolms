@@ -23,6 +23,7 @@ import {
   configureCaches,
   invalidateCache,
   startCacheBus,
+  waitForCacheBroadcasts,
   type CacheBus,
 } from "./cache/index.ts";
 import {
@@ -196,6 +197,9 @@ export async function createVeoLMSApi<
     if (change) invalidateCache(cacheTagsForSiteContentChange(change));
     return payload;
   });
+
+  // After the hook above, so what it cleared is waited for too.
+  app.addHook("onSend", waitForCacheBroadcasts);
 
   // Other processes are told about changes only while this one serves
   // requests: an app built for tests (`inject`) never listens, so it opens
