@@ -161,6 +161,11 @@ function daysIn(text: string, today: string): Found[] {
   return found;
 }
 
+const ALSO_A_DAY = new RegExp(
+  String.raw`\b(?:(?:next|this|last|every|each)\s+)?(?:${WEEKDAYS.join("|")}|mon|tues?|wed|thu(?:rs?)?|fri|sat)\b|\b(?:noon|midnight)\b`,
+  "gi",
+);
+
 /**
  * Whether the words are a day or a time and nothing else ("tomorrow",
  * "5 Jan", "next Monday at 5 pm"): such words are nobody's name. A month
@@ -176,6 +181,9 @@ export function isOnlyDayOrTime(text: string): boolean {
   )) {
     rest = `${rest.slice(0, at)} ${rest.slice(end)}`;
   }
+  // Days the due-day reader leaves out on purpose ("last Monday" is no due
+  // day) or does not know ("Fri", "noon"). "Sun" alone is a person's name.
+  rest = rest.replace(ALSO_A_DAY, " ");
   rest = rest.replace(
     /\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock|baje)(?![\p{L}\p{N}])|\b\d{1,2}:\d{2}\b/giu,
     " ",

@@ -1002,6 +1002,9 @@ await test("several matches are offered, none is asked for, missing words are as
     "January 5th",
     "next Monday",
     "5 pm",
+    "last Monday",
+    "Fri",
+    "noon",
   ]) {
     const [again] = await turn(admin, room, day);
     assert.equal(again!.question?.text, WHO, day);
