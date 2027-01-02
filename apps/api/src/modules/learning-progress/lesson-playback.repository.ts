@@ -43,6 +43,27 @@ export async function upsertLessonPlayback(
   `.execute(database);
 }
 
+/**
+ * How many different lessons an account was given the video of in the last
+ * hour and the last day. A lesson has one row, so each counts once.
+ */
+export async function countLessonsOpened(
+  database: DatabaseExecutor,
+  userId: string,
+): Promise<{ hour: number; day: number }> {
+  const result = await sql<{ hour: number; day: number }>`
+    select
+      (count(*) filter (where last_at > now() - interval '1 hour'))::int
+        as hour,
+      count(*)::int as day
+    from lesson_playback_records
+    where user_id = ${userId}::uuid
+      and opens > 0
+      and last_at > now() - interval '1 day'
+  `.execute(database);
+  return result.rows[0] ?? { hour: 0, day: 0 };
+}
+
 export interface CourseWatchEvidence {
   /** The finished lessons that have a video of a known length. */
   finishedVideoLessons: number;
