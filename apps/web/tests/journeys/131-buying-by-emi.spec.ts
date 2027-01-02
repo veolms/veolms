@@ -33,6 +33,7 @@ test("a learner buys a course by EMI: each payment opens the next part", async (
   await pricing.getByRole("button", { name: /^Pay with 3 EMIs/u }).click();
   const offer = page.getByRole("dialog", { name: "Pay with 3 EMIs" });
   await expect(offer).toContainText("₹3,000");
+  await expect(offer).toContainText("Opens section 1 right away");
   await offer.getByRole("button", { name: "Pay ₹1,000 now" }).click();
   await expect(paymentWindow).toContainText("Amount: ₹1,000");
   await paymentWindow.getByRole("button", { name: "Pay" }).click();
