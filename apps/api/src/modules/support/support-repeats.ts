@@ -26,6 +26,13 @@ export function playerReportText(content: string): string | null {
 }
 
 /**
+ * The error's code in a player report, null in anything a person wrote.
+ * For a query: `content` is a column or a value.
+ */
+export const playerErrorCode = (content: unknown) =>
+  sql<string | null>`substring(${content} from ${PLAYER_REPORT}::text)`;
+
+/**
  * Tickets with the same key are one row: the same error in the same words
  * (the report's fifth line), student and lesson (its third),
  * and the same status, category, priority and helper, so that the row says
