@@ -1660,9 +1660,7 @@ export function createThreadsService(
         like.reaction_type ?? "like",
       ]),
     );
-    const numberByLesson = new Map(
-      lessonNumbers.map((row) => [row.id, row.lessonNumber]),
-    );
+    const placeByLesson = new Map(lessonNumbers.map((row) => [row.id, row]));
     const [marked, matchedReplies] = await Promise.all([
       addThreadMarks(db, response.items),
       searchMatchedReplies(db, response.items, query.search, {
@@ -1682,6 +1680,7 @@ export function createThreadsService(
         const top =
           topReactionsMap.get(item.id) ?? (item.likesCount > 0 ? ["like"] : []);
         const place = placeByThread.get(threadIdOf(item) ?? "");
+        const lesson = placeByLesson.get(item.lessonId ?? "");
         return {
           ...item,
           ...(matchedReplies.has(item.id)
@@ -1689,9 +1688,8 @@ export function createThreadsService(
             : {}),
           ...(likes ? { isLiked: isItemLiked, userReaction } : {}),
           topReactions: top,
-          lessonNumber: item.lessonId
-            ? (numberByLesson.get(item.lessonId) ?? null)
-            : null,
+          lessonNumber: lesson?.lessonNumber ?? null,
+          ...(lesson ? { courseSlug: lesson.courseSlug } : {}),
           // The lesson's name may give a hidden pattern away, so a row about
           // a question carries the problem's address instead.
           ...(place

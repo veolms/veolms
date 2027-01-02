@@ -364,6 +364,7 @@ export const workspaceDiscussionItemSchema = z.object({
   lessonNumber: z.number().int().positive().nullable().optional(),
   /** Set only on a row about a coding question: it opens that problem. */
   codingAssignmentId: z.uuid().optional(),
+  /** The course's name in addresses; missing when its lesson is not open. */
   courseSlug: z.string().optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   author: workspaceDiscussionAuthorSchema,

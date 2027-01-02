@@ -621,11 +621,12 @@ export interface ThreadsRepository {
   ): Promise<Array<{ thread_id: string | null }>>;
 
   /** Each lesson's number in its course, counted from 1 across all its
-   * sections in curriculum order (published lessons only). */
+   * sections in curriculum order (published lessons only), and the name its
+   * course has in addresses. */
   listLessonNumbers(
     db: DatabaseExecutor,
     lessonIds: readonly string[],
-  ): Promise<Array<{ id: string; lessonNumber: number }>>;
+  ): Promise<Array<{ id: string; lessonNumber: number; courseSlug: string }>>;
 
   /** Which of the threads are about a coding question, and where it is. */
   listQuestionThreadPlaces(
@@ -1717,11 +1718,17 @@ export function createThreadsRepository(): ThreadsRepository {
     },
 
     async listLessonNumbers(db, lessonIds) {
-      const result = await sql<{ id: string; lessonNumber: number }>`
-        select numbered.id, numbered.lesson_number::int as "lessonNumber"
+      const result = await sql<{
+        id: string;
+        lessonNumber: number;
+        courseSlug: string;
+      }>`
+        select numbered.id, numbered.lesson_number::int as "lessonNumber",
+          c.slug as "courseSlug"
         from (
           select
             l.id,
+            l.course_id,
             row_number() over (
               partition by l.course_id
               order by s.position, l.position, l.id
@@ -1736,6 +1743,7 @@ export function createThreadsRepository(): ThreadsRepository {
               where id in (${sql.join([...lessonIds])})
             )
         ) numbered
+        join courses c on c.id = numbered.course_id
         where numbered.id in (${sql.join([...lessonIds])})
       `.execute(db);
       return result.rows;
