@@ -2232,7 +2232,13 @@ export function LessonPlayerControls({
           onLockedChange={lockScreen}
           visible={visible}
           fullscreen={fullscreen}
-          className={`absolute! top-1.75 right-[calc(var(--player-fullscreen-edge)+3px)] z-40 ${FULLSCREEN_EDGE_CLASS}`}
+          // Lined up with the frame of the buttons beside it, which ends at
+          // the picture's own edge while the lessons are open there.
+          className={`absolute! z-40 ${
+            fullscreenCoursePanelVisible
+              ? "top-px right-0.75"
+              : `top-1.75 right-[calc(var(--player-fullscreen-edge)+3px)] ${FULLSCREEN_EDGE_CLASS}`
+          }`}
         />
       ) : null}
       <div
