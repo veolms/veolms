@@ -10,7 +10,8 @@
  *   pnpm --filter @veolms/api international-prices:fill
  *
  * It writes the database directly and tells every running API to clear what
- * it cached of these courses; refresh the static course pages and the CDN's
+ * it cached of these courses. An API with caches on but CACHE_BUS_ENABLED=false
+ * does not hear that: restart it. Refresh the static course pages and the CDN's
  * copies afterwards.
  */
 import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
