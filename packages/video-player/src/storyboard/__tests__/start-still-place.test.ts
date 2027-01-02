@@ -50,7 +50,8 @@ describe("the place of a lesson's still", () => {
       new ShakaVideoEngine({ runtimeLoader: shaka.runtimeLoader() }),
     );
     controller.activate();
-    void controller.attachMedia(new Media().asVideo());
+    const media = new Media();
+    void controller.attachMedia(media.asVideo());
     const places: number[] = [];
     const end = watchStartStill(
       controller,
@@ -66,7 +67,12 @@ describe("the place of a lesson's still", () => {
       end();
       await controller.destroy();
     };
-    return { controller, places, fail: (on: boolean) => (failing = on) };
+    return {
+      controller,
+      media,
+      places,
+      fail: (on: boolean) => (failing = on),
+    };
   }
 
   it("is the load's own before the source's", async () => {
@@ -85,6 +91,27 @@ describe("the place of a lesson's still", () => {
     const { controller, places } = await player();
     await controller.load({ source });
     assert.deepEqual(places, [437]);
+  });
+
+  it("is never the place where the lesson before stood frozen", async () => {
+    const { controller, media, places, fail } = await player();
+    await controller.load({ source: { ...source, id: "lesson-0" } });
+    Object.assign(media, { readyState: 4, currentTime: 300, duration: 900 });
+    media.paused = false;
+    media.dispatchEvent(new Event("playing"));
+    media.dispatchEvent(new Event("durationchange"));
+    media.dispatchEvent(new Event("timeupdate"));
+    assert.equal(controller.startPlace(), 300);
+    for (let waited = 0; waited < 3_000; waited += 50) {
+      if (controller.getSnapshot().media.frozen) break;
+      await sleep(50);
+    }
+    assert.equal(controller.getSnapshot().media.frozen, true);
+    places.length = 0;
+    fail(true);
+    await controller.load({ source }).catch(() => undefined);
+    // "Try again" starts there too.
+    assert.equal(controller.startPlace(), 437);
   });
 
   it("is not asked for when a lesson that failed is loaded again", async () => {

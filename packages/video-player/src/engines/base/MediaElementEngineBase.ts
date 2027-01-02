@@ -743,7 +743,6 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   }
 
   protected startLoading(source: VideoSource): void {
-    this.stopWatchingStrain();
     // A new load gets the whole time again.
     if (this.#loadTimeout !== null) clearTimeout(this.#loadTimeout);
     this.#loadTimeout = null;
@@ -768,6 +767,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       selectedAudioTrackId: null,
       selectedTextTrackId: null,
     });
+    // Now, not before: it may report a change, which would still stand where
+    // the lesson before stood.
+    this.stopWatchingStrain();
     this.awaitPicture();
     this.#events.emit("loadstart", { source });
   }
