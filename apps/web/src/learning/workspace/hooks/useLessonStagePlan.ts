@@ -14,8 +14,7 @@ import {
   getCachedVideoPlaybackBootstrap,
   getRefusedVideoPlaybackBootstrap,
   getVideoPlaybackBootstrap,
-  PLAYBACK_BOOTSTRAP_LIMIT_MS,
-  VideoPlaybackBootstrapError,
+  type VideoPlaybackBootstrapError,
 } from "../../videoPlaybackBootstrap";
 import {
   noVideoNoticeFor,
@@ -26,6 +25,7 @@ import {
   type LessonStagePlan,
 } from "../../lessonWithoutVideo";
 import {
+  mayPlayOnceOnline,
   toVideoPlaybackBootstrapError,
   videoPlaybackFailureNotice,
 } from "../../videoPlaybackFailure";
@@ -64,6 +64,7 @@ const EXPECTED_BOOTSTRAP_REFUSALS = new Set([
 ]);
 
 export interface UseLessonStagePlanArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   onUnlockCourse: () => void;
   onOpenLogin: () => void;
@@ -92,6 +93,8 @@ export interface UseLessonStagePlanArgs {
   stageLesson: CourseLesson | undefined;
   lessonDescriptionState: LessonDescriptionState;
   retryLessonDescription: () => void;
+  /** Paying by EMI: set when the open lesson waits for one. */
+  emiLock?: { part: number; next: number; status?: string | null } | null;
 }
 
 export interface UseLessonStagePlanResult {
@@ -122,6 +125,7 @@ export interface UseLessonStagePlanResult {
 }
 
 export function useLessonStagePlan({
+  awaitedLessonUuid,
   courseSlug,
   onUnlockCourse,
   onOpenLogin,
@@ -148,6 +152,7 @@ export function useLessonStagePlan({
   stageLesson,
   lessonDescriptionState,
   retryLessonDescription,
+  emiLock,
 }: UseLessonStagePlanArgs): UseLessonStagePlanResult {
   const lessonStagePlan = useMemo(() => {
     const course = courseOverview?.course;
@@ -185,11 +190,15 @@ export function useLessonStagePlan({
     selectedLessonQuizAttached,
     showingQuiz,
   ]);
-  const requestsLessonPlayback = lessonStagePlan.requestsPlayback;
-  const requestsLessonAudio = lessonStagePlan.requestsAudio;
+  // A lesson that waits for an EMI asks for nothing to play.
+  const requestsLessonPlayback = !emiLock && lessonStagePlan.requestsPlayback;
+  const requestsLessonAudio = !emiLock && lessonStagePlan.requestsAudio;
   const audioLink = useLessonAudioLink(
     requestsLessonAudio ? courseOverview?.course?.id : undefined,
-    requestsLessonAudio ? stageLesson?.id : undefined,
+    requestsLessonAudio &&
+      (!awaitedLessonUuid || stageLesson?.id === awaitedLessonUuid)
+      ? stageLesson?.id
+      : undefined,
   );
 
   useEffect(() => {
@@ -240,22 +249,28 @@ export function useLessonStagePlan({
     setPlaybackBootstrapError(null);
     let active = true;
     let settled = false;
-    void getVideoPlaybackBootstrap({
-      courseSlug,
-      lessonNumber: selectedLesson,
-    })
-      .then((bootstrap) => {
-        if (active) {
+    const show = (request: Promise<VideoPlaybackBootstrap>) => {
+      request.then(
+        (bootstrap) => {
+          if (!active) return;
           settled = true;
+          setPlaybackBootstrapError(null);
           setPlaybackBootstrap(bootstrap);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        settled = true;
-        setPlaybackBootstrap(null);
-        setPlaybackBootstrapError(toVideoPlaybackBootstrapError(error));
-      });
+        },
+        (reason: unknown) => {
+          if (!active) return;
+          settled = true;
+          const error = toVideoPlaybackBootstrapError(reason);
+          setPlaybackBootstrap(null);
+          setPlaybackBootstrapError(error);
+          // Said to be taking too long: still shown if it comes after all.
+          if (error.late) show(error.late);
+        },
+      );
+    };
+    show(
+      getVideoPlaybackBootstrap({ courseSlug, lessonNumber: selectedLesson }),
+    );
 
     return () => {
       active = false;
@@ -283,18 +298,41 @@ export function useLessonStagePlan({
   );
   // A video refused for want of a network is asked for again as soon as
   // there is one. A lesson that is playing has no failure, and is left alone.
-  const failedOffline =
-    playbackBootstrapError?.code === "OFFLINE_LESSON_UNAVAILABLE" ||
-    playbackBootstrapError?.code === "NETWORK_UNAVAILABLE";
+  const failedOffline = mayPlayOnceOnline(playbackBootstrapError);
   useEffect(() => {
     if (!failedOffline) return;
     window.addEventListener("online", retryPlaybackBootstrap);
     return () => window.removeEventListener("online", retryPlaybackBootstrap);
   }, [failedOffline, retryPlaybackBootstrap]);
 
+  // A lock is not explained until it is known whose it is: a learner paying
+  // by EMI is never told to get the course they are part way through. The
+  // loader stands until the access answer, and the lesson list it is read
+  // against, say which EMI opens the lesson.
+  const emiPlan = courseAccessQuery.data?.emiPlan;
+  const lockUnexplained =
+    isAuthenticated &&
+    !emiLock &&
+    (courseAccessQuery.isPending ||
+      courseAccessQuery.isFetching ||
+      Boolean(emiPlan && emiPlan.paid < emiPlan.parts.length));
+  const refusedUnexplained =
+    lockUnexplained &&
+    (playbackBootstrapError?.status === 403 ||
+      audioLink.failure?.status === 403);
+
   const playbackAccessError = useMemo<
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {
+    if (emiLock) {
+      return {
+        kind: "access",
+        title: `Opens with EMI ${emiLock.part}`,
+        message: emiLock.status ?? `Opens with EMI ${emiLock.part}`,
+        actionLabel: `Pay EMI ${emiLock.next}`,
+        onAction: onUnlockCourse,
+      };
+    }
     if (courseUnavailable === "no-lessons") {
       return {
         kind: "retry",
@@ -339,6 +377,7 @@ export function useLessonStagePlan({
       actionLabel: "Log in",
       onAction: onOpenLogin,
     } as const;
+    if (refusedUnexplained) return null;
     // A learner holding part of the course is told this lesson is in the
     // rest of it.
     const holdsPart = Boolean(courseAccessQuery.data?.openSectionIds?.length);
@@ -375,6 +414,9 @@ export function useLessonStagePlan({
       );
       // The loader stands in meanwhile; see `lessonTextPending`.
       if (stage.kind === "pending") return null;
+      if (lockUnexplained && (stage.kind === "locked" || "article" in stage)) {
+        return null;
+      }
       if (stage.kind === "locked") {
         return stage.reason === "login" ? loginPrompt : accessPrompt;
       }
@@ -460,7 +502,10 @@ export function useLessonStagePlan({
     isAuthenticated,
     courseOverview?.course?.id,
     courseUnavailable,
+    emiLock,
     lessonDescriptionState,
+    lockUnexplained,
+    refusedUnexplained,
     onUnlockCourse,
     onOpenLogin,
     playbackBootstrapError,
@@ -474,8 +519,8 @@ export function useLessonStagePlan({
     audioLink.retry,
   ]);
   // A lesson with no video whose description is still on its way shows the
-  // player's loader. Kept apart from `playbackBootstrapPending`, whose time
-  // limit is for a video request.
+  // player's loader. Kept apart from `playbackBootstrapPending`, which is
+  // for a video request.
   const lessonTextPending =
     !courseUnavailable &&
     ((!requestsLessonPlayback &&
@@ -492,35 +537,12 @@ export function useLessonStagePlan({
     !audioLink.source &&
     !audioLink.failure;
   const playbackBootstrapPending = Boolean(
-    protectedPlayback &&
-    requestsLessonPlayback &&
-    !playbackBootstrap &&
-    !playbackBootstrapError,
+    refusedUnexplained ||
+    (protectedPlayback &&
+      requestsLessonPlayback &&
+      !playbackBootstrap &&
+      !playbackBootstrapError),
   );
-  // The loader is never the last word. Whatever leaves the player waiting
-  // (a request that does not come back, or one this page is no longer
-  // listening to), after the limit it says that it failed and offers to try
-  // again, which asks afresh.
-  useEffect(() => {
-    if (!playbackBootstrapPending) return undefined;
-    const timer = window.setTimeout(() => {
-      playbackRequestKeyRef.current = null;
-      setPlaybackBootstrapError(
-        new VideoPlaybackBootstrapError(
-          0,
-          "PLAYBACK_BOOTSTRAP_TIMEOUT",
-          "The video took too long to prepare.",
-        ),
-      );
-    }, PLAYBACK_BOOTSTRAP_LIMIT_MS + 1000);
-    return () => window.clearTimeout(timer);
-  }, [
-    playbackBootstrapPending,
-    playbackRequestKey,
-    playbackBootstrapAttempt,
-    playbackRequestKeyRef,
-    setPlaybackBootstrapError,
-  ]);
   // A video that could not be prepared is an incident too: the learner
   // sees "Something went wrong" (or "This is taking a while") where the
   // player would be, and the playback summary never starts.

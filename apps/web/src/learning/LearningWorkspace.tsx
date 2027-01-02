@@ -28,6 +28,8 @@ import { LessonContentPanel } from "./workspace/LessonContentPanel";
 import { CurriculumColumn } from "./workspace/CurriculumColumn";
 
 // Fetched, with the payment code it brings, only when it is opened.
+import { EmiPhoneCheck } from "../courses/emi/EmiPhoneCheck";
+import { useCourseUpgradePurchase } from "./upgrade/useCourseUpgradePurchase";
 const UpgradeCourseDialog = lazy(() => import("./upgrade/UpgradeCourseDialog"));
 import { CourseLessonsDrawerContent } from "./workspace/CourseLessonsDrawerContent";
 import { useLearningCourseData } from "./workspace/hooks/useLearningCourseData";
@@ -64,6 +66,16 @@ interface LearningWorkspaceProps {
   courseSlug: string | undefined;
   userId?: string;
   lessonId: number;
+  /**
+   * The lesson the page is opening, while its number is not certain yet:
+   * nothing of another lesson plays or counts as opened meanwhile.
+   */
+  awaitedLessonUuid?: string | null;
+  /**
+   * A link's lesson, while its number is being found: held like
+   * `awaitedLessonUuid`, but opening it is the learner's wish to play it.
+   */
+  linkedLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -98,6 +110,8 @@ export function LearningWorkspace({
   courseSlug,
   userId,
   lessonId,
+  awaitedLessonUuid = null,
+  linkedLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -140,7 +154,6 @@ export function LearningWorkspace({
     isInteractionCapabilitiesLoading,
     interactionCapabilities,
     isLessonAvailable,
-    lessonStorageKey,
   } = useLearningCourseData({
     courseSlug,
   });
@@ -156,7 +169,27 @@ export function LearningWorkspace({
   // Stable: the locked lesson's prompt is built from it and handed up to
   // the page header, which a new function every render kept updating.
   const openUpgrade = useCallback(() => setUpgradeOpen(true), []);
-  const unlockCourse = holdsPartOfCourse ? openUpgrade : onUnlockCourse;
+  // A learner paying by EMI unlocks by paying the next one instead.
+  const emiPayment = useCourseUpgradePurchase({
+    courseId: courseOverview?.course?.id ?? "",
+    courseTitle: courseOverview?.course?.title ?? "this course",
+    onUnlocked: () => {},
+  });
+  const emiPlan = courseAccessQuery.data?.emiPlan;
+  const nextEmi =
+    emiPlan && emiPlan.paid < emiPlan.parts.length ? emiPlan.paid + 1 : null;
+  const payEmiRef = useRef(() => {});
+  useEffect(() => {
+    payEmiRef.current = () => {
+      if (nextEmi) void emiPayment.pay({ number: nextEmi });
+    };
+  });
+  const payEmi = useCallback(() => payEmiRef.current(), []);
+  const unlockCourse = nextEmi
+    ? payEmi
+    : holdsPartOfCourse
+      ? openUpgrade
+      : onUnlockCourse;
   const {
     shortcutPlatform,
     selectedLesson,
@@ -266,7 +299,7 @@ export function LearningWorkspace({
     curriculumLessonsById,
     firstCurriculumLessonId,
     currentLesson,
-    playbackBootstrapError,
+    playbackBootstrapError: requestError,
     setPlaybackBootstrapError,
     courseAccessRefused,
     courseQuizAssignments,
@@ -289,6 +322,9 @@ export function LearningWorkspace({
     courseOverview,
     selectedLesson,
   });
+  const heldLessonUuid = awaitedLessonUuid ?? linkedLessonUuid;
+  // An error does not say which lesson it is about.
+  const playbackBootstrapError = heldLessonUuid ? null : requestError;
   const {
     protectedPlayback,
     playbackRequestKey,
@@ -299,6 +335,7 @@ export function LearningWorkspace({
     refreshPlaybackToken,
     retryPlaybackBootstrap,
   } = usePlaybackBootstrapState({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     isAuthenticated,
     selectedLesson,
@@ -328,6 +365,26 @@ export function LearningWorkspace({
     retryPlaybackBootstrap,
   });
   const {
+    lessonContentAccess,
+    lockedLessonNumbers,
+    lessonContentAccessReason,
+    lessonParticipationState,
+    canParticipateInLessonDiscussion,
+    emiLock,
+  } = useLessonAccess({
+    isAuthenticated,
+    isAuthResolutionPending,
+    courseAccessQuery,
+    courseOverview,
+    selectedLesson,
+    adaptedCurriculum,
+  });
+  const emiStatus = emiPayment.error ?? emiPayment.notice;
+  const emiPrompt = useMemo(
+    () => emiLock && { ...emiLock, status: emiStatus },
+    [emiLock, emiStatus],
+  );
+  const {
     lessonStagePlan,
     playbackAccessError,
     lessonTextPending,
@@ -336,6 +393,7 @@ export function LearningWorkspace({
     retryAudioSource,
     audioSourcePending,
   } = useLessonStagePlan({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     onUnlockCourse: unlockCourse,
     onOpenLogin,
@@ -362,20 +420,7 @@ export function LearningWorkspace({
     stageLesson,
     lessonDescriptionState,
     retryLessonDescription,
-  });
-  const {
-    lessonContentAccess,
-    lockedLessonNumbers,
-    lessonContentAccessReason,
-    lessonParticipationState,
-    canParticipateInLessonDiscussion,
-  } = useLessonAccess({
-    isAuthenticated,
-    isAuthResolutionPending,
-    courseAccessQuery,
-    courseOverview,
-    selectedLesson,
-    adaptedCurriculum,
+    emiLock: emiPrompt,
   });
   // `?view=notes` on a lesson the learner cannot open keeps the player,
   // which shows the lesson's lock, rather than the notes stage. Known from
@@ -427,6 +472,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     nextLessonInfo,
   } = useLessonProgressState({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     userId,
     isApiRoute,
@@ -504,6 +550,8 @@ export function LearningWorkspace({
     updateSelectedLessonProgress,
     handleLessonEnded,
   } = useLessonNavigation({
+    awaitedLessonUuid,
+    heldLessonUuid,
     lessonId,
     courseSlug,
     onSelectLesson,
@@ -626,8 +674,9 @@ export function LearningWorkspace({
     toggleCurriculumFromResizeRail,
     curriculumToggleGesture,
   } = useCurriculumResize({
-    lessonStorageKey,
+    courseSlug,
     selectedLesson,
+    currentLessonUuid,
     lessonDrawer,
     courseContentDrawerViewport,
     curriculumWidth,
@@ -696,6 +745,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     selectLesson,
     handleOpenLessonQuiz,
+    curriculumShortcutLabel,
     closeFullscreenLessonPanel,
     curriculumToggleGesture,
   });
@@ -758,6 +808,10 @@ export function LearningWorkspace({
       courseThumbnail,
       coverArtUrl: getCourseCoverArtUrl(courseOverview?.course),
       nextLessonInfo,
+      previousLessonTitle:
+        previousLessonId === undefined
+          ? undefined
+          : curriculumLessonsById.get(previousLessonId)?.[1],
       shortPlayer,
       seekTimeOnly,
       selectedLessonRecord,
@@ -776,6 +830,7 @@ export function LearningWorkspace({
       playerCourseLessonsSidePanel,
       playerCourseLessonsSecondPressHold,
       playerCourseLessonsOpen,
+      fullscreenLessonPanelOpen,
       fullscreenVideoLayoutWidthPercent,
       fullscreenCoursePanel,
     });
@@ -801,6 +856,11 @@ export function LearningWorkspace({
       };
     };
   }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
+
+  const hideCurriculum = useCallback(
+    () => setCurriculumCollapsed(true),
+    [setCurriculumCollapsed],
+  );
 
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
@@ -985,6 +1045,7 @@ export function LearningWorkspace({
           curriculumWidth={curriculumWidth}
           handleCurriculumResizeKeyDown={handleCurriculumResizeKeyDown}
           toggleCurriculumFromResizeRail={toggleCurriculumFromResizeRail}
+          hideCurriculum={hideCurriculum}
           startCurriculumResize={startCurriculumResize}
           moveCurriculumResize={moveCurriculumResize}
           endCurriculumResize={endCurriculumResize}
@@ -1114,6 +1175,7 @@ export function LearningWorkspace({
         className="floating-scrollbar--curriculum floating-scrollbar--drawer"
         disabled={!lessonDrawer}
       />
+      <EmiPhoneCheck payment={emiPayment} />
       {upgradeOpen && courseOverview ? (
         <Suspense fallback={null}>
           <UpgradeCourseDialog

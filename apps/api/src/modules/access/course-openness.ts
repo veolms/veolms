@@ -83,15 +83,15 @@ export function isCourseOpenForEnrolment(
 
 /**
  * The sections a learner's live grant opens: `null` for every section.
- * Only a grant given by a link (`linked_course`) can open part of a
- * course; one of any other source opens all of it, whatever its
- * `section_ids` still hold from a link it replaced.
+ * Only a grant given by a link (`linked_course`) or by paying EMIs (`emi`)
+ * can open part of a course; one of any other source opens all of it,
+ * whatever its `section_ids` still hold from a grant it replaced.
  */
 export function grantSectionIds(grant: {
   source: string;
   section_ids?: readonly string[] | null;
 }): readonly string[] | null {
-  if (grant.source !== "linked_course") return null;
+  if (grant.source !== "linked_course" && grant.source !== "emi") return null;
   return grant.section_ids && grant.section_ids.length > 0
     ? grant.section_ids
     : null;

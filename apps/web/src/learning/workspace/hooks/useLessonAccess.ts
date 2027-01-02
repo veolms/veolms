@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { emiPartOf } from "../../../courses/emi/emi";
 import type { AdaptedCurriculum } from "../../courseCurriculumAdapter";
 import type {
   LessonContentAccessState,
@@ -24,6 +25,8 @@ export interface UseLessonAccessResult {
   lessonContentAccessReason: "login" | "access" | null;
   lessonParticipationState: LessonParticipationState;
   canParticipateInLessonDiscussion: boolean;
+  /** Paying by EMI: set when the open lesson waits for one. */
+  emiLock: { part: number; next: number } | null;
 }
 
 /**
@@ -114,6 +117,23 @@ export function useLessonAccess({
     return locked;
   }, [adaptedCurriculum, courseAccess, openLessonNumbers, opensEveryLesson]);
 
+  /** Paying by EMI: the open lesson waits for a later one. */
+  const emiPlan = courseAccess?.emiPlan;
+  const emiSectionId = lockedLessonNumbers.has(selectedLesson)
+    ? adaptedCurriculum?.sections.find((section) =>
+        section.lessons.some((lesson) => lesson[0] === selectedLesson),
+      )?.sectionId
+    : undefined;
+  const emiPart =
+    emiPlan && emiPlan.paid < emiPlan.parts.length && emiSectionId
+      ? emiPartOf(emiPlan.parts, emiSectionId)
+      : undefined;
+  const emiNext = emiPlan ? emiPlan.paid + 1 : 0;
+  const emiLock = useMemo(
+    () => (emiPart === undefined ? null : { part: emiPart, next: emiNext }),
+    [emiPart, emiNext],
+  );
+
   const lessonContentAccessReason =
     lessonContentAccess === "denied"
       ? courseAccess?.lockedLessonsNeed === "sign-in" || !isAuthenticated
@@ -146,5 +166,6 @@ export function useLessonAccess({
     lessonContentAccessReason,
     lessonParticipationState,
     canParticipateInLessonDiscussion,
+    emiLock,
   };
 }

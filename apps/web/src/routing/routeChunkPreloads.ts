@@ -34,8 +34,6 @@ export const CATALOGUE_CSS_URLS_PLACEHOLDER = "__VEO_CATALOGUE_CSS_URLS__";
 export const GUEST_HOME_CSS_URLS_PLACEHOLDER = "__VEO_GUEST_HOME_CSS_URLS__";
 export const COURSE_OVERVIEW_CSS_URLS_PLACEHOLDER =
   "__VEO_COURSE_OVERVIEW_CSS_URLS__";
-export const LEARNING_PLAYER_HOST_CSS_URLS_PLACEHOLDER =
-  "__VEO_LEARNING_PLAYER_HOST_CSS_URLS__";
 
 /**
  * Comma-joined URLs of the chunks those lazy chunks import statically.

@@ -10,6 +10,7 @@ import type { Course } from "../courses/catalogue";
 import { formatCourseDuration } from "../courses/courseAdapter";
 import { getCatalogueCardProgressPercent } from "../learning/catalogueCardProgress";
 import { adaptCourseOverviewToCurriculum } from "../learning/courseCurriculumAdapter";
+import type { StoredCourseLesson } from "../learning/coursePlayerNavigation";
 import type { LocalLearningProgressItem } from "../learning/learningProgressStorage";
 
 /** As the lesson list counts a lesson watched. */
@@ -20,8 +21,8 @@ export interface SavedCourse {
   overview: CourseOverviewResponse | null;
   picture: string | null;
   progress: readonly LocalLearningProgressItem[];
-  /** The lesson the learner had open last, by its number. */
-  lastLesson: number | null;
+  /** The lesson the learner had open last. */
+  lastLesson: StoredCourseLesson;
   signedIn: boolean;
 }
 
@@ -84,9 +85,11 @@ export function buildDeviceCourse(
     0,
   );
   const playable = kept.filter(({ copy }) => copy.playable);
+  const lastNumber =
+    numberById.get(saved.lastLesson.uuid ?? "") ?? saved.lastLesson.number;
   // With none that plays, the first kept one: its page says why.
   const chosen =
-    playable.find(({ number }) => number === saved.lastLesson) ??
+    playable.find(({ number }) => number === lastNumber) ??
     playable.find(
       ({ copy, number }) =>
         !doneIds.has(copy.lessonId) && !doneNumbers.has(number),

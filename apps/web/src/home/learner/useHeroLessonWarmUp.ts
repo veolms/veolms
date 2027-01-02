@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { readyLessonToOpen } from "../../learning/lessonOpenIntent";
+import { subscribeToLearningMiniPlayer } from "../../learning/player/learningMiniPlayerStore";
 
 /**
  * Gets the lesson the home page leads with ready before the learner presses
@@ -16,6 +17,8 @@ import { readyLessonToOpen } from "../../learning/lessonOpenIntent";
  * fetches only the small start-up answer then). Nothing is cancelled when
  * the learner goes elsewhere: the video preload is the page's one
  * speculative preload, which the next one (a hovered lesson) replaces.
+ * Done again when the small player closes over the home page: the lesson it
+ * was playing could not be prepared while it did.
  */
 export function useHeroLessonWarmUp(
   lesson: { courseSlug: string; lessonNumber: number } | null,
@@ -32,17 +35,23 @@ export function useHeroLessonWarmUp(
       readyLessonToOpen(queryClient, courseSlug, lessonNumber);
     };
     // After what the home page itself needs: its own requests come first.
-    if (typeof window.requestIdleCallback === "function") {
-      const handle = window.requestIdleCallback(warm, { timeout: 1500 });
-      return () => {
-        cancelled = true;
-        window.cancelIdleCallback(handle);
-      };
-    }
-    const timer = window.setTimeout(warm, 300);
+    const warmWhenIdle = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        const handle = window.requestIdleCallback(warm, { timeout: 1500 });
+        return () => window.cancelIdleCallback(handle);
+      }
+      const timer = window.setTimeout(warm, 300);
+      return () => window.clearTimeout(timer);
+    };
+    let cancelPending = warmWhenIdle();
+    const unsubscribe = subscribeToLearningMiniPlayer(() => {
+      cancelPending();
+      cancelPending = warmWhenIdle();
+    });
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      unsubscribe();
+      cancelPending();
     };
   }, [courseSlug, lessonNumber, queryClient]);
 }

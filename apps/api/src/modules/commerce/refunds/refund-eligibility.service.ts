@@ -13,6 +13,7 @@ import {
   needsPlaybackReview,
   type RefundEligibility,
 } from "./refund-eligibility.ts";
+import * as emiRepo from "../emi/emi.repository.ts";
 import * as eligibilityRepo from "./refund-eligibility.repository.ts";
 
 export interface OrderRefundAssessment {
@@ -90,6 +91,17 @@ export function createRefundEligibilityService({
     if (orders.length === 0) return assessments;
 
     const ids = orders.map((order) => order.id);
+    // An EMI is judged with its plan: 30 days and what was watched count
+    // from EMI 1, not again for each one.
+    const firstOfPlan = new Map(
+      (await emiRepo.listPlanFirstOrders(database, ids)).map((row) => [
+        row.order_id,
+        row,
+      ]),
+    );
+    const judgedAs = (orderId: string) =>
+      firstOfPlan.get(orderId)?.first_id ?? orderId;
+    const judged = [...new Set(ids.map(judgedAs))];
     const [
       totals,
       quizTotals,
@@ -100,12 +112,12 @@ export function createRefundEligibilityService({
       credited,
       repeats,
     ] = await Promise.all([
-      eligibilityRepo.getOrderWatchTotals(database, userId, ids),
-      eligibilityRepo.getOrderQuizTotals(database, userId, ids),
+      eligibilityRepo.getOrderWatchTotals(database, userId, judged),
+      eligibilityRepo.getOrderQuizTotals(database, userId, judged),
       eligibilityRepo.listRefundRequestStatuses(database, ids),
       paymentRepo.listPaymentProvidersByOrderIds(database, ids),
       eligibilityRepo.listOrdersWithLiveRefund(database, ids),
-      eligibilityRepo.listTransferSentAt(database, ids),
+      eligibilityRepo.listTransferSentAt(database, judged),
       eligibilityRepo.listOrdersCreditedToUpgrade(database, ids),
       eligibilityRepo.listRepeatRefundOrders(database, ids),
     ]);
@@ -139,9 +151,10 @@ export function createRefundEligibilityService({
 
     const at = now();
     for (const order of orders) {
-      const totals = totalsByOrder.get(order.id);
-      const lines = linesByOrder.get(order.id) ?? [];
-      const passes = quizzesByOrder.get(order.id) ?? [];
+      const basis = judgedAs(order.id);
+      const totals = totalsByOrder.get(basis);
+      const lines = linesByOrder.get(basis) ?? [];
+      const passes = quizzesByOrder.get(basis) ?? [];
       const request = requestByOrder.get(order.id);
       // Only offered orders get here, so the order is still paid.
       const refundFailed =
@@ -149,7 +162,10 @@ export function createRefundEligibilityService({
       assessments.set(order.id, {
         orderId: order.id,
         eligibility: evaluateRefundEligibility({
-          paidAt: transferSentAt.get(order.id) ?? order.paid_at!,
+          paidAt:
+            transferSentAt.get(basis) ??
+            firstOfPlan.get(order.id)?.paid_at ??
+            order.paid_at!,
           // A request made in time, whose refund the gateway then failed,
           // is judged as of when it was made: the gateway's failure must
           // not run it out of the 30 days.

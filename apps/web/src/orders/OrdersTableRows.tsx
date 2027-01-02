@@ -8,6 +8,7 @@ import {
   formatCurrency,
   formatMethodName,
   getStatusTone,
+  emiLabel,
   orderItemLabel,
 } from "./orderHelpers";
 
@@ -83,6 +84,14 @@ export function StatusPill({ status }: { status: AdminOrder["status"] }) {
         aria-hidden="true"
       />
       {tone.label}
+    </span>
+  );
+}
+
+function EmiTag({ order }: { order: AdminOrder }) {
+  return (
+    <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-(--text-secondary)">
+      {emiLabel(order.emi!)}
     </span>
   );
 }
@@ -168,6 +177,7 @@ export function OrderTableRow({
               </span>
             )}
           </p>
+          {order.emi ? <EmiTag order={order} /> : null}
         </div>
       </td>
       {!freeOnly && (
@@ -256,8 +266,9 @@ export function OrderListCard({
           </p>
           <StatusPill status={order.status} />
         </div>
-        {(failure || (!freeOnly && order.admin.coupon)) && (
+        {(failure || order.emi || (!freeOnly && order.admin.coupon)) && (
           <div className="flex w-full flex-wrap items-center gap-2">
+            {order.emi ? <EmiTag order={order} /> : null}
             {!freeOnly && <CouponLine order={order} />}
             {failure && (
               <p className="m-0 text-xs text-rose-600 dark:text-rose-400">

@@ -1306,6 +1306,7 @@ function CourseEditorPage({
     handleSellingPriceChange,
     handleShowDiscountBadgeChange,
     handleLinkedOnlyChange,
+    handleEmiPartsChange,
     handleOriginalPriceChange,
     handleInternationalPriceChange,
     handleInternationalAutoChange,
@@ -2218,6 +2219,7 @@ function CourseEditorPage({
         handleInternationalAutoChange={handleInternationalAutoChange}
         handleShowDiscountBadgeChange={handleShowDiscountBadgeChange}
         handleLinkedOnlyChange={handleLinkedOnlyChange}
+        handleEmiPartsChange={handleEmiPartsChange}
         currentCourseId={currentCourseId}
         navigateToStep={navigateToStep}
         stagedBar={

@@ -215,6 +215,16 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   .learning-persistent-player--full {
     position-visibility: always;
   }
+
+  /* Shortened or held, the slot is stuck to the top of the screen. The first
+     iOS 26 Safari still measures it where it would have scrolled to, so the
+     player slid away with the comments. Its place is known here: the top. */
+  .courses-main:has(
+      :is([data-learning-player-shortened], [data-learning-player-held])
+    )
+    .learning-persistent-player--full {
+    top: var(--app-inset-top, 0px);
+  }
 }
 
 .learning-persistent-player--full .video-shell {
@@ -291,10 +301,11 @@ html[data-app-hydrated="false"] .learning-workspace__main {
 @media (max-width: 640px) {
   /* Prevent video overlays (such as scaled/blurred ambient projections) from
      bleeding past mobile viewport boundaries, which causes horizontal
-     document overflow and pushes fixed bottom navigation offscreen. */
+     document overflow and pushes fixed bottom navigation offscreen. Sideways
+     only: clipped above and below too, the ambient glow was cut to the
+     video's own box, and the opaque player hid all of it. */
   [data-video-player-shell-overlay-host] {
-    overflow: hidden;
-    contain: paint;
+    overflow-x: clip;
   }
 
   .learning-persistent-player--full {

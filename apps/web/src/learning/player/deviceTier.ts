@@ -2,11 +2,10 @@
  * What kind of device the lesson plays on, as far as the browser says: a
  * laptop with 4 GB of memory, or a phone with two cores, cannot carry what
  * a desktop can. The player keeps less video in memory on it, lets
- * automatic quality go no higher than 720p, prepares no second video out
- * of sight, and leaves the ambient glow off (each of those is a choice the
- * learner can still make). Chromium reports `deviceMemory` in whole
- * gigabytes up to 8 and `hardwareConcurrency` everywhere; a browser that
- * reports neither is taken for an ordinary one.
+ * automatic quality go no higher than 720p (the learner can still choose
+ * more), and prepares no second video out of sight. Chromium reports
+ * `deviceMemory` in whole gigabytes up to 8 and `hardwareConcurrency`
+ * everywhere; a browser that reports neither is taken for an ordinary one.
  *
  * Brave makes both up so that sites cannot tell devices apart: a 16 GB,
  * 16-core PC read as 4 GB and 7 cores (Brave 1.100, 28 Nov 2026), and every
