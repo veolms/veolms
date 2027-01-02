@@ -92,7 +92,12 @@ function startFromHead(config: {
     // at 2.3 s, once the app had started, 8 Dec 2026).
     if (staff) started.capabilities = ask("/me/capabilities");
     if (staff && /^\/((home|dashboard)\/?)?$/.test(location.pathname)) {
-      started.dashboard = ask("/analytics/dashboard?range=30d");
+      started.dashboard = ask(
+        "/analytics/dashboard?range=30d&timeZone=" +
+          encodeURIComponent(
+            Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+          ),
+      );
     } else if (/^\/(home\/?)?$/.test(location.pathname)) {
       try {
         const { userId } = JSON.parse(

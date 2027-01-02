@@ -55,14 +55,12 @@ export const privacyDocument: LegalDocument = {
         <ul>
           <li>
             <strong>The ProCodrr website</strong> at{" "}
-            <a href="https://procodrr.com">procodrr.com</a>, where we describe
-            our courses.
+            <Link to="/">procodrr.com</Link>, where we describe our courses.
           </li>
           <li>
             <strong>The ProCodrr learning platform</strong>, the web application
             where you sign in, buy courses, watch lessons, and take part in
-            discussions. It is available at{" "}
-            <a href="https://procodrr.com">procodrr.com</a>.
+            discussions. It is available at <Link to="/">procodrr.com</Link>.
           </li>
           <li>
             <strong>The ProCodrr Android app</strong> published on Google Play
@@ -708,11 +706,11 @@ export const privacyDocument: LegalDocument = {
         <p>
           We will update this policy when our practices or the law change. The
           current version is always at{" "}
-          <a href="https://procodrr.com/privacy">procodrr.com/privacy</a> with
-          its effective date. If a change materially reduces your rights or
-          changes how we use information we already hold, we will notify you by
-          email or in the app before it takes effect, and where consent is
-          required we will ask for it.
+          <Link to="/privacy">procodrr.com/privacy</Link> with its effective
+          date. If a change materially reduces your rights or changes how we use
+          information we already hold, we will notify you by email or in the app
+          before it takes effect, and where consent is required we will ask for
+          it.
         </p>
       </section>
       <section id="contact">

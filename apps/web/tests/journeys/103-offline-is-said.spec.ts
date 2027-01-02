@@ -148,6 +148,31 @@ async function onHomeWithAPhone(page: Page, academy: Academy) {
   await page.waitForLoadState("networkidle");
 }
 
+const NOTIFICATIONS_FILE = /\/src\/notifications\/NotificationsDrawer\./u;
+
+test("notifications never opened before open without internet, fetched once the page was quiet", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const fetched = page.waitForEvent("requestfinished", {
+    predicate: (request) => NOTIFICATIONS_FILE.test(request.url()),
+    timeout: 45_000,
+  });
+  await onHomeWithAPhone(page, academy);
+  // With everything that file needs in its turn.
+  await page.evaluate((url) => import(url), (await fetched).url());
+
+  await context.setOffline(true);
+  await youButton(page).click();
+  await youSheet(page)
+    .getByRole("link", { name: /^Notifications/u })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Notifications" }),
+  ).toBeVisible();
+});
+
 test("notifications never opened before say they need the internet, and the page stays", async ({
   page,
   context,
@@ -155,6 +180,10 @@ test("notifications never opened before say they need the internet, and the page
 }) => {
   const needs = "Notifications need the internet.";
   const bell = youSheet(page).getByRole("link", { name: /^Notifications/u });
+  // Left before they could be fetched ahead.
+  await page.route(NOTIFICATIONS_FILE, (route) =>
+    route.abort("connectionfailed"),
+  );
   await onHomeWithAPhone(page, academy);
   await youButton(page).click();
   await expect(bell).toBeVisible();
@@ -166,6 +195,7 @@ test("notifications never opened before say they need the internet, and the page
   await page.getByRole("button", { name: "Dismiss notification" }).click();
   await expect(says(page, needs)).toBeHidden();
 
+  await page.unroute(NOTIFICATIONS_FILE);
   await context.setOffline(false);
   await expect(says(page, "Back online")).toBeVisible();
   await youButton(page).click();
