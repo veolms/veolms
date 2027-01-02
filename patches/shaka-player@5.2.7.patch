@@ -1,5 +1,5 @@
 diff --git a/dist/shaka-player.compiled.js b/dist/shaka-player.compiled.js
-index edf24582c5740f5a0eb7fcd91537f5a164280f59..baa094be9da00b489edfd6edde275167af699558 100644
+index edf24582c5740f5a0eb7fcd91537f5a164280f59..56e504d4711f311e05053884d96a6114b6d5c441 100644
 --- a/dist/shaka-player.compiled.js
 +++ b/dist/shaka-player.compiled.js
 @@ -358,7 +358,7 @@ function oj(a,b,c,d,e,f){var g,h,k,l,m,n,p,t,r,v;return H(function(w){if(w.h==1)
@@ -7,7 +7,7 @@ index edf24582c5740f5a0eb7fcd91537f5a164280f59..baa094be9da00b489edfd6edde275167
  function pj(a,b,c,d){var e,f,g,h,k,l,m,n,p,t;return H(function(r){switch(r.h){case 1:if(c&&c.length){r.A(2);break}e=rb;f=tb;return r.g(crypto.subtle.decrypt({name:"AES-CTR",counter:b,length:64},d.qf,a),3);case 3:return r.return(f.call(e,r.i));case 2:return g=new Uint8Array(a.byteLength),k=h=0,l=c.map(function(v){var w=h;h+=v.ke;if(v.Mc===0)return Promise.resolve({nf:w,Si:v.ke,Zi:h,Sk:0,Rg:null});var x=b.slice();rj(x,k);var y=h;h+=v.Mc;k+=Math.ceil(v.Mc/16);return crypto.subtle.decrypt({name:"AES-CTR",
  counter:x,length:64},d.qf,a.subarray(y,y+v.Mc)).then(function(A){return{nf:w,Si:v.ke,Zi:y,Sk:v.Mc,Rg:tb(A)}})}),r.g(Promise.all(l),4);case 4:m=r.i;n=u(m);for(p=n.next();!p.done;p=n.next())t=p.value,g.set(a.subarray(t.nf,t.nf+t.Si),t.nf),t.Rg&&g.set(t.Rg,t.Zi);return r.return(g)}})}
 -function qj(a,b,c,d,e){var f,g,h,k,l,m,n,p,t,r,v,w;return H(function(x){if(x.h==1){f=d.tf;g=d.uf;f===0&&(f=1,g=0);h=new Uint8Array(a.byteLength);k=[];l=b;m=function(y,A){var C=y;y+=A;for(A={};C<y;A={wd:void 0,Xf:void 0,mf:void 0}){var z=Math.min(f*16,y-C);if(z>=16){var B=Math.floor(z/16)*16;A.wd=C;A.Xf=z-B;A.mf=C+B;k.push(sj(a.subarray(A.wd,A.wd+B),l,e.Kg).then(function(D){return function(G){h.set(G,D.wd);D.Xf>0&&h.set(a.subarray(D.mf,D.mf+D.Xf),D.mf)}}(A)));l=a.slice(A.wd+B-16,A.wd+B);C+=B+A.Xf}else h.set(a.subarray(C,
-+function qj(a,b,c,d,e){var f,g,h,k,l,m,n,p,t,r,v,w;return H(function(x){if(x.h==1){f=d.tf;g=d.uf;f===0&&(f=1,g=0);h=new Uint8Array(a.byteLength);k=[];l=b;m=function(y,A){l=b;var C=y;y+=A;for(A={};C<y;A={wd:void 0,Xf:void 0,mf:void 0}){var z=Math.min(f*16,y-C);if(z>=16){var B=Math.floor(z/16)*16;A.wd=C;A.Xf=z-B;A.mf=C+B;k.push(sj(a.subarray(A.wd,A.wd+B),l,e.Kg).then(function(D){return function(G){h.set(G,D.wd);D.Xf>0&&h.set(a.subarray(D.mf,D.mf+D.Xf),D.mf)}}(A)));l=a.slice(A.wd+B-16,A.wd+B);C+=B+A.Xf}else h.set(a.subarray(C,
++function qj(a,b,c,d,e){var f,g,h,k,l,m,n,p,t,r,v,w;return H(function(x){if(x.h==1){f=d.tf;g=d.uf;(f===0||g===0)&&(f=1E9,g=0);h=new Uint8Array(a.byteLength);k=[];l=b;m=function(y,A){l=b;var C=y;y+=A;for(A={};C<y;A={wd:void 0,Xf:void 0,mf:void 0}){var z=Math.min(f*16,y-C);if(z>=16){var B=Math.floor(z/16)*16;A.wd=C;A.Xf=z-B;A.mf=C+B;k.push(sj(a.subarray(A.wd,A.wd+B),l,e.Kg).then(function(D){return function(G){h.set(G,D.wd);D.Xf>0&&h.set(a.subarray(D.mf,D.mf+D.Xf),D.mf)}}(A)));l=a.slice(A.wd+B-16,A.wd+B);C+=B+A.Xf}else h.set(a.subarray(C,
  C+z),C),C+=z;A=Math.min(g*16,y-C);A>0&&(h.set(a.subarray(C,C+A),C),C+=A)}};if(c&&c.length)for(n=0,p=u(c),t=p.next();!t.done;t=p.next())r=t.value,v=n,n+=r.ke,h.set(a.subarray(v,v+r.ke),v),r.Mc>0&&(w=n,n+=r.Mc,m(w,r.Mc));else m(0,a.byteLength);return x.g(Promise.all(k),2)}return x.return(h)})}
  function sj(a,b,c){var d,e,f,g,h,k,l,m;return H(function(n){if(n.h==1){if(!a||!a.byteLength||a.byteLength%16!==0)return n.return(new Uint8Array(0));d=a.byteLength/16;e=a.subarray((d-1)*16,d*16);f=e.map(function(p){return 16^p});g=new Uint8Array(16);return n.g(crypto.subtle.encrypt({name:"AES-CBC",iv:g},c,f),2)}if(n.h!=3)return h=n.i,k=new Uint8Array(h,0,16),l=new Uint8Array(a.byteLength+16),l.set(a,0),l.set(k,a.byteLength),n.g(crypto.subtle.decrypt({name:"AES-CBC",iv:b},c,l),3);m=n.i;return n.return(tb(m))})}
  function rj(a,b){for(var c=15;c>=8&&b>0;c--)b+=a[c],a[c]=b&255,b>>>=8}function tj(a){if(!a)return!1;var b;return(b=window.crypto)!=null&&b.subtle&&$b(a.keySystem)?!nb().lj():!1};function uj(a){return vj.getOrInsertComputed(a,function(){var b,c;return(c=(b=self.ManagedMediaSource||self.MediaSource)==null?void 0:b.isTypeSupported(a))!=null?c:!1})}function wj(){var a=self.ManagedMediaSource||self.MediaSource;return a&&a.prototype?!!a.prototype.setLiveSeekableRange&&!!a.prototype.clearLiveSeekableRange:!1}var vj=new Map;function xj(a){this.g=a=a===void 0?[]:a}
@@ -57,10 +57,22 @@ index edf24582c5740f5a0eb7fcd91537f5a164280f59..baa094be9da00b489edfd6edde275167
  language:"",role:"",videoRole:"",channelCount:0,hdrLevel:"",spatialAudio:!1,videoLayout:"",audioLabel:"",videoLabel:"",preferredAudioCodecs:[],preferredAudioChannelCount:0,codecSwitchingStrategy:a.i.mediaSource.codecSwitchingStrategy,audioCodec:"",activeAudioCodec:"",activeAudioChannelCount:0,keySystem:Cq(a)};Zp(h);sd(g)!=sd(h)&&(a.m.configure(h),e(),a.h=Eq(a));a.h?(k=Iq(a,a.h))?k!=a.u&&(f(),a.u=k):f():f();return r.g(Promise.all(c),2)}l=[];if(a.h){m=a.h;n=u([m.video,m.audio]);for(p=n.next();!p.done;p=
  n.next())t=p.value,l.push(Hq(a,t,b));a.u&&l.push(Hq(a,a.u,b))}return r.g(Promise.all(l),0)})}function Fq(a){var b,c,d,e;return H(function(f){b=[];c=u([a.video,a.audio]);for(d=c.next();!d.done;d=c.next())(e=d.value)&&!e.segmentIndex&&b.push(e.createSegmentIndex());return b.length>0?f.g(Promise.all(b),0):f.A(0)})}
 diff --git a/lib/media/clearkey_webcrypto_decryptor.js b/lib/media/clearkey_webcrypto_decryptor.js
-index 68bcf98c42645d7f727df306b52529f69af75722..1c7452055991be80bb8d54c7938a9a9924eedc81 100644
+index 68bcf98c42645d7f727df306b52529f69af75722..9f6c30871eab8f2d4371805fe116792431d7fc21 100644
 --- a/lib/media/clearkey_webcrypto_decryptor.js
 +++ b/lib/media/clearkey_webcrypto_decryptor.js
-@@ -619,10 +619,11 @@ shaka.media.ClearKeyWebCryptoDecryptor = class {
+@@ -611,18 +611,21 @@ shaka.media.ClearKeyWebCryptoDecryptor = class {
+     let skipBlocks = initInfo.defaultSkipByteBlock;
+ 
+     // In cbcs, a 0:0 pattern means 100% encrypted, equivalent to 1:0.
+-    if (cryptBlocks === 0) {
+-      cryptBlocks = 1;
++    // veolms patch: with nothing to skip, a whole range is decrypted in one
++    // call (sound), not in one for each 16 bytes.
++    if (cryptBlocks === 0 || skipBlocks === 0) {
++      cryptBlocks = 1e9;
+       skipBlocks = 0;
+     }
+ 
      const out = new Uint8Array(sampleData.byteLength);
      const jobs = [];
  

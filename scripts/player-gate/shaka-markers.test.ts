@@ -23,7 +23,8 @@ const patched = readFileSync(
   "utf8",
 );
 
-// The patch's changes to that file: one line taken out, one put in, per fix.
+// The patch's changes to that file: a line taken out, a line put in. One fix
+// a line, but for SHARED_LINE below.
 const compiledPart =
   readFileSync(
     path.join(repository, "patches/shaka-player@5.2.7.patch"),
@@ -37,12 +38,25 @@ const linesWith = (sign: string) =>
 const removed = linesWith("-");
 const added = linesWith("+");
 
-/** The patched file with the fix number `index` taken out again. */
-const without = (source: string, index: number) => {
-  assert.ok(source.includes(added[index]!), `fix ${index} is in the file`);
-  return source.replace(added[index]!, () => removed[index]!);
+// Two fixes sit on one line of the compiled file: each by its own words.
+const SHARED_LINE = [
+  { added: "{l=b;var C=y;", removed: "{var C=y;" },
+  { added: "(f===0||g===0)&&(f=1E9,g=0)", removed: "f===0&&(f=1,g=0)" },
+];
+const takeOut = (source: string, fix: { added: string; removed: string }) => {
+  assert.equal(source.split(fix.added).length, 2, `once: ${fix.added}`);
+  return source.replace(fix.added, () => fix.removed);
 };
-const unpatched = added.reduce(
+const isShared = (line: string) =>
+  SHARED_LINE.every((fix) => line.includes(fix.added));
+const fixes = added.flatMap((line, index) =>
+  isShared(line) ? SHARED_LINE : [{ added: line, removed: removed[index]! }],
+);
+
+/** The patched file with the fix number `index` taken out again. */
+const without = (source: string, index: number) =>
+  takeOut(source, fixes[index]!);
+const unpatched = fixes.reduce(
   (source, _line, index) => without(source, index),
   patched,
 );
@@ -57,7 +71,14 @@ const all = (state: string) => SHAKA_PATCH_MARKERS.map(() => state);
 describe("markers of the Shaka patch", () => {
   it("has one marker for each fix in the patch file", () => {
     assert.equal(added.length, removed.length);
-    assert.equal(added.length, SHAKA_PATCH_MARKERS.length);
+    assert.equal(fixes.length, SHAKA_PATCH_MARKERS.length);
+  });
+
+  it("knows every change on the line that two fixes share", () => {
+    const shared = added.findIndex(isShared);
+    assert.notEqual(shared, -1);
+    // Anything else changed there would be left over.
+    assert.equal(SHARED_LINE.reduce(takeOut, added[shared]!), removed[shared]);
   });
 
   it("finds every marker in the patched file the build bundles", () => {
@@ -72,7 +93,7 @@ describe("markers of the Shaka patch", () => {
   });
 
   it("tells each missing fix from the others", () => {
-    const missing = added.map((_line, index) => {
+    const missing = fixes.map((_fix, index) => {
       const reading = readShakaPatch(without(patched, index));
       assert.equal(reading.patched, false);
       const ids = reading.markers
