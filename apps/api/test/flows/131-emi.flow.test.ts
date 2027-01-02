@@ -574,6 +574,57 @@ await test("the course setting and the limits decide where EMI is offered", asyn
   await refused(unlisted);
 });
 
+/** A course whose buyer gets all of `course` with it, through a link. */
+async function courseThatBrings(course: FlowCourse) {
+  const parent = await createCourse(flow, { price: 999 });
+  const linked = await admin.post(`/v1/courses/${parent.id}/linked-courses`, {
+    linkedCourseId: course.id,
+  });
+  assert.ok(linked.status < 300, JSON.stringify(linked.body));
+  clearAllCaches();
+  return parent;
+}
+
+async function buyWhole(client: FlowClient, course: FlowCourse) {
+  const started = await checkout(client, course);
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const order = started.body.data!;
+  assert.equal((await pay(client, order)).confirmed.status, 200);
+  return order.order.id;
+}
+
+await test("a link giving the whole course ends the EMIs; refunding its purchase leaves the EMI share", async () => {
+  const course = await emiCourse();
+  const parent = await courseThatBrings(course);
+  const { client } = await signedUpLearner(flow, "emi");
+  await buyEmi(client, course, 1);
+
+  const parentOrder = await buyWhole(client, parent);
+
+  assert.equal((await play(client, course, 5)).status, 200);
+  assert.equal((await accessOf(client, course)).emiPlan, undefined);
+  assert.equal((await checkout(client, course, { number: 2 })).status, 409);
+
+  assert.equal((await requestRefund(client, parentOrder)).status, 201);
+
+  assert.equal((await play(client, course, 2)).status, 200, "EMI 1 is paid");
+  assert.equal((await play(client, course, 3)).status, 403);
+  assert.equal((await accessOf(client, course)).emiPlan?.paid, 1);
+});
+
+await test("a refunded EMI leaves the course a link gave", async () => {
+  const course = await emiCourse();
+  const parent = await courseThatBrings(course);
+  const { client } = await signedUpLearner(flow, "emi");
+  const first = await buyEmi(client, course, 1);
+  await buyWhole(client, parent);
+
+  assert.equal((await requestRefund(client, first.orderId)).status, 201);
+
+  assert.equal(await orderStatus(first.orderId), "refunded");
+  assert.equal((await play(client, course, 5)).status, 200);
+});
+
 test.after(async () => {
   await flow.close();
 });
