@@ -66,6 +66,7 @@ import { raisedCourseCardClasses } from "../components/cardElevation";
 import { canOpenShareSheet } from "../lib/share";
 import type { Permission } from "@veolms/contracts";
 import { useCapabilities } from "../services/authorization/authorization.queries";
+import { leavesClickToBrowser } from "../shell/navigationLink";
 import { canOpenNavigationPath } from "../shell/navigationPermissions";
 import { CURRICULUM_PERMISSIONS } from "./course-editor/curriculumPermissions";
 export {
@@ -340,6 +341,16 @@ export function CourseCard({
     }
   };
 
+  // Where the picture's press leads for whoever opens it in a new tab, or
+  // presses it before the app has started: the course's own address, which
+  // finds the lesson this viewer goes on with. A course in the bin has none.
+  const lessonsPath = `/learn/${encodeURIComponent(courseRouteKey)}`;
+  const mediaHref =
+    isDeleting || (role === "creator" && (isBin || course.deletedAt))
+      ? undefined
+      : (deviceCopy?.href ?? (isPublic ? overviewPath : lessonsPath));
+  const MediaAction: ElementType = mediaHref ? "a" : "button";
+
   const openThumbnail = () => {
     if (isDeleting) return;
     if (deviceCopy) {
@@ -423,18 +434,30 @@ export function CourseCard({
           />
         )}
 
-        <button
-          type="button"
-          // On a device with no hover the button itself lets a touch through
+        <MediaAction
+          {...(mediaHref
+            ? {
+                href: mediaHref,
+                draggable: false,
+                // The corners of its focus ring, as a button's.
+                "data-control-radius-surface": "",
+              }
+            : { type: "button" as const, disabled: isDeleting })}
+          // On a device with no hover the control itself lets a touch through
           // and only the round play button inside it takes one: a tap
           // elsewhere on the thumbnail must not start the video (it reaches
           // whatever the card does underneath instead).
-          className="group/media absolute inset-0 z-10 flex items-center justify-center [@media(hover:none)]:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-(--accent)"
+          className="group/media absolute inset-0 z-10 flex items-center justify-center [-webkit-touch-callout:none] [@media(hover:none)]:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-(--accent)"
           aria-label={thumbnailActionLabel}
           title={thumbnailActionTooltip}
           {...(playTarget ? playIntent.handlers : {})}
-          onClick={openThumbnail}
-          disabled={isDeleting}
+          onClick={(event: MouseEvent<HTMLElement>) => {
+            if (mediaHref) {
+              if (leavesClickToBrowser(event)) return;
+              event.preventDefault();
+            }
+            openThumbnail();
+          }}
         >
           {/* A device with no hover (a phone, a tablet without a mouse) can
               never bring the play button up, so there the shade and the
@@ -450,7 +473,7 @@ export function CourseCard({
           <span className="relative flex min-h-16 min-w-16 scale-90 items-center justify-center rounded-full bg-black/70 text-white opacity-0 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:min-h-18 [@media(hover:none)]:min-w-18 [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:[&>svg]:size-9 shadow-[0_10px_28px_rgba(0,0,0,0.5)] transition-[opacity,transform,backdrop-filter] duration-200 group-hover/media:scale-100 group-hover/media:opacity-100 group-hover/media:backdrop-blur-[2px] group-focus-visible/media:scale-100 group-focus-visible/media:opacity-100 group-focus-visible/media:backdrop-blur-[2px]">
             <Play size={30} weight="fill" />
           </span>
-        </button>
+        </MediaAction>
 
         {playIntent.pageLinks}
 
@@ -830,6 +853,7 @@ export function CourseCard({
             <CourseCardEarlyActions
               course={course}
               studentHome={studentHome}
+              lessonsPath={lessonsPath}
               offerAction={resolveCourseCardLearnerAction({
                 ...cardOffer,
                 enrolled: false,

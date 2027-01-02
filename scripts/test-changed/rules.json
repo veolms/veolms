@@ -146,6 +146,7 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/102-press-before-start.spec.ts",
         "apps/web/tests/journeys/04-learning-progress.spec.ts",
         "apps/web/tests/journeys/13-lesson-content-types.spec.ts",
         "apps/web/tests/journeys/18-lesson-card-menu.spec.ts",
