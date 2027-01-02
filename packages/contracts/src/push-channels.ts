@@ -304,6 +304,11 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: 7 * DAY,
     collapse: false,
   },
+  "emi.due": {
+    androidChannelId: "purchases",
+    ttlSeconds: 3 * DAY,
+    collapse: true,
+  },
   "refund.completed": {
     androidChannelId: "purchases",
     ttlSeconds: 7 * DAY,

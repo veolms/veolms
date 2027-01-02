@@ -57,6 +57,8 @@ function extensionRuns(alias: "g") {
 const parentGrantIsLive = sql`(
   p.status = 'active'
   and p.source <> 'linked_course'
+  -- Courses that come with one bought by EMI open with its last EMI.
+  and (p.source <> 'emi' or p.section_ids is null)
   and (p.valid_until is null or p.valid_until > now())
 )`;
 

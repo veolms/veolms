@@ -17,6 +17,8 @@ import {
 } from "../../access/refund-held-access.ts";
 import { revokeCertificatesForRefundedCourses } from "../../certificates/certificate-refund-revocation.ts";
 import type { Executor } from "./repository.types.ts";
+import * as emiRepo from "../emi/emi.repository.ts";
+import { grantEmiOrder, restoreEmiShare } from "../emi/emi.service.ts";
 import * as courseConfigRepo from "../../courses/configuration/configuration.repository.ts";
 import * as bundleRepo from "../bundles/bundle.repository.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
@@ -271,6 +273,7 @@ export function createCourseAccessService({
         toOrderId: successor.order_id,
         source: viaBundle ? "bundle_purchase" : "direct_purchase",
       });
+      await restoreEmiShare(database, successor.order_id);
       return "handed_over";
     }
 
@@ -306,8 +309,32 @@ export function createCourseAccessService({
       });
     };
 
+    const emi = await emiRepo.findOrderEmi(database, order.id);
     for (const item of orderItems) {
-      if (item.item_type === "course" && item.course_id) {
+      if (emi && item.item_type === "course" && item.course_id) {
+        const courseId = item.course_id;
+        const { startedAt, accessUntil } = await grantEmiOrder(
+          database,
+          order,
+          emi,
+          now,
+          () => resolveAccessExpiry(database, courseId, now),
+        );
+        await enrollmentRepo.insertEnrollment(database, {
+          id: crypto.randomUUID(),
+          user_id: order.user_id,
+          course_id: courseId,
+          order_id: order.id,
+          status: "active",
+          source: "direct_purchase",
+          access_starts_at: startedAt,
+          access_expires_at: accessUntil,
+          created_at: now,
+          updated_at: now,
+        });
+        enrolledCourseIds.push(courseId);
+        noteGranted(item, courseId);
+      } else if (item.item_type === "course" && item.course_id) {
         const expiresAt = await resolveAccessExpiry(
           database,
           item.course_id,
@@ -429,7 +456,33 @@ export function createCourseAccessService({
         );
   }
 
+  /**
+   * Refunding one EMI ends the whole plan's access, whichever of its orders
+   * the course's row points to.
+   */
+  async function ordersOfPlan(
+    database: Executor,
+    order: OrderRefLike,
+  ): Promise<OrderRefLike[]> {
+    const plan = await emiRepo.findPaidPlan(database, order.id);
+    return plan
+      ? plan.orderIds.map((id) => ({ id, user_id: order.user_id }))
+      : [order];
+  }
+
   async function holdAccessForRefund(
+    database: Executor,
+    order: OrderRefLike,
+    item: OrderItemRefLike | null,
+  ): Promise<void> {
+    const orders = await ordersOfPlan(database, order);
+    // A plan's order has one item, the course, and so is all of it.
+    for (const one of orders) {
+      await holdOrder(database, one, orders.length > 1 ? null : item);
+    }
+  }
+
+  async function holdOrder(
     database: Executor,
     order: OrderRefLike,
     item: OrderItemRefLike | null,
@@ -495,6 +548,23 @@ export function createCourseAccessService({
     order: OrderRefLike,
     waitingItems: readonly OrderItemRefLike[] = [],
   ): Promise<string[]> {
+    const plan = await emiRepo.findPaidPlan(database, order.id);
+    if (!plan) return await releaseOrderHold(database, order, waitingItems);
+    // Another EMI of the plan is still going back: everything stays held.
+    if (await emiRepo.isPlanRefunded(database, plan.planId)) return [];
+    const withoutCopy: string[] = [];
+    for (const one of await ordersOfPlan(database, order)) {
+      withoutCopy.push(...(await releaseOrderHold(database, one, [])));
+    }
+    await restoreEmiShare(database, order.id);
+    return [...new Set(withoutCopy)];
+  }
+
+  async function releaseOrderHold(
+    database: Executor,
+    order: OrderRefLike,
+    waitingItems: readonly OrderItemRefLike[],
+  ): Promise<string[]> {
     const stillHeld: string[] = [];
     for (const item of waitingItems) {
       stillHeld.push(...(await courseIdsOfItem(database, item)));
@@ -516,6 +586,15 @@ export function createCourseAccessService({
   }
 
   async function revokeAccessForOrder(
+    database: Executor,
+    order: OrderRefLike,
+  ): Promise<void> {
+    for (const one of await ordersOfPlan(database, order)) {
+      await revokeOrder(database, one);
+    }
+  }
+
+  async function revokeOrder(
     database: Executor,
     order: OrderRefLike,
   ): Promise<void> {
@@ -564,6 +643,10 @@ export function createCourseAccessService({
     order: OrderRefLike,
     item: OrderItemRefLike,
   ): Promise<void> {
+    // A plan's order has one item, the course.
+    if ((await ordersOfPlan(database, order)).length > 1) {
+      return await revokeAccessForOrder(database, order);
+    }
     const releasedCourseIds: string[] = [];
     const ended = new Set<string>();
     const heldCourseIds = await courseIdsOfItem(database, item);

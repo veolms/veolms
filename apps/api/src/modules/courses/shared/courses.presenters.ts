@@ -336,6 +336,7 @@ export function presentPricing(
     // Absent until the migration that adds the column has run.
     show_discount_badge?: boolean | null;
     linked_only?: boolean | null;
+    emi_parts?: number | null;
   } & StoredInternationalPrice & {
       international_price_auto?: boolean | null;
     },
@@ -348,6 +349,7 @@ export function presentPricing(
     salePrice: pricing.sale_price,
     showDiscountBadge: pricing.show_discount_badge === true,
     linkedOnly: pricing.linked_only === true,
+    emiParts: (pricing.emi_parts ?? 3) as CoursePricing["emiParts"],
     international: presentInternationalPrice(pricing),
     internationalAuto: pricing.international_price_auto !== false,
   };

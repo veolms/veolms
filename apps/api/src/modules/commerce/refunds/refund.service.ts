@@ -15,6 +15,7 @@ import {
 } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { outsideRefundId, refundChannelRefusal } from "./outside-refund.ts";
+import * as emiRepo from "../emi/emi.repository.ts";
 import * as refundRepo from "./refund.repository.ts";
 import { listOrdersCreditedToUpgrade } from "./refund-eligibility.repository.ts";
 import { REFUND_REASON_MESSAGES } from "./refund-eligibility.ts";
@@ -124,10 +125,58 @@ export function createRefundService({
    * is not called: the reservation is finalized as `processed` under an id
    * made from the staff reference (see ./outside-refund.ts).
    */
+  /**
+   * A refund of a whole EMI gives back every EMI of the plan. Asked again
+   * (a retry, a second staff member) it finds each one done or waiting.
+   */
+  async function refundRestOfEmiPlan(
+    adminUserId: string,
+    request: CreateRefundRequest,
+    options: RefundOptions,
+    refund: Refund,
+  ): Promise<void> {
+    if (refund.status === "failed") return;
+    const plan = await emiRepo.findPaidPlan(database, request.orderId);
+    if (!plan || !(await emiRepo.isPlanRefunded(database, plan.planId))) {
+      return;
+    }
+    for (const orderId of plan.orderIds) {
+      if (orderId === request.orderId) continue;
+      const payment = await paymentRepo.findPaymentByOrderId(database, orderId);
+      if (
+        !payment ||
+        (await refundRepo.sumOtherCountedRefunds(database, orderId)) >=
+          payment.amount
+      ) {
+        continue;
+      }
+      await refundOrder(
+        adminUserId,
+        {
+          orderId,
+          reason: request.reason,
+          preserveAccess: request.preserveAccess,
+          idempotencyKey: `emi-plan:${refund.id}`,
+        },
+        options,
+      );
+    }
+  }
+
   async function processRefund(
     adminUserId: string,
     request: CreateRefundRequest,
     options: RefundOptions = {},
+  ): Promise<Refund> {
+    const refund = await refundOrder(adminUserId, request, options);
+    await refundRestOfEmiPlan(adminUserId, request, options, refund);
+    return refund;
+  }
+
+  async function refundOrder(
+    adminUserId: string,
+    request: CreateRefundRequest,
+    options: RefundOptions,
   ): Promise<Refund> {
     const { orderId, orderItemId, amount, reason, idempotencyKey } = request;
     const newRefundId = crypto.randomUUID();

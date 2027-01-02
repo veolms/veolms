@@ -16,6 +16,14 @@ import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
 import { recordOrderSource } from "../../campaign-tracking/index.ts";
+import type { PricedOrder } from "../pricing/pricing.service.ts";
+import * as emiRepo from "../emi/emi.repository.ts";
+import {
+  findEmiOffer,
+  findEmiRefusal,
+  priceEmiOrder,
+  type EmiOrderLink,
+} from "../emi/emi.service.ts";
 import * as courseRepo from "../../courses/course/course.repository.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
@@ -176,9 +184,21 @@ export function createCheckoutService({
         throw error;
       });
 
+    // One course: its EMIs at this price, a coupon's saving taken.
+    const [item, ...more] = request.items;
+    const emi =
+      item?.courseId &&
+      more.length === 0 &&
+      !item.customAmount &&
+      pricing.currency === "INR" &&
+      !pricing.upgradeCredit
+        ? await findEmiOffer(database, item.courseId, pricing.totalAmount)
+        : null;
+
     // The wire shape is what the checkout UI shows; the per-item breakdown
     // and the coupon's id are for order creation and stay here.
     return {
+      ...(emi ? { emi } : {}),
       pricing: {
         amountUnit: pricing.amountUnit,
         subtotalAmount: pricing.subtotalAmount,
@@ -270,6 +290,27 @@ export function createCheckoutService({
     });
     if (withdrawn.length > 0) {
       throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
+    }
+
+    // An EMI has its own rule: the course is held from EMI 1 on, and a plan
+    // that was begun can be paid out after the course is archived.
+    if (order.emi_plan_id) {
+      const courseId = items[0]!.course_id!;
+      const refusal = await findEmiRefusal(executor, {
+        userId: order.user_id,
+        courseId,
+        planId: order.emi_plan_id,
+        from: order.emi_from!,
+        to: order.emi_to!,
+      });
+      if (refusal) throw CommerceErrors.EMI_NOT_AVAILABLE(refusal);
+      if (
+        order.emi_from === 1 &&
+        courseSaleState(courseStatusById.get(courseId)) === "archived"
+      ) {
+        throw CommerceErrors.COURSE_NOT_AVAILABLE();
+      }
+      return;
     }
 
     for (const item of items) {
@@ -638,10 +679,28 @@ export function createCheckoutService({
    * still be paid (see decideOpenOrders). Run under the buyer's checkout
    * lock, so the answer still holds when the new order is written.
    */
+  /**
+   * Whether an open order pays for the same thing by EMI: the same EMIs of
+   * the same plan, or EMI 1 of a plan at the same price. An order that pays
+   * the whole course never continues one that pays an EMI.
+   */
+  async function sameEmi(
+    trx: Executor,
+    order: OrderRow,
+    emi: EmiOrderLink | null,
+  ): Promise<boolean> {
+    if (!emi || !order.emi_plan_id) return !emi && !order.emi_plan_id;
+    if (order.emi_from !== emi.from || order.emi_to !== emi.to) return false;
+    if (emi.from > 1) return order.emi_plan_id === emi.planId;
+    const plan = await emiRepo.findPlan(trx, order.emi_plan_id);
+    return plan?.total_amount === emi.totalAmount;
+  }
+
   async function settleOpenOrders(
     trx: Executor,
     userId: string,
     pricing: PricingCalculation,
+    emi: EmiOrderLink | null,
     now: Date,
   ): Promise<{
     resumableOrder?: OrderRow;
@@ -686,6 +745,11 @@ export function createCheckoutService({
     ]);
     const wanted = coverageOf(pricing.items, bundleCourses);
 
+    const sameEmiIds = new Set<string>();
+    for (const openOrder of openOrders) {
+      if (await sameEmi(trx, openOrder, emi)) sameEmiIds.add(openOrder.id);
+    }
+
     const decision = decideOpenOrders(
       openOrders.map((openOrder) => {
         const held = coverageOf(
@@ -711,6 +775,7 @@ export function createCheckoutService({
           overlaps: coverageOverlaps(held, wanted),
           coveredByRequest: coverageCovers(wanted, held),
           sameTerms:
+            sameEmiIds.has(openOrder.id) &&
             openOrder.total_amount ===
               pricingAmountToMinorUnits(
                 pricing.totalAmount,
@@ -828,12 +893,28 @@ export function createCheckoutService({
     }
 
     // 2. Authoritatively recalculate pricing from database
-    const { pricing } = await pricingService.calculatePricing({
-      userId: user.id,
-      items,
-      couponCode,
-      pricingRegion: pricingRegionForCountry(context.country),
-    });
+    const calculate = async () =>
+      (
+        await pricingService.calculatePricing({
+          userId: user.id,
+          items,
+          couponCode,
+          pricingRegion: pricingRegionForCountry(context.country),
+        })
+      ).pricing;
+    let pricing: PricedOrder;
+    let emi: EmiOrderLink | null = null;
+    if (request.emi) {
+      ({ pricing, link: emi } = await priceEmiOrder({
+        database,
+        userId: user.id,
+        items,
+        emi: request.emi,
+        calculate,
+      }));
+    } else {
+      pricing = await calculate();
+    }
 
     const now = new Date();
 
@@ -895,7 +976,7 @@ export function createCheckoutService({
       return await database.transaction().execute(async (trx) => {
         await orderRepo.lockBuyerCheckout(trx, user.id);
         const { resumableOrder, supersededOrderIds, cancelledOrderIds } =
-          await settleOpenOrders(trx, user.id, pricing, now);
+          await settleOpenOrders(trx, user.id, pricing, emi, now);
         // Before the coupon's limits are counted, so the earlier order's hold
         // is not counted against this one.
         await orderRepo.expirePendingOrders(trx, supersededOrderIds, now);
@@ -979,6 +1060,20 @@ export function createCheckoutService({
           }
         }
 
+        if (emi?.newPlan) {
+          await emiRepo.insertPlan(trx, emi.newPlan);
+        } else if (emi) {
+          // Paid meanwhile, by another tab or a late payment.
+          const refusal = await findEmiRefusal(trx, {
+            userId: user.id,
+            courseId: pricing.items[0]!.itemId,
+            planId: emi.planId,
+            from: emi.from,
+            to: emi.to,
+          });
+          if (refusal) throw CommerceErrors.EMI_NOT_AVAILABLE(refusal);
+        }
+
         const orderRow = await orderRepo.insertOrder(trx, {
           id: orderId,
           order_number: orderNumber,
@@ -1010,6 +1105,13 @@ export function createCheckoutService({
             pricing.amountUnit,
           ),
           coupon_id: pricing.couponId ?? null,
+          ...(emi
+            ? {
+                emi_plan_id: emi.planId,
+                emi_from: emi.from,
+                emi_to: emi.to,
+              }
+            : {}),
           idempotency_key: idempotencyKey ?? null,
           expires_at: expiresAt,
           created_at: now,
@@ -1089,7 +1191,7 @@ export function createCheckoutService({
      */
     async function refuseForClosedOrder(error: unknown): Promise<never> {
       if (error instanceof AppError && error.code === "ORDER_EXPIRED") {
-        await settleOpenOrders(database, user.id, pricing, new Date());
+        await settleOpenOrders(database, user.id, pricing, emi, new Date());
       }
       throw error;
     }

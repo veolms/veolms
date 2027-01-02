@@ -160,6 +160,8 @@ export async function insertAccessGrant(
     order_id?: string | null;
     status: "active" | "suspended" | "revoked" | "expired";
     source: AccessGrantTable["source"];
+    /** The sections an `emi` grant opens; left out, the whole course. */
+    section_ids?: string[] | null;
     valid_from?: Date;
     valid_until?: Date | null;
     created_at?: Date;
@@ -211,6 +213,7 @@ export async function insertAccessGrant(
           else excluded.order_id
         end`,
         status: values.status,
+        section_ids: values.section_ids ?? null,
         source: sql<
           typeof values.source
         >`case when ${keepsPayingOrder} then access_grants.source else excluded.source end`,

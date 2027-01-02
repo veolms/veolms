@@ -172,6 +172,9 @@ const orderColumns = [
   "o.invoice_pdf_key",
   "o.created_at",
   "o.updated_at",
+  "o.emi_plan_id",
+  "o.emi_from",
+  "o.emi_to",
 ] as const;
 
 export async function findOrderById(
@@ -758,6 +761,12 @@ export async function findOtherPaidOrderCoveringCourse(
     .where("o.user_id", "=", input.userId)
     .where("o.id", "!=", input.excludeOrderId)
     .where("o.status", "in", ["paid", "partially_refunded"])
+    // The other EMIs of one plan are not another purchase of the course.
+    .where(
+      sql<boolean>`o.emi_plan_id is distinct from (
+        select emi_plan_id from orders where id = ${input.excludeOrderId}
+      ) or o.emi_plan_id is null`,
+    )
     .where((eb) => {
       const recorded = eb
         .selectFrom("order_item_courses as oic")
@@ -945,6 +954,9 @@ export async function insertOrder(
     total_amount: number;
     after_commission_amount?: number | null;
     coupon_id?: string | null;
+    emi_plan_id?: string | null;
+    emi_from?: number | null;
+    emi_to?: number | null;
     idempotency_key?: string | null;
     expires_at: Date;
     paid_at?: Date | null;

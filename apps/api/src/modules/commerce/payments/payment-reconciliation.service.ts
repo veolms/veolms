@@ -4,6 +4,7 @@ import type { Kysely } from "kysely";
 import type { AccessService } from "../../access/access.service.ts";
 import { isAccountOpen } from "../../access/access.repository.ts";
 import { createAccessService } from "../../access/access.service.ts";
+import { findEmiRefusal } from "../emi/emi.service.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
 import {
@@ -295,7 +296,10 @@ export function createPaymentReconciliationService({
       //     unpaid order paid through the gateway while automatic refunds
       //     are on (decideCapturedPayment); an order that is already paid
       //     takes the branch below as before.
+      // An EMI pays for a course the buyer holds from EMI 1 on. Whether this
+      // one may be taken is asked below, by its own rule.
       const heldTitles =
+        !order.emi_plan_id &&
         autoRefund &&
         isGatewayMoney(claimed) &&
         !isOrderAlreadyPaid(order.status)
@@ -404,6 +408,39 @@ export function createPaymentReconciliationService({
               order.order_number,
               withdrawn,
             ),
+            autoRefund && isGatewayMoney(claimed),
+          );
+          await orderRepo.expirePendingOrders(trx, [order.id], now);
+          recordedAsExtra = true;
+          return;
+        }
+      }
+
+      // 1b''. An EMI that another order has paid, or a plan that was refunded
+      //     or lost its access: nothing is granted and the money goes back.
+      if (
+        decision.kind === "fulfil" &&
+        order.emi_plan_id &&
+        !isOrderAlreadyPaid(order.status)
+      ) {
+        const [item] = await orderRepo.listOrderItems(trx, order.id);
+        const refusal = await findEmiRefusal(
+          trx,
+          {
+            userId: order.user_id,
+            courseId: item!.course_id!,
+            planId: order.emi_plan_id,
+            from: order.emi_from!,
+            to: order.emi_to!,
+          },
+          now,
+        );
+        if (refusal) {
+          await recordExtraPayment(
+            claimed,
+            describeExtraCaptureForHeldItems(order.order_number, [
+              item!.title_snapshot,
+            ]),
             autoRefund && isGatewayMoney(claimed),
           );
           await orderRepo.expirePendingOrders(trx, [order.id], now);
