@@ -42,6 +42,15 @@ export type {
 } from "./core/events";
 export type { VideoEngineSnapshot } from "./core/snapshot";
 export type { TrackBuffers } from "./core/trackBuffers";
+export {
+  buildPlaybackHealth,
+  keyOutcomeOf,
+  waitingStepOf,
+  type EngineHealth,
+  type PlaybackHealthReport,
+  type PlaybackWaitingStep,
+} from "./core/playbackHealth";
+export type { SyncFault } from "./core/pictureClock";
 export type { VideoEngine } from "./core/VideoEngine";
 
 export { NativeVideoEngine } from "./engines/native/NativeVideoEngine";

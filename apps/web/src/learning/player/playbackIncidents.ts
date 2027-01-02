@@ -175,6 +175,8 @@ export function reportPlaybackIncident(
     /** What the player did about a decode failure. */
     decode?: PlaybackIncidentDecode;
     tracks?: TrackBuffers | null;
+    waitingStep?: PlaybackIncident["waitingStep"];
+    sync?: PlaybackIncident["sync"];
   } = {},
 ): void {
   try {
@@ -225,6 +227,8 @@ export function reportPlaybackIncident(
       ],
       ...(fields.decode ? { decode: fields.decode } : {}),
       ...fields.tracks,
+      ...(fields.waitingStep ? { waitingStep: fields.waitingStep } : {}),
+      ...(fields.sync ? { sync: fields.sync } : {}),
       ...(version ? { appVersion: version } : {}),
     };
     kept = [...kept, incident].slice(-MAX_KEPT);
