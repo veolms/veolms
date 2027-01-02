@@ -16,6 +16,7 @@ import { test } from "node:test";
 
 import type { VideoJobEvent } from "@veolms/contracts";
 
+import { learnerCode } from "../../src/modules/media/learner-code.ts";
 import {
   signedInAdmin,
   signedUpLearner,
@@ -512,7 +513,8 @@ await test("a forged webhook is refused; Veo Media's own ready event makes the l
   assert.equal(again.expiresAt, renewed.body.data!.expiresAt);
   assert.ok(again.expiresAt > signed.expiresAt);
 
-  // With the course's forensic watermark on, the token names the viewer.
+  // With the course's forensic watermark on, the token carries the viewer's
+  // code, which says nothing of the account.
   // (The switch locks once a course has a video, so it is set here.)
   await flow.database
     .updateTable("courses")
@@ -524,7 +526,10 @@ await test("a forged webhook is refused; Veo Media's own ready event makes the l
   const markedToken = /\/t\/([^/]+)\//u.exec(
     marked.body.data!.manifestUrl,
   )?.[1];
-  assert.equal(verifyPathToken(markedToken!).viewer, FLOW_ADMIN.id);
+  assert.equal(
+    verifyPathToken(markedToken!).viewer,
+    learnerCode(FLOW_ADMIN.id),
+  );
 });
 
 await test("cancelling an upload while Veo Media is down keeps it, so cancelling again removes it there too", async () => {

@@ -199,10 +199,11 @@ step alone. Run it on the API host so it reads that environment's `.env`.
 ## Whose copy of a watermarked video is it
 
 The address of a watermarked lesson, and the mark in the picture, carry a code
-instead of the account id. This tells whose code it is (it only reads):
+instead of the account id. This tells whose code it is, from the
+whole address or the code alone (it only reads):
 
 ```bash
-pnpm --filter @veolms/api video:learner-code <code>
+pnpm --filter @veolms/api video:learner-code "<address or code>"
 ```
 
 The codes come from `SESSION_SECRET`: after that is changed, codes made before
