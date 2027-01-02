@@ -111,9 +111,16 @@ test("coming back from a lesson finds the course's sections as they were left", 
       section,
     })),
   });
+  // Not the lesson page's own list, which stays up for a moment on the way back.
+  const curriculum = page.getByRole("region", {
+    name: "Curriculum",
+    exact: true,
+  });
   const section = (number: number) =>
-    page.getByRole("button", { name: new RegExp(`Section ${number}\\b`, "u") });
-  const lesson = page.getByRole("link", { name: /^1\. Topic 5/u });
+    curriculum.getByRole("button", {
+      name: new RegExp(`Section ${number}\\b`, "u"),
+    });
+  const lesson = curriculum.getByRole("link", { name: /^1\. Topic 5/u });
 
   await openCoursePage(page, course);
   await expect(section(3)).toBeVisible();
@@ -133,7 +140,7 @@ test("coming back from a lesson finds the course's sections as they were left", 
   await page.getByRole("button", { name: "Show first 3 sections" }).click();
   await expect(section(5)).toHaveCount(0);
   await section(1).click();
-  await page.getByRole("link", { name: /^1\. Topic 1\b/u }).click();
+  await curriculum.getByRole("link", { name: /^1\. Topic 1\b/u }).click();
   await expect(page).toHaveURL(/\/lecture-1$/u);
   await page.goBack();
   await expect(section(1)).toHaveAttribute("aria-expanded", "true");
