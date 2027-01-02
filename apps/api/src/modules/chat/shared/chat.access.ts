@@ -108,9 +108,12 @@ export function createChatAccess(repository: ChatRepository) {
   }
 
   async function courseGate(db: Executor, courseId: string) {
-    return courseGateCache.fetch(courseId, async () => {
-      return (await repository.findCourseGate(db, courseId)) ?? null;
-    });
+    return courseGateCache.fetch(
+      courseId,
+      async () => (await repository.findCourseGate(db, courseId)) ?? null,
+      // Unpublishing or deleting the course clears it in every process.
+      { tags: [cacheTags.course(courseId)] },
+    );
   }
 
   async function canReadCourse(
@@ -433,19 +436,24 @@ export function createChatAccess(repository: ChatRepository) {
       // The Veo Agent is for everyone who is signed in.
       if (assistantId === VEO_AGENT_USER_ID) return config.VEO_AGENT_ENABLED;
       if (!config.ASSISTANT_ENABLED) return false;
-      return assistantAccessCache.fetch(userId, async () => {
-        const allowedIds = config.ASSISTANT_ALLOWED_USER_IDS;
-        if (
-          allowedIds.length > 0 &&
-          !allowedIds.includes(userId.toLowerCase())
-        ) {
-          return false;
-        }
-        const roles = await listPlatformRoleNames(db, userId);
-        return roles.some((role) =>
-          config.ASSISTANT_ALLOWED_ROLES.includes(role),
-        );
-      });
+      return assistantAccessCache.fetch(
+        userId,
+        async () => {
+          const allowedIds = config.ASSISTANT_ALLOWED_USER_IDS;
+          if (
+            allowedIds.length > 0 &&
+            !allowedIds.includes(userId.toLowerCase())
+          ) {
+            return false;
+          }
+          const roles = await listPlatformRoleNames(db, userId);
+          return roles.some((role) =>
+            config.ASSISTANT_ALLOWED_ROLES.includes(role),
+          );
+        },
+        // A role taken away counts at once, as everywhere else.
+        { tags: [cacheTags.user(userId)] },
+      );
     },
     /** Clears one person's cached course list (after enrolment changes). */
     forgetUser(userId: string) {
