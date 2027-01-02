@@ -78,6 +78,8 @@ export interface RevenueTrendFilters {
   /** Optional half-open upper bound used by dashboard period comparisons. */
   toExclusive?: Date;
   currency: string;
+  /** Whose midnight splits the days. */
+  timeZone: string;
 }
 
 export interface RevenueTrendPoint {
@@ -523,7 +525,7 @@ export async function getRevenueTrend(
   let query = database
     .selectFrom("orders as o")
     .select([
-      sql<string>`to_char(date_trunc('day', o.created_at at time zone 'UTC'), 'YYYY-MM-DD')`.as(
+      sql<string>`to_char(o.created_at at time zone ${filters.timeZone}, 'YYYY-MM-DD')`.as(
         "date",
       ),
       sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${inSettledCurrency(sql`o.total_amount`)} else 0 end), 0)::bigint`.as(
@@ -537,8 +539,9 @@ export async function getRevenueTrend(
       )`)} else 0 end), 0)::bigint`.as("refunded_amount"),
     ])
     .where(settledCurrency, "=", filters.currency)
-    .groupBy(sql`date_trunc('day', o.created_at at time zone 'UTC')`)
-    .orderBy(sql`date_trunc('day', o.created_at at time zone 'UTC')`);
+    // By position: the zone is a parameter, and repeated it would be another.
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
 
   if (scope.type === "user") {
     query = query.where("o.user_id", "=", scope.id);
