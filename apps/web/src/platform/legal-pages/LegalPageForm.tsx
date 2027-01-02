@@ -39,7 +39,9 @@ import {
   useSaveLegalPage,
 } from "../../services/legal-pages";
 import { askFirst } from "../../shell/askFirst";
+import { hasWhatsAppStopSentence } from "../../legal/whatsappStopSentence";
 import { builtInLegalMarkdown } from "./builtInLegalMarkdown";
+import { WhatsAppSentenceHint } from "./WhatsAppSentenceHint";
 
 type Draft = LegalPageContent;
 
@@ -351,6 +353,11 @@ function LegalPageDraftForm({
           "Showing the built-in text. Saving here replaces it."
         )}
       </p>
+      {saved &&
+      (slug === "privacy" || slug === "delete-account") &&
+      !hasWhatsAppStopSentence(saved.markdown) ? (
+        <WhatsAppSentenceHint />
+      ) : null}
 
       <SettingsSection
         id={`platform-legal-${slug}-search-heading`}

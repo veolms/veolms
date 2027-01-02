@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { LegalDocument } from "../legalDocument";
+import { WHATSAPP_STOP_KEPT_SENTENCE } from "../whatsappStopSentence";
 
 export const deleteAccountDocument: LegalDocument = {
   path: "/delete-account",
@@ -139,9 +140,7 @@ export const deleteAccountDocument: LegalDocument = {
             unsubscribed from them, or reported one of our emails as spam, we
             keep a scrambled code made from your email address, only so that we
             do not send you marketing emails again. It does not show your name
-            or address, and has no time limit. If you had stopped our WhatsApp
-            offers, we keep the same kind of code made from your mobile number,
-            only so that we do not send you offers again.
+            or address, and has no time limit. {WHATSAPP_STOP_KEPT_SENTENCE}
           </li>
           <li>
             <strong>Records of fraud or abuse investigations</strong>, if any,
