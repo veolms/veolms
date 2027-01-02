@@ -14,6 +14,10 @@ import {
 import type { ServerConfig } from "@veolms/config";
 import type { FastifyBaseLogger } from "fastify";
 import type { VideoDispatchResult, VideoDispatchService } from "./types.ts";
+import {
+  chapterThumbnailWebhookSecret,
+  transcodeWebhookSecret,
+} from "./webhook-secrets.ts";
 
 /**
  * Strategy 1: AWS MediaConvert (Inbuilt / Direct SDK)
@@ -95,8 +99,11 @@ export function createMediaConvertDispatcher(options: {
     }
     if (config.MEDIACONVERT_WEBHOOK_URL) {
       userMetadata.webhookUrl = config.MEDIACONVERT_WEBHOOK_URL;
-      if (config.MEDIACONVERT_WEBHOOK_SECRET) {
-        userMetadata.webhookSecret = config.MEDIACONVERT_WEBHOOK_SECRET;
+      if (config.MEDIACONVERT_WEBHOOK_SECRET && payload.videoId) {
+        userMetadata.webhookSecret = chapterThumbnailWebhookSecret(
+          config.MEDIACONVERT_WEBHOOK_SECRET,
+          payload.videoId,
+        );
       }
     }
 
@@ -412,11 +419,18 @@ export function createMediaConvertDispatcher(options: {
 
     if (config.MEDIACONVERT_WEBHOOK_URL) {
       userMetadata.webhookUrl = config.MEDIACONVERT_WEBHOOK_URL;
-      if (config.MEDIACONVERT_WEBHOOK_SECRET) {
-        userMetadata.webhookSecret = config.MEDIACONVERT_WEBHOOK_SECRET;
-      } else {
+      if (!config.MEDIACONVERT_WEBHOOK_SECRET) {
         logger.warn(
           "[video-dispatch:mediaconvert] MEDIACONVERT_WEBHOOK_URL is set without MEDIACONVERT_WEBHOOK_SECRET; webhook callbacks will be rejected",
+        );
+      } else if (!payload.jobId) {
+        logger.warn(
+          "[video-dispatch:mediaconvert] Transcode job has no jobId, so no webhook secret was sent with it",
+        );
+      } else {
+        userMetadata.webhookSecret = transcodeWebhookSecret(
+          config.MEDIACONVERT_WEBHOOK_SECRET,
+          payload.jobId,
         );
       }
     }

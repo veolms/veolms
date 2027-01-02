@@ -119,11 +119,11 @@ export interface LessonStudioEditorProps {
   onFieldsChange?: (patch: LessonEditorFieldsPatch) => void;
   hideHeader?: boolean;
   playbackSuspended?: boolean;
-  /** Title and Free Preview: lesson.details.update. */
+  /** Title: lesson.details.update. */
   canEditDetails?: boolean;
   /** Content type and media: lesson.content.update. */
   canEditContent?: boolean;
-  /** Visibility: lesson.publish. */
+  /** Visibility and Free Preview: lesson.publish. */
   canPublish?: boolean;
   /** The types that already hold content. */
   filledContentTypes?: ReadonlySet<StudioLessonContentType>;
@@ -612,7 +612,6 @@ export const LessonStudioEditor = forwardRef<
         mediaInfo={mediaInfo}
         isSaving={isSaving}
         playbackSuspended={playbackSuspended}
-        canEditDetails={canEditDetails}
         canEditContent={canEditContent}
         canPublish={canPublish}
         filledContentTypes={filledContentTypes}

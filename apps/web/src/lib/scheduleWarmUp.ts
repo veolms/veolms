@@ -76,6 +76,17 @@ const LESSON_SWITCH_WAIT_CAP_MS = 1_500;
 const LESSON_SWITCH_OLD_VIDEO_MS = 250;
 
 let lessonSwitch: { done: Promise<void>; end: () => void } | null = null;
+let lastLessonSwitch: { lesson?: number; at: number } | null = null;
+
+/**
+ * When this lesson was picked in the open player (`performance.now()`);
+ * null when the last one picked was another.
+ */
+export function lessonSwitchedAt(lesson: number | null): number | null {
+  return lastLessonSwitch && lastLessonSwitch.lesson === lesson
+    ? lastLessonSwitch.at
+    : null;
+}
 
 /**
  * Says the learner has just picked another video lesson in the open player.
@@ -87,10 +98,11 @@ let lessonSwitch: { done: Promise<void>; end: () => void } | null = null;
  * first frame came in 0.94 s instead of 1.33 s (medians of 10 and 9
  * switches in production on a desktop, 2 Dec 2026).
  */
-export function noteLessonSwitch(): void {
+export function noteLessonSwitch(lesson?: number): void {
   if (typeof document === "undefined") return;
   lessonSwitch?.end();
   const startedAt = performance.now();
+  lastLessonSwitch = { lesson, at: startedAt };
   let settle: () => void = () => undefined;
   const done = new Promise<void>((resolve) => {
     settle = resolve;

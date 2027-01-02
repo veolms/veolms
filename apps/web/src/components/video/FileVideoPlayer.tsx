@@ -62,7 +62,7 @@ export interface FileVideoPlayerProps {
   showSettings?: boolean;
   /**
    * The page draws the controls and answers taps, drags and the up, down and
-   * M keys itself (the chat's viewer on a phone held sideways). It may change
+   * M keys itself (the chat's viewer on a phone). It may change
    * while the video plays on.
    */
   pageControls?: boolean;

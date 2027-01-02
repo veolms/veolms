@@ -118,7 +118,7 @@ test("a slow save leaves the coupon opened meanwhile open", async ({
   await page.getByRole("button", { name: "Save changes" }).click();
   await openRow(page, second.code);
   await page
-    .getByRole("dialog", { name: "Leave without saving?" })
+    .getByRole("dialog", { name: "Leave while saving?" })
     .getByRole("button", { name: "Leave" })
     .click();
   await expect(codeField(page)).toHaveValue(second.code);
@@ -277,7 +277,7 @@ test("a coupon opened again during its own save stays locked until it is saved",
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   await page
-    .getByRole("dialog", { name: "Leave without saving?" })
+    .getByRole("dialog", { name: "Leave while saving?" })
     .getByRole("button", { name: "Leave" })
     .click();
   await expect(page).toHaveURL(/\/coupons$/u);

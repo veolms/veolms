@@ -34,7 +34,7 @@ const COURSE_ACTIVITY_SEGMENT =
 /** Site-wide changes, by route pattern (without the `/v1` prefix). */
 const SITE_ROUTES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /^\/platform\/settings$/u, reason: "platform settings" },
-  { pattern: /^\/home\/page-settings$/u, reason: "home page" },
+  { pattern: /^\/home\/page-settings(\/|$)/u, reason: "home page" },
   { pattern: /^\/academy\/brand(\/|$)/u, reason: "academy brand" },
   { pattern: /^\/categories(\/|$)/u, reason: "categories" },
   { pattern: /^\/webhooks\/mediaconvert$/u, reason: "video transcode" },

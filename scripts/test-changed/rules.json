@@ -147,6 +147,7 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/102-press-before-start.spec.ts",
         "apps/web/tests/journeys/04-learning-progress.spec.ts",
         "apps/web/tests/journeys/13-lesson-content-types.spec.ts",
         "apps/web/tests/journeys/18-lesson-card-menu.spec.ts",
@@ -512,6 +513,8 @@
       "journeys": [
         "apps/web/tests/journeys/72-back-then-stay.spec.ts",
         "apps/web/tests/journeys/77-coupon-form.spec.ts",
+        "apps/web/tests/journeys/100-coupons-waiting-saves.spec.ts",
+        "apps/web/tests/journeys/103-coupon-dates-by-keyboard.spec.ts",
         "apps/web/tests/journeys/78-coupon-list.spec.ts",
         "apps/web/tests/journeys/88-coupons-remember.spec.ts",
         "apps/web/tests/journeys/94-short-links.spec.ts"
@@ -586,7 +589,8 @@
         "apps/web/tests/journeys/95-students-money-and-access.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts",
         "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts",
-        "apps/web/tests/journeys/102-close-a-learner-account.spec.ts"
+        "apps/web/tests/journeys/102-close-a-learner-account.spec.ts",
+        "apps/web/tests/journeys/104-students-words-kept.spec.ts"
       ]
     },
     {
@@ -806,7 +810,9 @@
     {
       "name": "without internet",
       "paths": [
+        "apps/web/src/lib/chunk-reload.ts",
         "apps/web/src/lib/connection.ts",
+        "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/offline-data.ts",
         "apps/web/src/lib/waitingActionsDb.ts",
         "apps/web/src/lib/chatOutboxDb.ts",
@@ -834,6 +840,15 @@
         "apps/web/tests/journeys/106-pages-open-offline.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts"
       ]
+    },
+    {
+      "name": "browsers that are too old",
+      "paths": [
+        "apps/web/src/shell/outdatedBrowser.ts",
+        "apps/web/src/shell/legacyBrowserSupport.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/116-outdated-browser.spec.ts"]
     }
   ]
 }

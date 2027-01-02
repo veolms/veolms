@@ -1,3 +1,4 @@
+import { focusAfterClear } from "../lib/focusAfterClear";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
@@ -120,6 +121,10 @@ export function StudentsPage({
   } = useStudents(queryFilter);
 
   usePageSearchShortcut("students-search-input");
+  const clearFromButton = () => {
+    focusAfterClear("students-search-input");
+    clearAll();
+  };
 
   const students = useMemo(() => {
     return data?.pages.flatMap((page) => page.students) || [];
@@ -245,7 +250,7 @@ export function StudentsPage({
           matchingCount={matchingCount}
           totalCount={totals?.learnersCount}
           narrowed={narrowed}
-          onClear={clearAll}
+          onClear={clearFromButton}
         />
         {tooManyCourses ? (
           <p role="status" className="m-0 mt-2 text-xs text-(--muted)">
@@ -322,7 +327,7 @@ export function StudentsPage({
               {narrowed ? (
                 <button
                   type="button"
-                  onClick={clearAll}
+                  onClick={clearFromButton}
                   className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-4 py-2.5 text-xs font-semibold text-(--on-accent) hover:opacity-90"
                 >
                   Clear filters

@@ -147,6 +147,12 @@ void describe("a page on this site as the destination", () => {
   });
 });
 
+void it("refuses a page path that cleans up into another host's address", () => {
+  for (const value of ["/.//evil.example", "/courses/..//evil.example/x"]) {
+    assert.ok("problem" in checkPageDestination(value, appSegments), value);
+  }
+});
+
 void describe("where a visit is sent", () => {
   void it("keeps this site's page a path, with the link's id and the visitor's query", () => {
     const location = (destination: string, query = "") =>

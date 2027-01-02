@@ -2854,6 +2854,12 @@ function CourseOverviewContent({
       ? { courseKey: getCourseRouteKey(course), lesson: previewLesson }
       : null,
   );
+  // The course's own address: the lesson this viewer goes on with.
+  const lessonsPath = `/learn/${encodeURIComponent(getCourseRouteKey(course))}`;
+  const previewPath =
+    trailerMediaId || firstFreeLessonNumber === undefined
+      ? lessonsPath
+      : getCoursePlayerPath(getCourseRouteKey(course), firstFreeLessonNumber);
   const openPreview = () => {
     if (isReadOnlyPreview || !onNavigatePage) return;
     const courseKey = getCourseRouteKey(course);
@@ -2863,16 +2869,12 @@ function CourseOverviewContent({
       );
       return;
     }
-    onNavigatePage(
-      trailerMediaId || firstFreeLessonNumber === undefined
-        ? `/learn/${encodeURIComponent(courseKey)}`
-        : getCoursePlayerPath(courseKey, firstFreeLessonNumber),
-    );
+    onNavigatePage(previewPath);
   };
 
   const openCourse = () => {
     if (isReadOnlyPreview || !onNavigatePage) return;
-    onNavigatePage(`/learn/${encodeURIComponent(getCourseRouteKey(course))}`);
+    onNavigatePage(lessonsPath);
   };
 
   // On the course page the hero touches the frame; in the course editor's
@@ -2918,10 +2920,16 @@ function CourseOverviewContent({
       // carries an "Open course" button).
       preview={
         managesCourse && viewer === "known"
-          ? { onOpen: openCourse, disabled: isReadOnlyPreview, kind: "open" }
+          ? {
+              onOpen: openCourse,
+              href: lessonsPath,
+              disabled: isReadOnlyPreview,
+              kind: "open",
+            }
           : learnerPlays
             ? {
                 onOpen: openLearning,
+                href: lessonsPath,
                 disabled: false,
                 kind: "open",
                 label: learnerPlayLabel,
@@ -2930,6 +2938,7 @@ function CourseOverviewContent({
             : canPreview
               ? {
                   onOpen: openPreview,
+                  href: previewPath,
                   disabled: isReadOnlyPreview,
                   intent:
                     previewLesson !== null ? previewIntent.handlers : undefined,
@@ -2945,7 +2954,7 @@ function CourseOverviewContent({
               for: "expected-session",
               preview: previewDependsOnViewer,
               wishlist: true,
-              heldPlay: !isReadOnlyPreview,
+              heldPlayHref: isReadOnlyPreview ? undefined : lessonsPath,
             }
       }
     />
@@ -3114,7 +3123,7 @@ function CourseOverviewContent({
           {viewer === "known" ? null : (
             <>
               <div className="hidden" data-course-card-early="held">
-                <CourseLearnerProgressBarEarly />
+                <CourseLearnerProgressBarEarly lessonsPath={lessonsPath} />
               </div>
               <div className={sessionExpectedOnlyClasses}>
                 <CourseViewerBandPlaceholder />

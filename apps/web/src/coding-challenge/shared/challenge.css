@@ -12,6 +12,9 @@
       74px + var(--app-viewport-safe-area-bottom, 0px)
     ) !important;
   }
+  .courses-main:has([data-challenge-page]) [data-offline-line] {
+    margin-inline: 8px;
+  }
 }
 
 .challenge {

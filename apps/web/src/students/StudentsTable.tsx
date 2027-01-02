@@ -280,7 +280,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
       data-open={open ? "" : undefined}
       role="row"
       tabIndex={0}
-      aria-label={`View profile of ${student.displayName}`}
+      aria-label={`Open ${student.displayName}`}
       onClick={() => onNavigateStudent(student.username)}
       onKeyDown={handleKeyDown}
       className={`item-look absolute inset-x-0 top-0 cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${openRowLineClasses} ${

@@ -40,7 +40,13 @@ export const ROLE_LEVEL: Record<ChatSenderRole, number> = {
   learner: 1,
 };
 
-/** Course state and per-user access change rarely; 30 s keeps sends cheap. */
+/*
+ * Whether someone holds a course is never cached (docs/caching.md rule 2):
+ * grants are written from many places (orders, refunds, linked courses,
+ * the CLI, plain SQL), and a refunded learner must be out at once.
+ */
+
+/** Course state changes rarely; 30 s keeps sends cheap. */
 const courseGateCache = createCache<CourseGateRow | null>({
   name: "chat.course-gate",
   ttlMs: 30_000,
@@ -61,16 +67,6 @@ const teamMemberCache = createCache<boolean>({
   name: "chat.team-member",
   ttlMs: 60_000,
   maxBytes: 1024 * 1024,
-});
-const courseAccessCache = createCache<boolean>({
-  name: "chat.course-access",
-  ttlMs: 30_000,
-  maxBytes: 4 * 1024 * 1024,
-});
-const accessibleCoursesCache = createCache<string[] | "all">({
-  name: "chat.accessible-courses",
-  ttlMs: 30_000,
-  maxBytes: 8 * 1024 * 1024,
 });
 /** Who may talk to the assistant; role changes show up within 30 s. */
 const assistantAccessCache = createCache<boolean>({
@@ -108,9 +104,17 @@ export function createChatAccess(repository: ChatRepository) {
   }
 
   async function courseGate(db: Executor, courseId: string) {
-    return courseGateCache.fetch(courseId, async () => {
-      return (await repository.findCourseGate(db, courseId)) ?? null;
-    });
+    return courseGateCache.fetch(
+      courseId,
+      async () => (await repository.findCourseGate(db, courseId)) ?? null,
+      {
+        // Unpublishing or deleting the course clears it in every process…
+        tags: [cacheTags.course(courseId)],
+        // …and so does its creator leaving the team.
+        tagsOf: (course) =>
+          course?.creator_id ? [cacheTags.user(course.creator_id)] : [],
+      },
+    );
   }
 
   async function canReadCourse(
@@ -118,17 +122,15 @@ export function createChatAccess(repository: ChatRepository) {
     userId: string,
     courseId: string,
   ): Promise<boolean> {
-    return courseAccessCache.fetch(`${userId}:${courseId}`, async () => {
-      if (await isPlatformModerator(db, userId)) return true;
-      const course = await courseGate(db, courseId);
-      if (!course) return false;
-      if (course.creator_id === userId) return true;
-      if (course.deleted_at !== null) return false;
-      if (course.status === "published" && isOpenFreeCourse(course)) {
-        return true;
-      }
-      return access.hasActiveAccess(db, userId, courseId);
-    });
+    if (await isPlatformModerator(db, userId)) return true;
+    const course = await courseGate(db, courseId);
+    if (!course) return false;
+    if (course.creator_id === userId) return true;
+    if (course.deleted_at !== null) return false;
+    if (course.status === "published" && isOpenFreeCourse(course)) {
+      return true;
+    }
+    return access.hasActiveAccess(db, userId, courseId);
   }
 
   /**
@@ -141,14 +143,12 @@ export function createChatAccess(repository: ChatRepository) {
     userId: string,
     courseId: string,
   ): Promise<boolean> {
-    return courseAccessCache.fetch(`post:${userId}:${courseId}`, async () => {
-      if (await isPlatformModerator(db, userId)) return true;
-      const course = await courseGate(db, courseId);
-      if (!course || course.deleted_at !== null)
-        return course?.creator_id === userId;
-      if (course.creator_id === userId) return true;
-      return access.hasActiveAccess(db, userId, courseId);
-    });
+    if (await isPlatformModerator(db, userId)) return true;
+    const course = await courseGate(db, courseId);
+    if (!course || course.deleted_at !== null)
+      return course?.creator_id === userId;
+    if (course.creator_id === userId) return true;
+    return access.hasActiveAccess(db, userId, courseId);
   }
 
   async function canModerateCourse(
@@ -174,14 +174,12 @@ export function createChatAccess(repository: ChatRepository) {
     db: Executor,
     userId: string,
   ): Promise<string[] | "all"> {
-    return accessibleCoursesCache.fetch(userId, async () => {
-      if (await isPlatformModerator(db, userId)) return "all";
-      const [scopes, created] = await Promise.all([
-        access.listAccessScopes(db, userId),
-        repository.listCreatedCourseIds(db, userId),
-      ]);
-      return [...new Set([...scopes.keys(), ...created])];
-    });
+    if (await isPlatformModerator(db, userId)) return "all";
+    const [scopes, created] = await Promise.all([
+      access.listAccessScopes(db, userId),
+      repository.listCreatedCourseIds(db, userId),
+    ]);
+    return [...new Set([...scopes.keys(), ...created])];
   }
 
   /** The badge someone carries in a room (stored on each message). */
@@ -447,23 +445,27 @@ export function createChatAccess(repository: ChatRepository) {
       // The Veo Agent is for everyone who is signed in.
       if (assistantId === VEO_AGENT_USER_ID) return config.VEO_AGENT_ENABLED;
       if (!config.ASSISTANT_ENABLED) return false;
-      return assistantAccessCache.fetch(userId, async () => {
-        const allowedIds = config.ASSISTANT_ALLOWED_USER_IDS;
-        if (
-          allowedIds.length > 0 &&
-          !allowedIds.includes(userId.toLowerCase())
-        ) {
-          return false;
-        }
-        const roles = await listPlatformRoleNames(db, userId);
-        return roles.some((role) =>
-          config.ASSISTANT_ALLOWED_ROLES.includes(role),
-        );
-      });
+      return assistantAccessCache.fetch(
+        userId,
+        async () => {
+          const allowedIds = config.ASSISTANT_ALLOWED_USER_IDS;
+          if (
+            allowedIds.length > 0 &&
+            !allowedIds.includes(userId.toLowerCase())
+          ) {
+            return false;
+          }
+          const roles = await listPlatformRoleNames(db, userId);
+          return roles.some((role) =>
+            config.ASSISTANT_ALLOWED_ROLES.includes(role),
+          );
+        },
+        // A role taken away counts at once, as everywhere else.
+        { tags: [cacheTags.user(userId)] },
+      );
     },
-    /** Clears one person's cached course list (after enrolment changes). */
+    /** Clears what is cached of one person, after a change made in plain SQL. */
     forgetUser(userId: string) {
-      accessibleCoursesCache.delete(userId);
       assistantAccessCache.delete(userId);
     },
   };

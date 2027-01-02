@@ -135,6 +135,7 @@ import {
   type LessonPlayerMinimizeGestureState,
 } from "./useLessonPlayerMinimizeGesture";
 import { useLearningPlayerMinimizeShortcut } from "./useLearningPlayerMinimizeShortcut";
+import { RELEASE_RELOAD_EVENT } from "../../lib/chunk-reload";
 import { cn } from "../../lib/utils";
 import {
   addWatchedSeconds,
@@ -1191,6 +1192,11 @@ export function LessonVideoPlayer({
           buffered: media.buffered,
           qualityHeight:
             media.qualities.find((quality) => quality.active)?.height ?? null,
+          tracks: playerRef.current?.getTrackBuffers() ?? null,
+          playbackRate: media.playbackRate,
+          awaitingKey: media.awaitingKey,
+          health: playerRef.current?.getHealth() ?? null,
+          loaderShownMs: playerRef.current?.getLoaderShownMs() ?? 0,
         };
       },
     ),
@@ -1198,11 +1204,24 @@ export function LessonVideoPlayer({
   useEffect(() => {
     const flush = () => playbackTelemetry.flush();
     window.addEventListener("pagehide", flush);
+    window.addEventListener(
+      RELEASE_RELOAD_EVENT,
+      playbackTelemetry.releaseReload,
+    );
     return () => {
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener(
+        RELEASE_RELOAD_EVENT,
+        playbackTelemetry.releaseReload,
+      );
       flush();
     };
   }, [playbackTelemetry]);
+  const awaitingStartAnswer =
+    playbackBootstrapPending && !playbackAccessError && !readingPending;
+  useEffect(() => {
+    if (awaitingStartAnswer) return playbackTelemetry.watchNoLoad(mediaKey);
+  }, [awaitingStartAnswer, mediaKey, playbackTelemetry]);
 
   const handleEvent = useCallback(
     (event: VideoPlayerEvent) => {

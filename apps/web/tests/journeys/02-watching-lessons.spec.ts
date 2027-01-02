@@ -705,7 +705,7 @@ test("a slow lesson picked in the small player does not take the place of anothe
 
   // Another course's lesson of the same number, opened and made small too.
   await page.getByPlaceholder("Search courses...").fill(title);
-  await page.getByRole("button", { name: `Start ${title}` }).click();
+  await page.getByRole("link", { name: `Start ${title}` }).click();
   await expect(small).toHaveCount(0);
   // "Start" plays it: no press of its own.
   await expect
@@ -1058,7 +1058,7 @@ test("a course started with a press plays by itself, also when its page has to b
 
   // Only the learner's own: the page of all courses shows 24 at first.
   await page.goto("/courses/enrolled");
-  await page.getByRole("button", { name: `Start ${course.title}` }).click();
+  await page.getByRole("link", { name: `Start ${course.title}` }).click();
   await expect
     .poll(() => videoSeconds(page), {
       message: "the video plays with no other press",
@@ -1106,7 +1106,7 @@ test("a lesson come back to stays paused, right after a press had started it", a
   // The page's clock stands still: a press still remembered would not have
   // grown too old to count, however long the way back takes here.
   await page.clock.setFixedTime(new Date());
-  await page.getByRole("button", { name: `Start ${course.title}` }).click();
+  await page.getByRole("link", { name: `Start ${course.title}` }).click();
   await expect
     .poll(() => videoSeconds(page), { timeout: 25_000 })
     .toBeGreaterThan(0);

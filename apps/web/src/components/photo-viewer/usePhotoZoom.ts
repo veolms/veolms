@@ -28,6 +28,8 @@ interface PhotoZoomOptions {
    * stand a quarter turn to the screen (keep it the same function).
    */
   toLocal?: (clientX: number, clientY: number) => { x: number; y: number };
+  /** How far apart the two taps of a double tap may be. */
+  doubleTapPx?: number;
 }
 
 const asOnScreen = (x: number, y: number) => ({ x, y });
@@ -50,7 +52,11 @@ export function usePhotoZoom(
   stage: RefObject<HTMLElement | null>,
   photo: RefObject<HTMLElement | null>,
   resetKey: string,
-  { wheelZoomsWhenZoomed = false, toLocal = asOnScreen }: PhotoZoomOptions = {},
+  {
+    wheelZoomsWhenZoomed = false,
+    toLocal = asOnScreen,
+    doubleTapPx = DOUBLE_TAP_PX,
+  }: PhotoZoomOptions = {},
 ) {
   const stepRef = useRef<((factor: number) => void) | null>(null);
   const [limits, setLimits] = useState({ atMin: true, atMax: false });
@@ -285,7 +291,7 @@ export function usePhotoZoom(
       if (
         lastTap &&
         now - lastTap.at < DOUBLE_TAP_MS &&
-        Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < DOUBLE_TAP_PX
+        Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < doubleTapPx
       ) {
         lastTap = null;
         apply(
@@ -354,7 +360,7 @@ export function usePhotoZoom(
       target.style.willChange = "";
       area.style.cursor = "";
     };
-  }, [photo, resetKey, stage, toLocal, wheelZoomsWhenZoomed]);
+  }, [doubleTapPx, photo, resetKey, stage, toLocal, wheelZoomsWhenZoomed]);
 
   return {
     zoomIn: () => stepRef.current?.(BUTTON_STEP),

@@ -9,9 +9,12 @@
  *   pnpm --filter @veolms/api international-prices:fill --dry-run
  *   pnpm --filter @veolms/api international-prices:fill
  *
- * It writes the database directly: restart the API afterwards (its course
- * caches) and refresh the static course pages and the CDN's copies.
+ * It writes the database directly and tells every running API to clear what
+ * it cached of these courses. An API with caches on but CACHE_BUS_ENABLED=false
+ * does not hear that: restart it. Refresh the static course pages and the CDN's
+ * copies afterwards.
  */
+import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
 import { createDatabase } from "@veolms/database";
 import { config } from "../config.ts";
 import {
@@ -37,6 +40,7 @@ try {
     .innerJoin("courses as c", "c.id", "cp.course_id")
     .select([
       "cp.id",
+      "c.id as course_id",
       "c.slug",
       "cp.price",
       "cp.sale_price",
@@ -75,6 +79,14 @@ try {
       })
       .where("id", "=", row.id)
       .execute();
+  }
+  if (!dryRun && rows.length > 0) {
+    // After the writes, so nothing is read again before they are there.
+    await publishCacheInvalidation(database, [
+      cacheTags.catalog,
+      cacheTags.site,
+      ...rows.map((row) => cacheTags.course(row.course_id)),
+    ]);
   }
   console.log(
     `${rows.length} course${rows.length === 1 ? "" : "s"} ${dryRun ? "would be" : ""} priced.`,

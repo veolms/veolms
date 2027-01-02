@@ -42,7 +42,7 @@ const facts = sampleFacts(sample);
 const COURSE = facts.courseId;
 const WARM_UP = "60000000-0000-4000-8000-000000000001";
 const CHALLENGE = "70000000-0000-4000-8000-000000000001";
-const staff = { id: "staff", roles: [] };
+const staff = { id: "staff", roles: ["instructor"] };
 const learner = { id: "learner", roles: ["student"] };
 
 // Day 1: a Part 1, its Part 2, one more. Days 2 and 3 (mock) hide patterns.

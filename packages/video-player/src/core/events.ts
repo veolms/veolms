@@ -1,4 +1,5 @@
 import type { VideoEngineError } from "./errors";
+import type { SyncFault } from "./pictureClock";
 import type { VideoEngineSnapshot } from "./snapshot";
 import type {
   VideoAudioTrack,
@@ -82,6 +83,11 @@ export interface VideoEngineEventMap {
    * notice for a speed set outside the player.
    */
   playbacknotice: { title: string; detail?: string };
+  /**
+   * Sound and picture are apart, or the playhead landed somewhere else with
+   * no seek (see `PictureClock`). For the analytics; nothing is shown.
+   */
+  syncfault: SyncFault;
   /**
    * The engine now plays in another media element: the standby one it had
    * prepared the next video in (see `VideoEngine.setStandbyMedia`).

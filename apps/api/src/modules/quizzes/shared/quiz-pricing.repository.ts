@@ -1,4 +1,8 @@
-import type { Database, DatabaseExecutor } from "@veolms/database";
+import {
+  teamCreatorId,
+  type Database,
+  type DatabaseExecutor,
+} from "@veolms/database";
 import type { Insertable } from "kysely";
 import type { QuizPricingRow } from "../../commerce/pricing/quiz-pricing.amount.ts";
 
@@ -83,7 +87,8 @@ export async function findOfferingByAssignmentId(
       "q.title as quiz_title",
       "c.title as course_title",
       "c.status as course_status",
-      "c.creator_id as course_creator_id",
+      // Its creator counts only while on the team (see teamCreatorId).
+      teamCreatorId("c.creator_id").as("course_creator_id"),
       "p.id as pricing_id",
       "p.pricing_type",
       "p.price",
@@ -170,6 +175,29 @@ export async function upsertGrant(
     )
     .returning("id")
     .executeTakeFirstOrThrow();
+}
+
+/**
+ * Holds the live quiz passes an order gives while its refund waits at the
+ * gateway (`suspended`), or gives held ones back. `courseId` undefined:
+ * every pass of the order. Mirrors access.repository's setOrderGrantsHeld.
+ */
+export async function setOrderQuizGrantsHeld(
+  database: DatabaseExecutor,
+  input: { orderId: string; courseId?: string; held: boolean },
+) {
+  let query = database
+    .updateTable("course_quiz_access_grants")
+    .set({
+      status: input.held ? "suspended" : "active",
+      updated_at: new Date(),
+    })
+    .where("order_id", "=", input.orderId)
+    .where("status", "=", input.held ? "active" : "suspended");
+  if (input.courseId) {
+    query = query.where("course_id", "=", input.courseId);
+  }
+  await query.execute();
 }
 
 export async function revokeGrantsByOrderId(

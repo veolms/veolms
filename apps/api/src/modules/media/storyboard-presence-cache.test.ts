@@ -371,7 +371,7 @@ function lessonStart(
       service.getPlaybackBootstrap(
         "course",
         1,
-        { id: "owner" },
+        { id: "owner", roles: ["instructor"] },
         { storyboard: true, logger: logger as never },
       ),
   };

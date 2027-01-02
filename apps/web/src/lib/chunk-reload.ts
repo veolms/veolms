@@ -189,6 +189,9 @@ export function isPageReloadSafe({
   );
 }
 
+/** Sent right before the page is loaded again for a newer build. */
+export const RELEASE_RELOAD_EVENT = "veolms:release-reload";
+
 let buildWaiting = false;
 
 /** A newer build is out; it is taken at the next harmless change of page. */
@@ -212,46 +215,51 @@ export function takeWaitingBuild(): void {
  * Reloads the page unless the browser is offline, something would be lost by
  * it, or it was already reloaded for this a moment ago.
  */
-export function reloadOnceForNewBuild(request?: ReloadRequest): boolean {
-  if (typeof window === "undefined") return false;
-  // The browser can say online with no internet behind it. A reload would
-  // then trade the app for the browser's own error page.
-  if (!isOffline() && !answeredLately()) {
-    void testConnection().then(() => {
-      if (isOffline()) noteNewBuild();
-      else if (answeredLately()) reloadOnceForNewBuild(request);
-    });
-    return false;
+export function reloadOnceForNewBuild(request?: ReloadRequest): void {
+  if (typeof window === "undefined") return;
+  if (isOffline()) {
+    reloadIfHarmless(request);
+    return;
   }
+  // Asked every time: the browser can say online with no internet behind it,
+  // and files fail at once when the internet goes, just after something still
+  // answered. A reload would then trade the app for the browser's own error
+  // page.
+  void testConnection().then(() => {
+    if (isOffline() || answeredLately()) reloadIfHarmless(request);
+  });
+}
+
+function reloadIfHarmless(request?: ReloadRequest): void {
   // The upload tray says a new version is ready instead.
   if (hasActiveLessonVideoUpload()) noteNewBuildWaiting();
   // Offline, a file fails for want of a connection, and a reload can lose the
   // app: the build waits for a change of page once back online.
   if (isOffline() || !isPageReloadSafe(request)) {
     noteNewBuild();
-    return false;
+    return;
   }
   try {
     const last = Number(window.sessionStorage.getItem(RELOAD_MARK_KEY) ?? 0);
-    if (Date.now() - last < RELOAD_WINDOW_MS) return false;
+    if (Date.now() - last < RELOAD_WINDOW_MS) return;
     window.sessionStorage.setItem(RELOAD_MARK_KEY, String(Date.now()));
   } catch {
     // Without session storage the attempt cannot be remembered, and an
     // unremembered reload could loop. Leave the error screen up instead.
-    return false;
+    return;
   }
   // A service worker that opens pages from the device (an extension's, as
   // cloud's offline-sw.js) must ask the network for the reload.
   navigator.serviceWorker?.controller?.postMessage({
     type: "veolms:build-gone",
   });
+  window.dispatchEvent(new Event(RELEASE_RELOAD_EVENT));
   window.location.reload();
-  return true;
 }
 
 /** Vite reports a failed preload of a lazy chunk with this event. */
 export function installChunkReloadHandler(): () => void {
-  const onPreloadError = (event: Event) => {
+  const onPreloadError = () => {
     // Most of these are files fetched ahead of need: never cut off a lesson,
     // a live class or its recording for one. A screen really opened still
     // fails into the error screen. The new build is remembered all the same:
@@ -260,7 +268,7 @@ export function installChunkReloadHandler(): () => void {
       noteNewBuild();
       return;
     }
-    if (reloadOnceForNewBuild()) event.preventDefault();
+    reloadOnceForNewBuild();
   };
   window.addEventListener("vite:preloadError", onPreloadError);
   document.addEventListener("input", rememberTyping, true);
