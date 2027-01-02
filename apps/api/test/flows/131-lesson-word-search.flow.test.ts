@@ -286,6 +286,36 @@ await test("a file replaced under its own name is read again, and an unchanged o
   assert.deepEqual(await lessonsFound(admin, course, "put"), [1]);
 });
 
+await test("on a storage that gives no ETag, a replaced file of the same size is read again too", async (t) => {
+  const { storage } = flow.services;
+  const head = storage.headObject.bind(storage);
+  t.mock.method(storage, "headObject", async (key: string) => {
+    const found = await head(key);
+    return found && { ...found, etag: undefined };
+  });
+  const course = await createCourse(flow, { lessons: [{}] });
+  const lesson = course.lessons[0]!;
+  const key = await publish(lesson, [[1, "The word is apple."]]);
+  await readAll();
+  const pieces = () =>
+    flow.database
+      .selectFrom("lesson_segments")
+      .select("id")
+      .where("lesson_id", "=", lesson.id)
+      .execute();
+  const before = await pieces();
+
+  await waitIsOver(lesson.id);
+  await readAll();
+  assert.deepEqual(await pieces(), before, "unchanged, so not written again");
+
+  flow.storage.put(key, vtt([[1, "The word is grape."]]), "text/vtt");
+  await waitIsOver(lesson.id);
+  await readAll();
+  assert.deepEqual(await lessonsFound(admin, course, "apple"), []);
+  assert.deepEqual(await lessonsFound(admin, course, "grape"), [1]);
+});
+
 await test("a file that never comes is looked for less and less, at least once a day, and a new one at once", async () => {
   const course = await createCourse(flow, { lessons: [{}] });
   const lesson = course.lessons[0]!;
