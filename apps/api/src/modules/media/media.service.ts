@@ -2677,13 +2677,16 @@ export function createMediaService({
   ): void {
     if (!user || !lessonPlayback) return;
     lessonPlayback
-      .record({
-        userId: user.id,
-        lessonId: context.lesson_id,
-        courseId: context.course_id,
-        tokenSeconds: services.storage.getCdnHlsTokenTtlSeconds(),
-        renewal,
-      })
+      .record(
+        {
+          userId: user.id,
+          lessonId: context.lesson_id,
+          courseId: context.course_id,
+          tokenSeconds: services.storage.getCdnHlsTokenTtlSeconds(),
+          renewal,
+        },
+        logger,
+      )
       .catch((error: unknown) => {
         logger?.warn({ err: error }, "Playback was not recorded.");
       });
