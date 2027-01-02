@@ -54,6 +54,7 @@ import * as mediaRepo from "./media.repository.ts";
 import { findYoutubeImportProgress } from "./youtube-import/youtube-import.progress.ts";
 import { resolveYoutubeSource } from "./youtube-source.ts";
 import {
+  isCertainlyUnreadable,
   probeVideoSource,
   type ProbedVideoMetadata,
 } from "../../lib/video-prober.ts";
@@ -1443,48 +1444,59 @@ export function createMediaService({
    */
   async function checkUploadedVideo(
     media: { id: string; storage_key: string },
+    size: number | undefined,
     logger?: FastifyBaseLogger,
   ): Promise<ProbedVideoMetadata | null> {
-    let damaged = 0;
-    const look = async () =>
-      await probeVideoSource(
+    let probed: ProbedVideoMetadata | null = null;
+    let damaged = false;
+    try {
+      let saidDamaged = false;
+      probed = await probeVideoSource(
         await services.storage.getPresignedGetUrl(media.storage_key),
         {
           onWarning: (message) => logger?.warn({ mediaId: media.id }, message),
           onDamaged: () => {
-            damaged += 1;
+            saidDamaged = true;
           },
         },
       );
-    let probed: ProbedVideoMetadata | null = null;
-    try {
-      probed = await look();
-      // Refused only when a second look says the same.
-      if (damaged > 0) probed = await look();
+      damaged =
+        saidDamaged &&
+        size !== undefined &&
+        (await isCertainlyUnreadable(size, async (start, length) => {
+          const part = await services.storage.getObject(media.storage_key, {
+            range: `bytes=${start}-${start + length - 1}`,
+          });
+          if (!part) throw new Error("The uploaded video could not be read.");
+          const chunks: Buffer[] = [];
+          for await (const chunk of part.body) chunks.push(Buffer.from(chunk));
+          return Buffer.concat(chunks);
+        }));
     } catch (err) {
       logger?.warn(
         { err, mediaId: media.id },
         "An uploaded video could not be checked",
       );
-      return null;
+      return probed;
     }
-    const refusal: readonly [code: string, message: string] | null =
-      damaged > 1
+    // Only what ffprobe read without any trouble counts against the file.
+    const seen = probed?.readCleanly ? probed : null;
+    const refusal: readonly [code: string, message: string] | null = damaged
+      ? [
+          "VIDEO_UNREADABLE",
+          "This video can't be read. The file may be damaged or not completely saved. Export it again, then upload it.",
+        ]
+      : seen && !seen.hasVideo
         ? [
-            "VIDEO_UNREADABLE",
-            "This video can't be read. The file may be damaged or not completely saved. Export it again, then upload it.",
+            "VIDEO_WITHOUT_PICTURE",
+            "This file has no video in it. Choose a file with a picture, or add it as an audio lesson.",
           ]
-        : probed && !probed.hasVideo
+        : seen?.exactDurationSeconds === 0
           ? [
-              "VIDEO_WITHOUT_PICTURE",
-              "This file has no video in it. Choose a file with a picture, or add it as an audio lesson.",
+              "VIDEO_WITHOUT_LENGTH",
+              "This video is 0 seconds long. Export it again, then upload it.",
             ]
-          : probed && probed.exactDurationSeconds === 0
-            ? [
-                "VIDEO_WITHOUT_LENGTH",
-                "This video is 0 seconds long. Export it again, then upload it.",
-              ]
-            : null;
+          : null;
     if (!refusal) return probed;
     await services.storage
       .deleteObject(media.storage_key)
@@ -1592,7 +1604,9 @@ export function createMediaService({
     }
 
     const probed =
-      media.type === "video" ? await checkUploadedVideo(media, logger) : null;
+      media.type === "video"
+        ? await checkUploadedVideo(media, metadata.contentLength, logger)
+        : null;
 
     await mediaRepo.updateMediaAssetStatus(database, mediaId, "uploaded");
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { createMediaService } from "./media.service.ts";
 
 /**
@@ -105,8 +106,24 @@ after(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-/** Confirms the upload of a file of this kind. */
-async function confirm(kind: string) {
+const box = (type: string, body: Buffer = Buffer.alloc(0)) => {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(body.length + 8);
+  return Buffer.concat([size, Buffer.from(type, "latin1"), body]);
+};
+const START = Buffer.concat([
+  box("ftyp", Buffer.from("isom0000")),
+  box("mdat", Buffer.alloc(400)),
+]);
+/** A whole file, its index at the end as cameras write it. */
+const WHOLE = Buffer.concat([START, box("moov", Buffer.alloc(100))]);
+
+/** Confirms the upload of `file`; ffprobe answers as for this kind. */
+async function confirm(
+  kind: string,
+  file: Buffer = WHOLE,
+  storageFails = false,
+) {
   const asset: Record<string, unknown> = {
     id: MEDIA_ID,
     owner_id: OWNER_ID,
@@ -114,7 +131,7 @@ async function confirm(kind: string) {
     status: "uploading",
     storage_key: "protected/videos/x.mp4",
     mime_type: "video/mp4",
-    size_bytes: 1000,
+    size_bytes: file.length,
     metadata: {},
   };
   const deleted: string[] = [];
@@ -171,9 +188,14 @@ async function confirm(kind: string) {
       storage: {
         headObject: async () => ({
           contentType: "video/mp4",
-          contentLength: 1000,
+          contentLength: file.length,
         }),
         getPresignedGetUrl: async () => kind,
+        getObject: async (_key: string, { range }: { range: string }) => {
+          if (storageFails) throw new Error("503");
+          const [from, to] = range.slice(6).split("-").map(Number);
+          return { body: Readable.from([file.subarray(from, to! + 1)]) };
+        },
         deleteObject: async (key: string) => deleted.push(key),
       },
       videoDispatch: { dispatch: async () => undefined },
@@ -189,8 +211,43 @@ async function confirm(kind: string) {
   return { refused, asset, deleted, jobs };
 }
 
+for (const [what, file] of [
+  ["cut off before its index", START],
+  ["cut off inside its index", WHOLE.subarray(0, WHOLE.length - 20)],
+  ["no video at all", Buffer.from("Dear reader, this is a plain letter.")],
+] as const) {
+  void test(`an uploaded video is refused: ${what}`, async () => {
+    const { refused, deleted, jobs } = await confirm("damaged", file);
+    assert.equal(refused, "VIDEO_UNREADABLE");
+    assert.deepEqual(deleted, ["protected/videos/x.mp4"]);
+    assert.deepEqual(jobs, []);
+  });
+}
+
+// What ffprobe says of a good file when the connection breaks while it looks
+// for the index at its end: the same words as for a damaged one.
+for (const [what, file, storageFails] of [
+  ["a whole file ffprobe calls damaged", WHOLE, false],
+  ["a file the storage does not give", START, true],
+  [
+    "a WebM",
+    Buffer.from("\x1a\x45\xdf\xa3 and the rest of it", "latin1"),
+    false,
+  ],
+] as const) {
+  void test(`an uploaded video goes on: ${what}`, async () => {
+    const { refused, deleted, jobs } = await confirm(
+      "damaged",
+      file,
+      storageFails,
+    );
+    assert.equal(refused, null);
+    assert.deepEqual(deleted, []);
+    assert.equal(jobs.length, 1);
+  });
+}
+
 for (const [kind, code] of [
-  ["damaged", "VIDEO_UNREADABLE"],
   ["no-length", "VIDEO_WITHOUT_LENGTH"],
   ["sound-with-cover", "VIDEO_WITHOUT_PICTURE"],
 ] as const) {

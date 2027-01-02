@@ -14,6 +14,8 @@ export interface ProbedVideoMetadata {
   /** A picture that moves; the cover of a sound file is none. */
   hasVideo: boolean;
   hasAudio: boolean;
+  /** ffprobe read all it wanted, without a complaint. */
+  readCleanly: boolean;
   /** Null when the file does not say (a recording made in a browser). */
   exactDurationSeconds: number | null;
 }
@@ -55,20 +57,46 @@ function parseFrameRate(rateStr?: string): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+/** The boxes an MP4 or MOV can begin with. */
+const FIRST_BOXES = /^(?:ftyp|moov|mdat|free|skip|wide|styp|pnot|uuid|udta)$/u;
+/** How other kinds of video begin: WebM/MKV, AVI, FLV, MPEG-TS and M2TS. */
+const OTHER_KINDS = /^(?:\x1a\x45\xdf\xa3|RIFF|FLV|\x47|[^]{4}\x47)/u;
+const MAX_BOXES = 1_000;
+
 /**
- * Whether ffprobe's own words say the file is damaged. Anything else (no
- * ffprobe here, no connection, a kind of file it was not allowed to open)
- * says nothing about the file.
+ * Whether a file can certainly not be read, told from the file itself: an MP4
+ * whose index (`moov`) is missing or cut off, or no kind of video at all.
+ * ffprobe alone cannot tell: it calls a good file damaged when the connection
+ * fails while it looks for the index. `read` gives the bytes from `start` and
+ * throws when it cannot; false whenever it is not certain.
  */
-function saysFileIsDamaged(stderr: string): boolean {
-  return (
-    /moov atom not found|Invalid data found when processing input|EBML header parsing failed/u.test(
-      stderr,
-    ) &&
-    !/not on whitelist|HTTP error|Server returned|Connection|timed out|Input\/output error|ends prematurely|partial file/iu.test(
-      stderr,
-    )
-  );
+export async function isCertainlyUnreadable(
+  size: number,
+  read: (start: number, length: number) => Promise<Buffer>,
+): Promise<boolean> {
+  let at = 0;
+  for (let box = 0; box < MAX_BOXES; box += 1) {
+    if (at >= size) return true;
+    const wanted = Math.min(16, size - at);
+    const head = await read(at, wanted);
+    if (head.length !== wanted) return false;
+    const type = head.toString("latin1", 4, 8);
+    if (at === 0 && !FIRST_BOXES.test(type)) {
+      return !OTHER_KINDS.test(head.toString("latin1"));
+    }
+    // A few bytes left over at the end hold no index.
+    if (head.length < 8) return true;
+    let length = head.readUInt32BE(0);
+    if (length === 1 && head.length === 16) {
+      length = Number(head.readBigUInt64BE(8));
+    } else if (length === 0) {
+      length = size - at;
+    }
+    if (type === "moov") return at + length > size;
+    if (length < 8) return false;
+    at += length;
+  }
+  return false;
 }
 
 /**
@@ -85,7 +113,7 @@ export async function probeVideoSource(
      * request logger, so the line carries the request it belongs to.
      */
     onWarning?: (message: string) => void;
-    /** Told when the file itself cannot be read, and not only this try. */
+    /** Told when ffprobe calls the file damaged; it may be the connection. */
     onDamaged?: () => void;
   } = {},
 ): Promise<ProbedVideoMetadata | null> {
@@ -108,7 +136,7 @@ export async function probeVideoSource(
   ];
 
   try {
-    const { stdout } = await execFileAsync(ffprobePath, args, {
+    const { stdout, stderr } = await execFileAsync(ffprobePath, args, {
       encoding: "utf-8",
       maxBuffer: 5 * 1024 * 1024,
       timeout,
@@ -154,6 +182,7 @@ export async function probeVideoSource(
       bitrate: bitrate > 0 ? bitrate : undefined,
       hasVideo: movingVideo !== undefined,
       hasAudio: streams.some((s) => s.codec_type === "audio"),
+      readCleanly: stderr.trim() === "",
       exactDurationSeconds: exactDurations.length
         ? Math.max(...exactDurations)
         : null,
@@ -164,7 +193,10 @@ export async function probeVideoSource(
       `[video-prober] Failed to probe video metadata: ${message}`,
     );
     const { stderr } = (err ?? {}) as { stderr?: unknown };
-    if (typeof stderr === "string" && saysFileIsDamaged(stderr)) {
+    if (
+      typeof stderr === "string" &&
+      stderr.includes("Invalid data found when processing input")
+    ) {
       options.onDamaged?.();
     }
     return null;
