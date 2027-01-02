@@ -126,6 +126,15 @@ void test("a day or a time alone is told from a name", () => {
     "tomorrow at 5:30",
     "on Friday evening",
     "kal tak",
+    "last Monday",
+    "every Friday",
+    "Fri",
+    "on Thurs",
+    "next tue at noon",
+    "noon",
+    "midnight",
+    "this fri",
+    "each Sat",
   ]) {
     assert.equal(isOnlyDayOrTime(words), true, words);
   }
@@ -137,6 +146,10 @@ void test("a day or a time alone is told from a name", () => {
     "9876543210",
     "@karan",
     "@sunday",
+    "Sun",
+    "Sun Li",
+    "Fri Sharma",
+    "Noonan",
     "on",
     "",
   ]) {
