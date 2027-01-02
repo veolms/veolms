@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sql } from "kysely";
 
-import { createLessonPlaybackRecorder } from "../../src/modules/learning-progress/lesson-playback.service.ts";
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
+// After the setup, which points the API's config at the test database.
+import { createLessonPlaybackRecorder } from "../../src/modules/learning-progress/lesson-playback.service.ts";
 
 const flow = await startFlowApp();
 
