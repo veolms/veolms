@@ -20,8 +20,8 @@ const file = (name: string) =>
 const PHOTO = { mimeType: "image/png", kind: "image", bytes: "wide-photo.png" };
 const VIDEO = { mimeType: "video/mp4", kind: "video" };
 
-/** In the order they were sent. */
-export const FILES = [
+/** In the order they were sent; `words` go with one in its message. */
+export const FILES: TestFile[] = [
   { ...PHOTO, name: "first-photo.png", width: 1280, height: 720 },
   {
     ...VIDEO,
@@ -42,6 +42,17 @@ export const FILES = [
   { ...PHOTO, name: "last-photo.png", width: 1280, height: 720 },
 ];
 
+interface TestFile {
+  name: string;
+  kind: string;
+  mimeType: string;
+  bytes: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  words?: string;
+}
+
 async function post<T>(page: Page, url: string, data: object): Promise<T> {
   const response = await page.request.post(`${API}${url}`, { data });
   const body = await response.text();
@@ -60,7 +71,7 @@ export const DOCUMENT = {
 export async function openChatWithFiles(
   page: Page,
   academy: Academy,
-  files: Array<(typeof FILES)[number] | typeof DOCUMENT> = FILES,
+  files: TestFile[] = FILES,
 ) {
   await keepChatFiles(page.context());
   // Videos are answered in parts, as real storage does: without it a video
@@ -107,7 +118,7 @@ export async function openChatWithFiles(
   // Sent by a learner of its own: a person may only send so many an hour.
   const learner = await academy.signedInLearner("sender");
   await academy.giveCourse(learner, course);
-  for (const { name, kind, mimeType, bytes, ...shape } of files) {
+  for (const { name, kind, mimeType, bytes, words = "", ...shape } of files) {
     const content = file(bytes);
     const upload = await post<{ uploadId: string; uploadUrl: string }>(
       page,
@@ -125,7 +136,7 @@ export async function openChatWithFiles(
     await post(page, `/chat/uploads/${upload.uploadId}/complete`, {});
     await post(page, `/chat/rooms/${room.id}/messages`, {
       clientId: crypto.randomUUID(),
-      body: "",
+      body: words,
       attachmentIds: [upload.uploadId],
     });
   }

@@ -13,7 +13,9 @@ type EnteredBy = "button" | "tap";
 
 const orientation = () =>
   screen.orientation as
-    | (ScreenOrientation & { lock?: (to: "landscape") => Promise<void> })
+    | (ScreenOrientation & {
+        lock?: (to: "landscape" | "portrait") => Promise<void>;
+      })
     | undefined;
 const isUpright = () => window.innerHeight > window.innerWidth;
 const unlockTurning = () => {
@@ -29,8 +31,9 @@ const unlockTurning = () => {
  * player's own full screen would show the video alone). The page is put full
  * screen, not the viewer: a browser gives the element itself no quarter turn.
  *
- * - "tap": the phone is held sideways and only the browser's bars go. A
- *   browser allows it with a touch, not by turning alone.
+ * - "tap": only the browser's bars go: on a phone held sideways, and with the
+ *   buttons of an upright photo. A browser allows it with a touch, not by
+ *   turning alone.
  * - "button": the full screen button of an upright phone. The screen turns
  *   sideways; where a page cannot turn it (an iPhone), the viewer itself gets
  *   a quarter turn.
@@ -96,7 +99,7 @@ export function useViewerFullscreen(root: HTMLElement | null) {
     held.current = hold;
     if (hold) {
       void orientation()
-        ?.lock?.("landscape")
+        ?.lock?.(isUpright() ? "portrait" : "landscape")
         .catch(() => undefined);
     } else if (wanted.current !== "button") unlockTurning();
   }, []);
@@ -124,6 +127,7 @@ export function useViewerFullscreen(root: HTMLElement | null) {
   useEffect(
     () => () => {
       if (wanted.current) leave();
+      else if (held.current) unlockTurning();
     },
     [leave],
   );
