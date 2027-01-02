@@ -11,10 +11,11 @@ import { sql, type Kysely } from "kysely";
 
 /**
  * What `videoProblemReport.ts` (web) writes, from its first line to its last.
- * The first group is the error's code, the second its message.
+ * The first group is the error's code, the second its message, the third the
+ * server's answer to the refused request, when there was one.
  */
 const PLAYER_REPORT =
-  "^Video error reported by the learner from the player\\.\\n\\nLesson: [^\\n]*\\nPage: [^\\n]*\\nError: ([^ \\n]+) \\([^)\\n]*\\): ([^\\n]*)";
+  "^Video error reported by the learner from the player\\.\\n\\nLesson: [^\\n]*\\nPage: [^\\n]*\\nError: ([^ \\n]+) \\([^)\\n]*\\): ([^\\n]*)(?:\\nHTTP status: (\\d+))?";
 const PLAYER_REPORT_END =
   "The screenshot and the full request list are attached (video-report.json).";
 
@@ -26,11 +27,16 @@ export function playerReportText(content: string): string | null {
 }
 
 /**
- * The error's code in a player report, null in anything a person wrote.
- * For a query: `content` is a column or a value.
+ * The error's code in a player report with the server's answer, when the
+ * report has one ("SHAKA_1001 403"): one code stands for every refused
+ * request. Null in anything a person wrote. For a query: `content` is a
+ * column or a value.
  */
 export const playerErrorCode = (content: unknown) =>
-  sql<string | null>`substring(${content} from ${PLAYER_REPORT}::text)`;
+  sql<string | null>`(
+    select found[1] || coalesce(' ' || found[3], '')
+    from regexp_match(${content}, ${PLAYER_REPORT}::text) found
+  )`;
 
 /**
  * Tickets with the same key are one row: the same error in the same words
