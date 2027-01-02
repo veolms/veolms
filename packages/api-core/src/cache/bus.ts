@@ -35,6 +35,7 @@ export const CACHE_INVALIDATION_CHANNEL = "veolms_cache";
 const MAX_PAYLOAD_BYTES = 7_500;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+const CONNECT_TIMEOUT_MS = 10_000;
 /**
  * A dead TCP connection can look open for many minutes, silently bringing no
  * messages: so the listening connection is asked regularly and must answer.
@@ -304,6 +305,10 @@ export function startCacheBus<DB>({
       connectionString,
       application_name: "veolms-cache-bus",
       keepAlive: true,
+      // Without a limit, one connection attempt that never answers would end
+      // the reconnecting for good.
+      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+      query_timeout: CONNECT_TIMEOUT_MS,
     });
     next.on("error", (error) => onConnectionLost(error));
     next.on("end", () => onConnectionLost());
