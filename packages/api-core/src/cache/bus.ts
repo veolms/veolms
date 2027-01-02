@@ -8,6 +8,7 @@ import {
   applyCacheInvalidation,
   clearAllCaches,
   setCacheBroadcaster,
+  setCachesHearOthers,
 } from "./registry.ts";
 
 /**
@@ -19,7 +20,8 @@ import {
  * milliseconds; entry TTLs remain the bound if a message is lost.
  *
  * A process that loses its listening connection may miss messages, so each
- * time it (re)connects it clears all of its caches.
+ * time it (re)connects it clears all of its caches, and until then its
+ * caches serve nothing older than `UNSYNCED_TTL_MS`.
  *
  * Needs a direct connection (or a session-mode pooler): LISTEN does not
  * work through a transaction-mode pooler. Past a few dozen processes, the
@@ -32,6 +34,12 @@ export const CACHE_INVALIDATION_CHANNEL = "veolms_cache";
 const MAX_PAYLOAD_BYTES = 7_500;
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+/**
+ * A dead TCP connection can look open for many minutes, silently bringing no
+ * messages: so the listening connection is asked regularly and must answer.
+ */
+const HEARTBEAT_MS = 10_000;
+const HEARTBEAT_TIMEOUT_MS = 5_000;
 
 interface InvalidationMessage {
   /** Format version. */
@@ -121,7 +129,7 @@ export interface StartCacheBusOptions<DB> {
 /**
  * Listens for other processes' invalidations and publishes this process's.
  * Never throws: while the database cannot be reached it retries with
- * backoff, and the caches fall back to their TTLs.
+ * backoff, and the caches keep nothing longer than `UNSYNCED_TTL_MS`.
  */
 export function startCacheBus<DB>({
   connectionString,
@@ -134,6 +142,7 @@ export function startCacheBus<DB>({
   let stopped = false;
   let retryTimer: NodeJS.Timeout | undefined;
   let retryDelay = RECONNECT_MIN_MS;
+  let heartbeatTimer: NodeJS.Timeout | undefined;
 
   setCacheBroadcaster((tags) => {
     publishCacheInvalidation(database, tags, origin).catch((error: unknown) => {
@@ -143,6 +152,34 @@ export function startCacheBus<DB>({
       );
     });
   });
+
+  /** The next check is set only once this one is answered. */
+  function scheduleHeartbeat(connection: pg.Client): void {
+    heartbeatTimer = setTimeout(() => void heartbeat(connection), HEARTBEAT_MS);
+    heartbeatTimer.unref();
+  }
+
+  async function heartbeat(connection: pg.Client): Promise<void> {
+    let limit: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        connection.query("select 1"),
+        new Promise<never>((_resolve, reject) => {
+          limit = setTimeout(
+            () => reject(new Error("The cache bus connection did not answer")),
+            HEARTBEAT_TIMEOUT_MS,
+          );
+          limit.unref();
+        }),
+      ]);
+    } catch (error) {
+      if (client === connection) onConnectionLost(error);
+      return;
+    } finally {
+      clearTimeout(limit);
+    }
+    if (client === connection) scheduleHeartbeat(connection);
+  }
 
   function scheduleReconnect(): void {
     if (stopped || retryTimer) return;
@@ -160,6 +197,8 @@ export function startCacheBus<DB>({
       logger.warn({ err: error }, "Cache bus connection lost; reconnecting");
     }
     listening = false;
+    setCachesHearOthers(false);
+    clearTimeout(heartbeatTimer);
     const lost = client;
     client = null;
     lost?.removeAllListeners();
@@ -195,9 +234,13 @@ export function startCacheBus<DB>({
       await next.end().catch(() => {});
       return;
     }
+    // Lost while LISTEN was answering: a reconnect is already scheduled.
+    if (client !== next) return;
     // Messages sent while not listening were missed.
     clearAllCaches();
     listening = true;
+    setCachesHearOthers(true);
+    scheduleHeartbeat(next);
     retryDelay = RECONNECT_MIN_MS;
     logger.info({ channel: CACHE_INVALIDATION_CHANNEL }, "Cache bus listening");
   }
@@ -209,7 +252,9 @@ export function startCacheBus<DB>({
     async stop() {
       stopped = true;
       listening = false;
+      setCachesHearOthers(false);
       clearTimeout(retryTimer);
+      clearTimeout(heartbeatTimer);
       setCacheBroadcaster(null);
       const current = client;
       client = null;
