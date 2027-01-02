@@ -13,7 +13,7 @@ import {
 const COURSE_TEXT_CHARS = 1_500;
 const LECTURE_TEXT_CHARS = 10_000;
 /** A subtitle file larger than this is not read (a very long video). */
-const TRANSCRIPT_MAX_BYTES = 1_500_000;
+export const TRANSCRIPT_MAX_BYTES = 1_500_000;
 /** Lectures listed before and after this one. */
 const NEIGHBOURS = 6;
 
@@ -52,7 +52,7 @@ export const vttToText = (vtt: string): string =>
     .map((line) => line.text)
     .join(" ");
 
-async function readText(
+export async function readText(
   storage: AppServices["storage"],
   key: string,
   maxBytes: number,

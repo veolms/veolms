@@ -19,6 +19,8 @@ export interface FlowLesson {
   preview?: boolean;
   /** Unpublished lessons are shown to nobody but staff. */
   published?: boolean;
+  /** Which section it is in, from 1, the first when left out. In order. */
+  section?: number;
   /** The lesson's video: transcoded, still being prepared, or none. */
   video?: "ready" | "processing" | "queued" | "none";
   /**
@@ -118,16 +120,21 @@ export async function createCourse(
     })
     .execute();
 
-  const sectionId = crypto.randomUUID();
+  const sectionCount = Math.max(1, ...lessons.map((one) => one.section ?? 1));
+  const sectionIds = Array.from({ length: sectionCount }, () =>
+    crypto.randomUUID(),
+  );
   await db
     .insertInto("course_sections")
-    .values({
-      id: sectionId,
-      course_id: id,
-      title: "Section 1",
-      position: 1,
-      deleted_at: null,
-    })
+    .values(
+      sectionIds.map((sectionId, index) => ({
+        id: sectionId,
+        course_id: id,
+        title: `Section ${index + 1}`,
+        position: index + 1,
+        deleted_at: null,
+      })),
+    )
     .execute();
 
   const created: FlowCourse["lessons"] = [];
@@ -216,7 +223,7 @@ export async function createCourse(
       .values({
         id: lessonId,
         course_id: id,
-        section_id: sectionId,
+        section_id: sectionIds[(lesson.section ?? 1) - 1]!,
         title: lesson.title ?? `Lesson ${index + 1}`,
         description: lesson.description ?? `What lesson ${index + 1} teaches.`,
         content_type: lesson.pdf ? "document" : "video",

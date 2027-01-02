@@ -46,12 +46,18 @@ import {
   getCoursePlayerPath,
   getCoursePlayerThread,
   getCoursePlayerThreadLink,
+  getCoursePlayerStart,
   getCoursePlayerView,
   getStoredCourseLesson,
   getStoredCourseLessonId,
   migrateCoursePlayerSessionKey,
   upsertCoursePlayerSessionFromRoute,
 } from "../learning/coursePlayerNavigation";
+import {
+  askLessonStart,
+  forgetAskedStartOfOtherLessons,
+  getLessonMediaKey,
+} from "../learning/askedLessonStart";
 import {
   getLearningReturnLocation,
   getLearningReturnLocationServerSnapshot,
@@ -469,6 +475,21 @@ export default function LearningRoute() {
         : null,
     [editorCourseId, editorLessonId],
   );
+
+  // `?t=<seconds>`, noted before the address is rewritten without it (below).
+  const startInAddress =
+    chosenLessonId === null && !isLessonUuidResolutionPending
+      ? getCoursePlayerStart(location.search)
+      : null;
+  useLayoutEffect(() => {
+    if (!courseSlug) return;
+    const mediaKey = getLessonMediaKey(
+      encodeURIComponent(courseSlug),
+      lessonId,
+    );
+    if (startInAddress !== null) askLessonStart(mediaKey, startInAddress);
+    else forgetAskedStartOfOtherLessons(mediaKey);
+  }, [courseSlug, lessonId, startInAddress]);
 
   // A link to another lesson than the address's: that one's video is not
   // fetched ahead (unknown until the list is in, when it is not fetched yet).
