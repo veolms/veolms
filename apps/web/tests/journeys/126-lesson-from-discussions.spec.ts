@@ -48,3 +48,68 @@ test("a lesson opened from Discussions is asked for only at its course's own add
     "the lesson is asked for by its course's name",
   ).toEqual([course.slug]);
 });
+
+test("a lesson left with Back and opened again with Forward, both while it is still loading, still shows the comment", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("returner");
+  await academy.giveCourse(learner, course);
+  const lessonId = course.lessons[0]!.id;
+  const posted = await page.request.post(
+    `${API}/courses/${course.id}/lessons/${lessonId}/threads`,
+    {
+      data: {
+        courseId: course.id,
+        lessonId,
+        kind: "comment",
+        content: "Where does this part begin?",
+      },
+    },
+  );
+  expect(posted.ok(), await posted.text()).toBe(true);
+
+  let lessonListArrives = () => {};
+  const lessonList = new Promise<void>((done) => (lessonListArrives = done));
+  await page.route(
+    /\/v1\/courses\/[^/]+\/(overview|curriculum)/u,
+    async (route) => {
+      await lessonList;
+      await route.continue();
+    },
+  );
+  await page.goto("/discussions");
+  await page.getByTitle("Open lesson").first().click();
+  await expect(page).toHaveURL(/\/learn\/.*lessonId=/u);
+
+  // After a reload the page gone back to has to load its code, here slowly.
+  await page.reload();
+  await expect(page.getByText(learner.displayName).first()).toBeVisible();
+  let discussionsArrive = () => {};
+  const discussions = new Promise<void>((done) => (discussionsArrive = done));
+  const isDiscussionsPage = (url: URL) =>
+    url.pathname.includes("academy-marker");
+  await page.route(isDiscussionsPage, async (route) => {
+    await discussions;
+    await route.continue().catch(() => undefined);
+  });
+  const asked = page.waitForRequest((request) =>
+    isDiscussionsPage(new URL(request.url())),
+  );
+  await page.evaluate(() => window.history.back());
+  await asked;
+  lessonListArrives();
+  await expect(page.getByText("Lesson 2").first()).toBeVisible();
+
+  await page.evaluate(() => window.history.forward());
+  discussionsArrive();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === `/learn/${course.slug}/lecture-1` &&
+      !url.searchParams.has("lessonId"),
+  );
+  await expect(
+    page.getByText("Where does this part begin?").first(),
+  ).toBeVisible();
+});
