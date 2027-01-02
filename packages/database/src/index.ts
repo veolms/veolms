@@ -9,6 +9,16 @@ export * from "./image-jobs.ts";
 export * from "./role-grants.ts";
 export { withLocalCommit } from "./local-commit.ts";
 export {
+  MAX_COUNTED_TEXTS,
+  MAX_PREPARED_NAMES,
+  PREPARE_AFTER_USES,
+  PREPARE_WINDOW_MS,
+  PreparedStatementClient,
+  preparedStatementsEnabled,
+  returnsAllColumns,
+  StatementNames,
+} from "./prepared-statements.ts";
+export {
   isConnectFailure,
   isDatabaseBossUnreachable,
   isPlainRead,
