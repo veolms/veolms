@@ -36,8 +36,10 @@ import {
 import {
   clearSessionAuthCache,
   evictCachedSession,
+  evictCachedUserSessions,
   getAuthContext,
 } from "../shared/session-auth-cache.ts";
+import { takeConnectionTurn } from "../ai-connections/connection-turns.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import { runSignInClaim } from "../shared/sign-in-claim.ts";
@@ -447,11 +449,29 @@ export function createSessionService({
     sessionId: string,
   ): Promise<void> {
     await sessionRepository.markSessionMfaVerified(database, sessionId);
-    await sessionRepository.revokeOtherUserSessions(
-      database,
-      userId,
-      sessionId,
-    );
+    await endOtherSessions(userId, sessionId);
+  }
+
+  /**
+   * All or nothing: a step failing after the sessions were revoked would
+   * leave them accepted by every process still holding them.
+   */
+  async function endOtherSessions(
+    userId: string,
+    keepSessionId: string,
+  ): Promise<void> {
+    await database.transaction().execute(async (trx) => {
+      // The turn first, as all that takes it with the account's rows does.
+      await takeConnectionTurn(trx, userId);
+      await sessionRepository.revokeOtherUserSessions(
+        trx,
+        userId,
+        keepSessionId,
+      );
+    });
+    // Dropped after the commit as well: a request before it could have cached
+    // a session as it was.
+    evictCachedUserSessions(userId);
   }
 
   async function logout(sessionId: string): Promise<void> {
@@ -649,11 +669,7 @@ export function createSessionService({
     currentSessionId: string,
   ): Promise<void> {
     await assertActiveSessionsVerified(userId, currentSessionId);
-    await sessionRepository.revokeOtherUserSessions(
-      database,
-      userId,
-      currentSessionId,
-    );
+    await endOtherSessions(userId, currentSessionId);
   }
 
   async function revokeAllSessions(
