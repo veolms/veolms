@@ -300,6 +300,25 @@ test("an outage many people report makes every ticket and one notification", asy
     second.push(id);
   }
   assert.ok((await told(second)).some(({ reports }) => reports === 3));
+  // Two problems in one lesson are two outages, though most words are shared.
+  const reportAll = async (label: string, content: string) => {
+    const ids: string[] = [];
+    for (let number = 1; number <= 3; number += 1) {
+      const person = await signedUpLearner(flow, `ob_${label}${number}`);
+      ids.push((await report(person.client, content, "payment")).id);
+    }
+    return (await told(ids)).filter(({ type }) => type === "support.assigned");
+  };
+  await reportAll("mute", "The video in React Hooks lesson 3 has no sound");
+  const stops = await reportAll(
+    "halt",
+    "The video in React Hooks lesson 3 stops",
+  );
+  assert.deepEqual(
+    stops.map(({ reports }) => reports),
+    [undefined, undefined, 3],
+    "the second problem is told of on its own",
+  );
   // Another problem in the same minutes is told of as usual.
   const other = await report(
     learner.client,
