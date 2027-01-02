@@ -1,4 +1,5 @@
 import { api } from "../../lib/api-client";
+import { getDeviceTimeZone } from "../../lib/device-time-zone";
 import { takeHeadStarted } from "../auth/currentUserHeadStart";
 import {
   analyticsCoursesResponseSchema,
@@ -33,6 +34,9 @@ export const analyticsService = {
   getDashboard: async (range: DashboardRange = "30d") =>
     dashboardSummaryResponseSchema.parse(
       (range === "30d" ? await takeHeadStarted("dashboard") : undefined) ??
-        (await api.get<unknown>("/analytics/dashboard", { params: { range } })),
+        (await api.get<unknown>("/analytics/dashboard", {
+          // Its days and months start at this device's midnight, as on Orders.
+          params: { range, timeZone: getDeviceTimeZone() },
+        })),
     ),
 };
