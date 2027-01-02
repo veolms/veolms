@@ -3,7 +3,6 @@ import type { LessonNotesMarks } from "./CurriculumLessonRows";
 import { OctopusIllustration } from "../components/OctopusIllustration";
 import { ImageIcon as Image } from "@phosphor-icons/react/Image";
 import { SidebarSimpleIcon as SidebarSimple } from "@phosphor-icons/react/SidebarSimple";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   memo,
   useCallback,
@@ -200,11 +199,6 @@ interface CurriculumProps {
   onHide?: () => void;
   /** The keys that do the same, for the button's hint. */
   hideShortcutLabel?: string;
-  /**
-   * The list lies over the page (the Lessons sheet) instead of beside the
-   * lesson: its button is a cross, not the side panel it folds away.
-   */
-  overPage?: boolean;
   onLessonSearchOpen?: () => void;
   focusRequest?: number;
   persistenceKey: string;
@@ -338,7 +332,6 @@ export const Curriculum = memo(function Curriculum({
   onClose,
   onHide,
   hideShortcutLabel,
-  overPage = false,
   onLessonSearchOpen,
   focusRequest = 0,
   persistenceKey,
@@ -1531,11 +1524,7 @@ export const Curriculum = memo(function Curriculum({
                 }
                 onClick={onHide}
               >
-                {overPage ? (
-                  <X size={18} aria-hidden="true" />
-                ) : (
-                  <SidebarSimple size={18} mirrored aria-hidden="true" />
-                )}
+                <SidebarSimple size={18} mirrored aria-hidden="true" />
               </button>
             ) : null}
           </div>

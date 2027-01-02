@@ -1024,20 +1024,14 @@ function LessonNavigationButton({
   direction,
   disabled,
   lessonTitle,
-  titleDisplay = "hover",
   className = PLAYER_INNER_CONTROL_CLASS,
   iconSize = 24,
   onClick,
 }: {
   direction: "next" | "previous";
   disabled: boolean;
-  /** The lesson the button opens. */
+  /** The lesson the button opens: named while it is pointed at or focused. */
   lessonTitle?: string;
-  /**
-   * Where its name shows: over the button while it is pointed at or focused,
-   * always under it (a finger cannot point), or only to a screen reader.
-   */
-  titleDisplay?: "hover" | "below" | "none";
   className?: string;
   iconSize?: number;
   onClick: () => void;
@@ -1046,18 +1040,17 @@ function LessonNavigationButton({
   const Icon = direction === "previous" ? icons.previous : icons.next;
   const shortcut = direction === "previous" ? "Shift+P" : "Shift+N";
   const label = lessonNavigationLabel(direction, lessonTitle);
-  const hint = lessonTitle && titleDisplay === "hover";
   return (
     <PlayerIconButton
       label={label}
       aria-keyshortcuts={shortcut}
-      title={hint ? "" : `${label} (${shortcut})`}
+      title={lessonTitle ? "" : `${label} (${shortcut})`}
       disabled={disabled}
       className={cn("group/lesson relative", className)}
       icon={
         <>
           <Icon size={iconSize} active />
-          {hint ? (
+          {lessonTitle ? (
             <span
               className="pointer-events-none absolute bottom-full left-0 z-50 mb-8 hidden max-w-72 items-center gap-1.5 rounded bg-black/90 px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover/lesson:flex group-focus-visible/lesson:flex"
               data-lesson-navigation-title=""
@@ -1066,14 +1059,6 @@ function LessonNavigationButton({
               <kbd className="shrink-0 rounded bg-white/20 px-1 text-[10px] font-semibold">
                 {shortcut}
               </kbd>
-            </span>
-          ) : null}
-          {lessonTitle && titleDisplay === "below" ? (
-            <span
-              className="pointer-events-none absolute top-full left-1/2 mt-1 line-clamp-2 w-24 -translate-x-1/2 text-center text-[0.6875rem] leading-3.5 font-medium text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]"
-              data-lesson-navigation-title=""
-            >
-              {lessonTitle}
             </span>
           ) : null}
         </>
@@ -1092,13 +1077,11 @@ export function CentralLessonNavigationButton({
   direction,
   disabled,
   lessonTitle,
-  titleShown = true,
   onClick,
 }: {
   direction: "next" | "previous";
   disabled: boolean;
   lessonTitle?: string;
-  titleShown?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1110,7 +1093,6 @@ export function CentralLessonNavigationButton({
         direction={direction}
         disabled={disabled}
         lessonTitle={lessonTitle}
-        titleDisplay={titleShown ? "below" : "none"}
         className={`${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} ${PLAYER_INNER_CONTROL_CLASS} !size-11.5`}
         iconSize={22}
         onClick={onClick}
@@ -2468,7 +2450,6 @@ export function LessonCentralControls({
             direction="previous"
             disabled={!canGoPrevious}
             lessonTitle={previousLessonTitle}
-            titleShown={!endScreenOpen}
             onClick={onGoPrevious}
           />
         ) : null}
@@ -2487,7 +2468,6 @@ export function LessonCentralControls({
             direction="next"
             disabled={!canGoNext}
             lessonTitle={nextLessonTitle}
-            titleShown={!endScreenOpen}
             onClick={onGoNext}
           />
         ) : null}
