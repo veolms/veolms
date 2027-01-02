@@ -24,6 +24,8 @@ x-app: &app
 x-api-env: &api-env
   NODE_ENV: production
   DATABASE_URL: postgresql://veolms:${POSTGRES_PASSWORD:?run install.sh first}@postgres:5432/veolms
+  # false: Postgres plans every query on each run again.
+  DATABASE_PREPARED_STATEMENTS: ${DATABASE_PREPARED_STATEMENTS:-true}
   API_HOST: 0.0.0.0
   API_PORT: "4000"
   # Caddy is the one proxy in front of the API.

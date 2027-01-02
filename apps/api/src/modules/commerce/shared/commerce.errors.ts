@@ -1,6 +1,14 @@
 import { AppError } from "../../../lib/errors.ts";
 
 export const CommerceErrors = {
+  EMI_NOT_AVAILABLE: (reason = "This course cannot be paid by EMI.") =>
+    new AppError(409, "EMI_NOT_AVAILABLE", reason),
+  EMI_ALREADY_PAID: () =>
+    new AppError(
+      409,
+      "EMI_ALREADY_PAID",
+      "This EMI is already paid. Reload the page to see the next one.",
+    ),
   COURSE_NOT_FOUND: (courseId: string) =>
     new AppError(
       404,

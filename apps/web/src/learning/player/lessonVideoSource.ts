@@ -2,7 +2,7 @@ import type { VideoPlaybackSubtitle } from "@veolms/contracts";
 import type { ExternalTextTrack, VideoSource } from "@veolms/video-player";
 import type { CourseVideo } from "../courseContent";
 import {
-  createLearningHlsRequestFilter,
+  createLearningHlsNetworking,
   LEARNING_HLS_MIME_TYPE,
   learningHlsStreaming,
   toAbsoluteLearningMediaUrl,
@@ -77,14 +77,12 @@ export function createLearningLessonVideoSource(options: {
     streaming: streaming ? learningHlsStreaming(options.media.src) : undefined,
     inlinedManifest: streaming ? options.inlinedMasterManifest : undefined,
     networking: streaming
-      ? {
-          requestFilter: createLearningHlsRequestFilter({
-            protectedPlayback: options.protectedPlayback,
-            segmentToken: options.segmentToken,
-            segmentTokenExpiresAt: options.segmentTokenExpiresAt,
-            refreshSegmentToken: options.refreshSegmentToken,
-          }),
-        }
+      ? createLearningHlsNetworking({
+          protectedPlayback: options.protectedPlayback,
+          segmentToken: options.segmentToken,
+          segmentTokenExpiresAt: options.segmentTokenExpiresAt,
+          refreshSegmentToken: options.refreshSegmentToken,
+        })
       : undefined,
     textTracks: options.subtitles?.length
       ? options.subtitles.map((track): ExternalTextTrack => ({

@@ -47,6 +47,9 @@ export function definePrerenderedBody<Module, Props extends object>(
         throw error;
       },
     );
+    // A load ahead of need that fails is no error: opening the page asks
+    // again, and whoever waits for this promise still gets its failure.
+    pending.catch(() => undefined);
     return pending;
   };
   const Lazy = lazy(() =>

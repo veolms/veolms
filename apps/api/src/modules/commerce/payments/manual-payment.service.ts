@@ -104,6 +104,14 @@ export function createManualPaymentService({
       );
     }
 
+    if (order.emi_plan_id) {
+      throw new AppError(
+        400,
+        "INVALID_ORDER_STATE",
+        "An EMI is paid online, not by bank transfer.",
+      );
+    }
+
     const existing = await manualPaymentRepo.findManualPaymentRequestByOrderId(
       database,
       orderId,

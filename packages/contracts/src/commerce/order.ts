@@ -1,3 +1,4 @@
+import { checkoutEmiSchema, emiOfferSchema, orderEmiSchema } from "./emi.ts";
 import { z } from "zod";
 import { courseThumbnailVariantSchema } from "../course/course.ts";
 import {
@@ -748,6 +749,8 @@ export const learnerOrderSchema = z.strictObject({
   createdAt: z.string().or(z.date()),
   /** What has been refunded of it so far. Absent from older servers. */
   refundedAmount: z.number().int().nonnegative().optional(),
+  /** Set on an order that paid EMIs. */
+  emi: orderEmiSchema.optional(),
   /** The refund option, on a paid purchase with something to return. */
   refund: learnerOrderRefundSchema.optional(),
 });
@@ -772,8 +775,23 @@ export const adminOrderSchema = z.strictObject({
   totalAmount: z.number().int().nonnegative(),
   /** What has been refunded of it so far. Absent from older servers. */
   refundedAmount: z.number().int().nonnegative().optional(),
+  /** Set on an order that pays EMIs. */
+  emi: orderEmiSchema.optional(),
   /** Creator earnings after platform/PG commission (paise). Null when unknown. */
   afterCommissionAmount: z.number().int().nonnegative().nullable(),
+  /**
+   * For a sale in another currency: what it counts for in revenue, in the
+   * currency it settles in. `estimated` until the gateway has paid it out.
+   * Null when the order counts as it is, or the figure is not known yet.
+   */
+  settlement: z
+    .strictObject({
+      amount: z.number().int().nonnegative(),
+      currency: z.string().length(3),
+      estimated: z.boolean(),
+    })
+    .nullable()
+    .optional(),
   items: z.array(orderItemSummarySchema),
   paidAt: z.string().or(z.date()).nullable(),
   createdAt: z.string().or(z.date()),
@@ -857,6 +875,8 @@ export const checkoutPreviewResponseSchema = z.strictObject({
       message: z.string().optional(),
     })
     .optional(),
+  /** One course only: its EMIs at this price, when EMI is offered. */
+  emi: emiOfferSchema.optional(),
 });
 export type CheckoutPreviewResponse = z.infer<
   typeof checkoutPreviewResponseSchema
@@ -866,6 +886,8 @@ export const createCheckoutOrderRequestSchema = z.strictObject({
   items: z.array(cartItemInputSchema).min(1).max(MAX_CHECKOUT_ITEMS),
   couponCode: z.string().max(50).toUpperCase().optional(),
   idempotencyKey: z.string().max(255).optional(),
+  /** Pay this course by EMI (one course, no amount of the buyer's own). */
+  emi: checkoutEmiSchema.optional(),
 });
 export type CreateCheckoutOrderRequest = z.infer<
   typeof createCheckoutOrderRequestSchema

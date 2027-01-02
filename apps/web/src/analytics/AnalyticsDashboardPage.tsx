@@ -14,6 +14,7 @@ import type {
 } from "@veolms/web-core";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
+import { fromDayKey, toDayKey } from "../orders/ordersDateRange";
 import { useReturnAddress } from "../routing/sectionReturn";
 import type { ThemedSelectOption } from "../ThemedSelect";
 import { useCapabilities } from "../services/authorization";
@@ -57,48 +58,43 @@ export function analyticsTabPath(tabId: string): string {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The end of today (UTC): see `useDateRangeParams`. */
-function endOfToday(): Date {
-  const to = new Date();
-  to.setUTCHours(24, 0, 0, 0);
-  return to;
+/** The day `offset` days after `day` (both `YYYY-MM-DD`). */
+function dayAfter(day: string, offset: number): string {
+  return formatDay(new Date(parseDay(day)!.getTime() + offset * DAY_MS));
 }
 
-/** The days a preset covers, as a custom range to start from. */
-function presetAsCustom(rangeKey: AnalyticsRangeKey): CustomDateRange {
-  const days = rangeLengthInDays(rangeKey);
-  const to = endOfToday();
-  return {
-    from: formatDay(new Date(to.getTime() - days * DAY_MS)),
-    to: formatDay(new Date(to.getTime() - DAY_MS)),
-  };
+/** The days a preset covers, up to `today`. */
+function presetDays(
+  rangeKey: AnalyticsRangeKey,
+  today = toDayKey(new Date()),
+): CustomDateRange {
+  return { from: dayAfter(today, 1 - rangeLengthInDays(rangeKey)), to: today };
 }
 
-function useDateRangeParams(
+/**
+ * The open tab's range: from the start of its first day to the end of its
+ * last, so it is the same for every request made today. With "now" to the
+ * millisecond no two requests matched: the server's response cache never
+ * hit, and this page refetched everything each time it was opened. Days
+ * start at this device's midnight for a tab whose figures do, as on Orders
+ * and Home, and at midnight UTC for the others.
+ */
+function useTabRange(
   rangeKey: AnalyticsRangeKey,
   custom: CustomDateRange | undefined,
+  localDays: boolean,
 ) {
-  const customFrom = custom?.from;
-  const customTo = custom?.to;
+  const today = localDays ? toDayKey(new Date()) : formatDay(new Date());
+  const days = custom ?? presetDays(rangeKey, today);
+  const { from, to } = days;
   return useMemo(() => {
-    // A custom range runs from the start of its first day to the end of its
-    // last (UTC): the same days on every request.
-    const fromDay = parseDay(customFrom);
-    const toDay = parseDay(customTo);
-    if (rangeKey === "custom" && fromDay && toDay) {
-      return {
-        from: fromDay.toISOString(),
-        to: new Date(toDay.getTime() + DAY_MS).toISOString(),
-      };
-    }
-    // Through the end of today (UTC), so the range is the same for every
-    // request made today. With "now" to the millisecond no two requests
-    // matched: the server's response cache never hit, and this page
-    // refetched everything each time it was opened.
-    const to = endOfToday();
-    const from = new Date(to.getTime() - rangeLengthInDays(rangeKey) * DAY_MS);
-    return { from: from.toISOString(), to: to.toISOString() };
-  }, [rangeKey, customFrom, customTo]);
+    const startOf = (day: string) =>
+      (localDays ? fromDayKey(day)! : parseDay(day)!).toISOString();
+    return {
+      days: { from, to },
+      range: { from: startOf(from), to: startOf(dayAfter(to, 1)) },
+    };
+  }, [from, to, localDays]);
 }
 
 /**
@@ -152,9 +148,13 @@ function AnalyticsContent({
     const to = parseDay(requestedTo);
     return from && to && from <= to
       ? { from: formatDay(from), to: formatDay(to) }
-      : presetAsCustom("7d");
+      : presetDays("7d");
   }, [range, requestedFrom, requestedTo]);
-  const dateRangeParams = useDateRangeParams(range, customRange);
+  const { days: rangeDays, range: dateRangeParams } = useTabRange(
+    range,
+    customRange,
+    activeTab.localDays ?? false,
+  );
   const myCourses = useMyCourses();
   // The address alone says which course (`?course=`), so Back changes it too.
   // Only one of the courses in the list below counts.
@@ -240,9 +240,8 @@ function AnalyticsContent({
   );
   const exportCsv = () => {
     if (!exportSections) return;
-    const day = (iso: string) => iso.slice(0, 10);
     downloadCsv(
-      `analytics-${activeTab.id}-${day(filters.from)}-to-${day(filters.to)}.csv`,
+      `analytics-${activeTab.id}-${rangeDays.from}-to-${rangeDays.to}.csv`,
       exportSections,
     );
   };
@@ -254,7 +253,7 @@ function AnalyticsContent({
   const changeRange = useCallback(
     (next: AnalyticsRangeKey) => {
       // Custom starts from the days the preset showed, ready to adjust.
-      const start = next === "custom" ? presetAsCustom(range) : null;
+      const start = next === "custom" ? presetDays(range) : null;
       updateParams({
         range: next === ANALYTICS_DEFAULT_RANGE ? null : next,
         from: start?.from ?? null,

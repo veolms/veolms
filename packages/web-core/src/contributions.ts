@@ -205,7 +205,10 @@ export type OfflineLibraryPagesComponent =
 
 /** The filter the analytics page passes to every tab. */
 export interface AnalyticsTabFilters {
-  /** ISO instants; the range the page shows. */
+  /**
+   * ISO instants; the range the page shows. Its days start at midnight UTC,
+   * or at the viewer's for a tab with `localDays`.
+   */
   from: string;
   to: string;
   /** One course, or every course the viewer may see when absent. */
@@ -299,6 +302,11 @@ export interface AnalyticsTabContribution {
   id: string;
   label: string;
   order?: number;
+  /**
+   * The tab's figures are split at the viewer's midnight, so its range
+   * starts and ends there too; at midnight UTC without it.
+   */
+  localDays?: boolean;
   /** Drawn as the Settings page draws its tab icons (a Phosphor icon fits). */
   Icon: ComponentType<{
     size?: number;

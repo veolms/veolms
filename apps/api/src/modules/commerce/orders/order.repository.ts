@@ -78,6 +78,8 @@ export interface RevenueTrendFilters {
   /** Optional half-open upper bound used by dashboard period comparisons. */
   toExclusive?: Date;
   currency: string;
+  /** Whose midnight splits the days. */
+  timeZone: string;
 }
 
 export interface RevenueTrendPoint {
@@ -161,6 +163,9 @@ const orderColumns = [
   "o.tax_amount",
   "o.total_amount",
   "o.after_commission_amount",
+  "o.settlement_amount",
+  "o.settlement_currency",
+  "o.settlement_estimated",
   "o.coupon_id",
   "o.idempotency_key",
   "o.expires_at",
@@ -169,6 +174,9 @@ const orderColumns = [
   "o.invoice_pdf_key",
   "o.created_at",
   "o.updated_at",
+  "o.emi_plan_id",
+  "o.emi_from",
+  "o.emi_to",
 ] as const;
 
 export async function findOrderById(
@@ -226,6 +234,9 @@ export async function listOrders(
       "o.tax_amount",
       "o.total_amount",
       "o.after_commission_amount",
+      "o.settlement_amount",
+      "o.settlement_currency",
+      "o.settlement_estimated",
       "o.coupon_id",
       "o.paid_at",
       "o.invoice_number",
@@ -370,14 +381,14 @@ export async function listOrders(
  * when it was paid in another (a sale at a course's price for buyers
  * outside India, settled in rupees), its own otherwise.
  */
-const settledCurrency = sql<string>`coalesce(o.settlement_currency, o.currency)`;
+export const settledCurrency = sql<string>`coalesce(o.settlement_currency, o.currency)`;
 
 /**
  * An amount of order `o` in minor units of `settledCurrency`: as it is, or
  * for an order that settled in another currency, at the rate it settled at
  * (its settlement amount against its total).
  */
-function inSettledCurrency(amount: RawBuilder<number>) {
+export function inSettledCurrency(amount: RawBuilder<number>) {
   return sql<number>`(case
     when o.settlement_currency is not null and o.total_amount > 0
       then round(${amount}::numeric * o.settlement_amount / o.total_amount)
@@ -517,7 +528,7 @@ export async function getRevenueTrend(
   let query = database
     .selectFrom("orders as o")
     .select([
-      sql<string>`to_char(date_trunc('day', o.created_at at time zone 'UTC'), 'YYYY-MM-DD')`.as(
+      sql<string>`to_char(o.created_at at time zone ${filters.timeZone}, 'YYYY-MM-DD')`.as(
         "date",
       ),
       sql<number>`coalesce(sum(case when o.status in ('paid', 'partially_refunded') then ${inSettledCurrency(sql`o.total_amount`)} else 0 end), 0)::bigint`.as(
@@ -531,8 +542,9 @@ export async function getRevenueTrend(
       )`)} else 0 end), 0)::bigint`.as("refunded_amount"),
     ])
     .where(settledCurrency, "=", filters.currency)
-    .groupBy(sql`date_trunc('day', o.created_at at time zone 'UTC')`)
-    .orderBy(sql`date_trunc('day', o.created_at at time zone 'UTC')`);
+    // By position: the zone is a parameter, and repeated it would be another.
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
 
   if (scope.type === "user") {
     query = query.where("o.user_id", "=", scope.id);
@@ -752,6 +764,12 @@ export async function findOtherPaidOrderCoveringCourse(
     .where("o.user_id", "=", input.userId)
     .where("o.id", "!=", input.excludeOrderId)
     .where("o.status", "in", ["paid", "partially_refunded"])
+    // The other EMIs of one plan are not another purchase of the course.
+    .where(
+      sql<boolean>`(o.emi_plan_id is null or o.emi_plan_id is distinct from (
+        select emi_plan_id from orders where id = ${input.excludeOrderId}
+      ))`,
+    )
     .where((eb) => {
       const recorded = eb
         .selectFrom("order_item_courses as oic")
@@ -939,6 +957,9 @@ export async function insertOrder(
     total_amount: number;
     after_commission_amount?: number | null;
     coupon_id?: string | null;
+    emi_plan_id?: string | null;
+    emi_from?: number | null;
+    emi_to?: number | null;
     idempotency_key?: string | null;
     expires_at: Date;
     paid_at?: Date | null;
@@ -1127,6 +1148,98 @@ export async function recordOrderSettlement(
     .where("id", "=", orderId)
     .where("currency", "<>", settlement.currency)
     .where("settlement_amount", "is", null)
+    .execute();
+}
+
+/** How long before an order is asked about again: without a figure, and with an estimate. */
+const SETTLEMENT_RETRY_MS = 30 * 60 * 1000;
+const SETTLEMENT_ESTIMATE_RECHECK_MS = 12 * 60 * 60 * 1000;
+/** An estimate older than this stays one: its payout was not in rupees. */
+const SETTLEMENT_CHECKED_FOR_MS = 120 * 24 * 60 * 60 * 1000;
+
+/**
+ * Paid orders in another currency, paid through one of `providers`, whose
+ * settlement is missing or an estimate and due another look: those without
+ * one first, then the ones asked about longest ago.
+ */
+export async function listOrdersToSettle(
+  database: Executor,
+  options: {
+    providers: readonly string[];
+    currency: string;
+    now: Date;
+    limit: number;
+  },
+) {
+  const before = (ms: number) => new Date(options.now.getTime() - ms);
+  const result = await sql<{
+    id: string;
+    gateway_provider: string;
+    gateway_payment_id: string;
+  }>`
+    select o.id, p.gateway_provider, p.gateway_payment_id
+    from orders o
+    join lateral (
+      select gateway_provider, gateway_payment_id
+      from payments
+      where order_id = o.id
+        and status in ('captured', 'refunded')
+        and gateway_payment_id is not null
+        and (error_code is null or error_code <> ${SURPLUS_CAPTURE_ERROR_CODE})
+      order by created_at
+      limit 1
+    ) p on p.gateway_provider = any(${[...options.providers]}::text[])
+    where o.status in ('paid', 'partially_refunded', 'refunded')
+      and o.currency <> ${options.currency}
+      and o.total_amount > 0
+      and (
+        (
+          o.settlement_amount is null
+          and (o.settlement_checked_at is null
+            or o.settlement_checked_at < ${before(SETTLEMENT_RETRY_MS)})
+        )
+        or (
+          o.settlement_estimated
+          and o.settlement_checked_at < ${before(SETTLEMENT_ESTIMATE_RECHECK_MS)}
+          and o.created_at > ${before(SETTLEMENT_CHECKED_FOR_MS)}
+        )
+      )
+    order by (o.settlement_amount is null) desc,
+      o.settlement_checked_at nulls first, o.created_at desc
+    limit ${options.limit}
+  `.execute(database);
+  return result.rows;
+}
+
+/**
+ * Keeps what the gateway says an order settles for, and when it was asked.
+ * A figure that is no longer an estimate is never written over.
+ */
+export async function recordCheckedSettlement(
+  database: Executor,
+  orderId: string,
+  settlement: { amount: number; currency: string; estimated: boolean } | null,
+  checkedAt: Date,
+) {
+  await database
+    .updateTable("orders")
+    .set({
+      settlement_checked_at: checkedAt,
+      ...(settlement
+        ? {
+            settlement_amount: settlement.amount,
+            settlement_currency: settlement.currency,
+            settlement_estimated: settlement.estimated,
+          }
+        : {}),
+    })
+    .where("id", "=", orderId)
+    .where((eb) =>
+      eb.or([
+        eb("settlement_amount", "is", null),
+        eb("settlement_estimated", "=", true),
+      ]),
+    )
     .execute();
 }
 

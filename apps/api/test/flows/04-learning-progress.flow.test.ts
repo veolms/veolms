@@ -416,6 +416,100 @@ await test("a visitor who is not signed in cannot save progress", async () => {
   assert.equal(saved.status, 401);
 });
 
+/** What the player is told about where to start lesson 2. */
+async function startOfLesson(client: FlowClient, course: FlowCourse) {
+  const bootstrap = await play(client, course, 2, "?resume=1");
+  assert.equal(bootstrap.status, 200);
+  return bootstrap.body.data?.resumePosition;
+}
+
+async function createdAt(table: "course_lessons" | "media_assets", id: string) {
+  const row = await flow.database
+    .selectFrom(table)
+    .select("created_at")
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  return new Date(row.created_at).toISOString();
+}
+
+await test("a replaced video starts at 0:00, the progress stays, and the next position is kept", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  const lesson = course.lessons[1]!;
+  await report(client, course, [
+    { lessonId: lesson.id, progressPercent: 40, positionSeconds: 245 },
+  ]);
+  // Unchanged lesson and video: the position is the learner's.
+  assert.equal((await startOfLesson(client, course))?.seconds, 245);
+
+  // The creator uploads another video for it.
+  const mediaId = crypto.randomUUID();
+  const { content_media_id } = await flow.database
+    .selectFrom("course_lessons")
+    .select("content_media_id")
+    .where("id", "=", lesson.id)
+    .executeTakeFirstOrThrow();
+  const asset = await flow.database
+    .selectFrom("media_assets")
+    .selectAll()
+    .where("id", "=", content_media_id!)
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("media_assets")
+    .values({
+      ...asset,
+      id: mediaId,
+      storage_key: `${asset.storage_key}.new`,
+      created_at: new Date(),
+    })
+    .execute();
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ content_media_id: mediaId })
+    .where("id", "=", lesson.id)
+    .execute();
+
+  assert.deepEqual(await startOfLesson(client, course), {
+    seconds: 0,
+    savedAt: await createdAt("media_assets", mediaId),
+  });
+  const kept = (await progressOf(client, course)).lessons.find(
+    (row) => row.lessonId === lesson.id,
+  );
+  assert.equal(kept?.progressPercent, 40);
+
+  await report(client, course, [
+    { lessonId: lesson.id, progressPercent: 40, positionSeconds: 12 },
+  ]);
+  assert.equal((await startOfLesson(client, course))?.seconds, 12);
+});
+
+await test("a lesson nobody has played, and a guest, are told to drop anything older than it", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  const lessonId = course.lessons[0]!.id;
+  const since = {
+    seconds: 0,
+    savedAt: await createdAt("course_lessons", lessonId),
+  };
+
+  for (const viewer of [client, flow.visitor()]) {
+    const bootstrap = await play(viewer, course, 1, "?resume=1");
+    assert.equal(bootstrap.status, 200);
+    assert.deepEqual(bootstrap.body.data?.resumePosition, since);
+  }
+});
+
+await test("progress saved without a position leaves the start to the player", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  await report(client, course, [
+    { lessonId: course.lessons[1]!.id, progressPercent: 40 },
+  ]);
+
+  assert.equal(await startOfLesson(client, course), undefined);
+});
+
 await test("a progress save does not wait for the second database, whether or not it earns watch time", async () => {
   const course = await createCourse(flow, { pricing: "free" });
   const { client } = await enrolledLearner(course);

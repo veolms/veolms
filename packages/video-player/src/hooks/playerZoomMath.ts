@@ -57,6 +57,44 @@ export function getPlayerFillZoom(geometry: PlayerZoomGeometry): number {
   );
 }
 
+/** A pinch let go this close to the fill zoom snaps to it. */
+const FILL_SNAP_DISTANCE = 0.06;
+/** A pinch counts as one once the fingers have changed the zoom this much. */
+const PINCH_SCALE_DELTA = 0.02;
+
+/**
+ * Where a zoom gesture let go at `scale` comes to rest, having begun at
+ * `startScale`: at the fill zoom, at the original size, or (null) where it
+ * is. As YouTube's app does, a pinch out from below the fill zoom fills the
+ * player, however far it went, and a pinch in below it goes back to the
+ * original size. The picture never rests between those two.
+ *
+ * The snap to fill never reaches the original size: where the picture fills
+ * the player at only a little over it (1.04x), a pinch all the way in still
+ * goes back to Original.
+ */
+export function getPlayerZoomRest(
+  startScale: number,
+  scale: number,
+  fillScale: number,
+): "fill" | "original" | null {
+  const atOriginal = scale <= 1.01;
+  // A picture that already fills the player has one size to rest at.
+  if (fillScale <= 1.01) return atOriginal ? "original" : null;
+  const out = scale >= startScale + PINCH_SCALE_DELTA;
+  const inward = scale <= startScale - PINCH_SCALE_DELTA;
+  if (atOriginal && !out) return "original";
+  if (out && startScale < fillScale - 0.01) return "fill";
+  const snapDistance = Math.min(FILL_SNAP_DISTANCE, (fillScale - 1) / 2);
+  if ((out || inward) && Math.abs(scale - fillScale) <= snapDistance) {
+    return "fill";
+  }
+  if (atOriginal || (inward && scale < fillScale)) return "original";
+  if (scale >= fillScale - 0.01) return null;
+  // Between the two, and hardly moved: back to where it came from.
+  return startScale < fillScale - 0.01 ? "original" : "fill";
+}
+
 export function clampPlayerPan(
   pan: PlayerPan,
   scale: number,

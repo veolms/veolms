@@ -17,6 +17,18 @@ export function playbackTokenQueryParameter(token: string): "t" | "veo_token" {
   return token.length === 40 ? "t" : "veo_token";
 }
 
+/** A Veo Media playback token in a URL path: `/t/<kid>.<exp>.<folder>[.<viewer>].<sig>/`. */
+const PATH_TOKEN = /\/t\/[\w-]+(?:\.[\w-]+){3,4}\//u;
+
+/**
+ * `uri` with its path token cut to the folder, which says what video it is:
+ * the same for every token of one video, whoever it was given to. A URI
+ * without one is returned unchanged.
+ */
+export function withoutPathToken(uri: string): string {
+  return uri.replace(PATH_TOKEN, (match) => `/t/${match.split(".")[2]}/`);
+}
+
 function resolvePlaylistUri(
   uri: string,
   manifestUrl: string,

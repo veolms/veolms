@@ -55,10 +55,15 @@
         "apps/web/tests/journeys/14-comment-timestamps.spec.ts",
         "apps/web/tests/journeys/24-chat-upright-video.spec.ts",
         "apps/web/tests/journeys/28-lesson-thumbnail.spec.ts",
+        "apps/web/tests/journeys/75-release-after-a-lesson-was-left.spec.ts",
+        "apps/web/tests/journeys/76-closing-the-small-player.spec.ts",
+        "apps/web/tests/journeys/77-pinch-to-fill-full-screen.spec.ts",
+        "apps/web/tests/journeys/97-tap-to-play.spec.ts",
         "apps/web/tests/journeys/43-wake-lock-and-swipe-adjustments.spec.ts",
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/104-lock-the-screen.spec.ts"
       ]
     },
@@ -105,8 +110,15 @@
         "apps/web/tests/journeys/28-edit-lesson-ways-in.spec.ts",
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
-        "apps/web/tests/journeys/84-late-answers.spec.ts"
+        "apps/web/tests/journeys/84-late-answers.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
+    },
+    {
+      "name": "small player",
+      "paths": ["apps/web/src/routes/academy-layout.tsx"],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/98-video-access-renewed.spec.ts"]
     },
     {
       "name": "buying",
@@ -167,6 +179,7 @@
         "apps/web/tests/journeys/22-chat-emoticons.spec.ts",
         "apps/web/tests/journeys/23-chat-media-editor.spec.ts",
         "apps/web/tests/journeys/24-chat-upright-video.spec.ts",
+        "apps/web/tests/journeys/78-chat-mov-video.spec.ts",
         "apps/web/tests/journeys/25-chat-voice-messages.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts",
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
@@ -460,6 +473,17 @@
       ]
     },
     {
+      "name": "EMI",
+      "paths": [
+        "apps/web/src/courses/emi/**",
+        "apps/web/src/courses/CourseOverviewPage.tsx",
+        "apps/api/src/modules/commerce/emi/**",
+        "packages/contracts/src/commerce/emi.ts"
+      ],
+      "flows": ["apps/api/test/flows/131-emi.flow.test.ts"],
+      "journeys": ["apps/web/tests/journeys/131-buying-by-emi.spec.ts"]
+    },
+    {
       "name": "orders",
       "paths": ["apps/web/src/orders/**", "apps/web/src/services/orders/**"],
       "flows": [],
@@ -537,6 +561,7 @@
     {
       "name": "reload after a release",
       "paths": [
+        "apps/web/src/bootstrap/bootWatchdog.ts",
         "apps/web/src/lib/chunk-reload.ts",
         "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/lesson-playing.ts",
@@ -547,7 +572,8 @@
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/73-release-during-live-class.spec.ts",
         "apps/web/tests/journeys/74-release-while-recording-plays.spec.ts",
-        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts"
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/97-page-start-recovers.spec.ts"
       ]
     },
     {

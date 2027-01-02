@@ -62,7 +62,7 @@ export interface FileVideoPlayerProps {
   showSettings?: boolean;
   /**
    * The page draws the controls and answers taps, drags and the up, down and
-   * M keys itself (the chat's viewer on a phone held sideways). It may change
+   * M keys itself (the chat's viewer on a phone). It may change
    * while the video plays on.
    */
   pageControls?: boolean;
@@ -142,9 +142,13 @@ export default function FileVideoPlayer({
         id: src,
         src,
         kind: "file",
-        // A type the browser plays itself: Shaka hands the file to the video
-        // element, which reads it in ranges.
-        type: mimeType?.startsWith("video/") ? mimeType : "video/mp4",
+        // A type the browser says it plays: Shaka then hands the file to the
+        // video element, which reads it in ranges. Chrome plays a MOV or an
+        // MKV but claims neither type, and Shaka took such a file for a
+        // stream it could not read; the element finds out what it really is.
+        type: /^video\/(mp4|webm)$/.test(mimeType ?? "")
+          ? mimeType!
+          : "video/mp4",
       },
     [src, mimeType, streamSource],
   );
@@ -178,6 +182,11 @@ export default function FileVideoPlayer({
         interactionMode={narrow || pageControls ? "mobile" : "responsive"}
         keepControlsVisibleUntilFirstPlay={!autoPlay}
         {...nativeScreenHandlers}
+        // The app dims its screen only for a video in its own full screen,
+        // which such a page is not: the picture itself is dimmed.
+        systemBrightness={
+          pageControls ? undefined : nativeScreenHandlers.systemBrightness
+        }
         systemVolume={nativeVolume}
         onHaptic={haptic}
         ariaLabel={`Video: ${title}`}

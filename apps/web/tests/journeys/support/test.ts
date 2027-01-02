@@ -54,6 +54,8 @@ export interface CourseOptions {
     preview?: boolean;
     published?: boolean;
     video?: "ready" | "processing" | "queued" | "none";
+    /** Which section it is in, 1 onwards; a course has one unless said. */
+    section?: number;
   }[];
 }
 
@@ -162,6 +164,14 @@ export class Academy {
     return callTestServer("POST", "/revocations", {
       userId: learner.userId,
       courseId: course.id,
+    });
+  }
+
+  /** Staff unpublish lesson N: the lessons after it move up one number. */
+  unpublishLesson(course: TestCourse, lessonNumber: number) {
+    return callTestServer("POST", "/unpublished-lessons", {
+      courseId: course.id,
+      lessonId: course.lessons[lessonNumber - 1]!.id,
     });
   }
 

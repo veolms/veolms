@@ -13,6 +13,8 @@ import { StatusBarBand } from "../components/StatusBarBand";
 import { handleRovingTabKeyDown } from "../accessibility/rovingTabFocus";
 import { elevatedCardTokenScopeClasses } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
+import { toDayKey } from "../orders/ordersDateRange";
+import { RevenueCurrencySelect } from "../orders/RevenueCurrencySelect";
 import { ThemedDateRangePicker } from "../ThemedDateRangePicker";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { useWebContributions } from "../lib/web-contributions";
@@ -97,7 +99,10 @@ export function isAnalyticsRangeKey(
   );
 }
 
-/** A `YYYY-MM-DD` day, read as UTC midnight; null when it is not one. */
+/**
+ * A `YYYY-MM-DD` day as UTC midnight, for counting days; null when it is
+ * not one.
+ */
 export function parseDay(value: string | null | undefined): Date | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T00:00:00Z`);
@@ -250,7 +255,7 @@ function CustomRangeField({
     <ThemedDateRangePicker
       id="analytics-custom-range"
       value={value}
-      max={formatDay(new Date())}
+      max={toDayKey(new Date())}
       disabled={!onChange}
       ariaLabel="Custom date range"
       onChange={(range) => onChange?.(range)}
@@ -402,6 +407,10 @@ export function AnalyticsPageChrome({
             triggerClassName={ANALYTICS_SELECT_TRIGGER_CLASS}
           />
         </div>
+        <RevenueCurrencySelect
+          className="w-28 shrink-0"
+          triggerClassName={ANALYTICS_SELECT_TRIGGER_CLASS}
+        />
         <p className="hidden md:block text-xs text-(--muted)">
           Compared with the previous{" "}
           {rangeDays === 1 ? "day" : `${rangeDays} days`}

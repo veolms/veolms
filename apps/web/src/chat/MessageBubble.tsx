@@ -91,8 +91,11 @@ export interface BubbleContext {
   agentCards?: ReadonlyMap<number, VeoAgentCardData>;
   /** A card's action failed. */
   onAgentError?: (message: string) => void;
-  /** File messages a reply shows inline (its pictures): not drawn again. */
-  assistantInlineSeqs?: ReadonlySet<number>;
+  /**
+   * File messages a reply shows inline (its pictures), with that reply's
+   * number: not drawn again.
+   */
+  assistantInlineSeqs?: ReadonlyMap<number, number | null>;
   /** A message of this chat, by its number (a reply's pictures). */
   findMessage?: (seq: number) => ChatMessage | undefined;
   /** In the notices chat: a sign-in code's "Copy code" button. */

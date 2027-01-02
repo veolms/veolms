@@ -18,6 +18,8 @@ import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse, myCourseIds } from "./setup/flow-courses.ts";
 import type { FlowCourse } from "./setup/flow-courses.ts";
 import { FAKE_RUPEES_PER_UNIT } from "./setup/fake-payment-gateway.ts";
+import type { PaymentGateway } from "@veolms/contracts";
+import { createSettlementWorker } from "../../src/modules/commerce/fulfillment/settlement.worker.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -476,6 +478,95 @@ await test("a dollar payment confirmed by the webhook alone records its settleme
     status: "paid",
     settlement_amount: 4399 * FAKE_RUPEES_PER_UNIT,
   });
+});
+
+await test("a dollar sale whose gateway names its rupees later joins the totals, first as an estimate", async () => {
+  const course = await dualPricedCourse();
+  const { client: learner } = await signedUpLearner(flow);
+  const started = await checkout(learner, course, FROM_JAPAN);
+  const order = started.body.data!;
+  const confirmed = await learner.post("/v1/payments/verify", {
+    orderId: order.order.id,
+    gatewayOrderId: order.gateway!.gatewayOrderId,
+    ...flow.gateway.pay(order.gateway!.gatewayOrderId),
+  });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  // As Dodo Payments leaves it: paid, with nothing said of rupees.
+  await flow.database
+    .updateTable("orders")
+    .set({ settlement_amount: null, settlement_currency: null })
+    .where("id", "=", order.order.id)
+    .execute();
+
+  let paidOut: { amount: number; currency: string } | null = null;
+  const gateway = {
+    providerName: "razorpay",
+    fetchEarnings: async () => ({
+      net: { amount: 4000, currency: "USD" },
+      feesKnown: true,
+      paidOut,
+    }),
+  } as unknown as PaymentGateway;
+  const worker = createSettlementWorker({
+    database: flow.database,
+    paymentGateways: {
+      primary: gateway,
+      all: [gateway],
+      get: () => gateway,
+      forCountry: () => gateway,
+    },
+    exchangeRates: {
+      inrPerUsd: async () => 90,
+      perUsd: async () => ({ USD: 1, INR: 90 }),
+    },
+  });
+  const settlement = async () => {
+    const listed = await admin.get<{
+      orders: Array<{ id: string; settlement: unknown }>;
+    }>(`/v1/orders?view=admin&courseId=${course.id}`);
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    return listed.body.data!.orders.find((row) => row.id === order.order.id)!
+      .settlement;
+  };
+
+  assert.equal(await settlement(), null);
+  await worker.recordSettlements();
+  assert.deepEqual(await settlement(), {
+    amount: 360000,
+    currency: "INR",
+    estimated: true,
+  });
+  const stats = await admin.get<{ netRevenue: number; currency: string }>(
+    `/v1/orders/stats?courseId=${course.id}`,
+  );
+  assert.equal(stats.body.data?.currency, "INR");
+  assert.equal(stats.body.data?.netRevenue, 360000);
+
+  // Just asked about: left alone until later, then the payout settles it.
+  paidOut = { amount: 352000, currency: "INR" };
+  await worker.recordSettlements();
+  assert.deepEqual(await settlement(), {
+    amount: 360000,
+    currency: "INR",
+    estimated: true,
+  });
+  const yesterday = new Date(Date.now() - DAY);
+  const askAgain = () =>
+    flow.database
+      .updateTable("orders")
+      .set({ settlement_checked_at: yesterday })
+      .where("id", "=", order.order.id)
+      .execute();
+  await askAgain();
+  await worker.recordSettlements();
+  const exact = { amount: 352000, currency: "INR", estimated: false };
+  assert.deepEqual(await settlement(), exact);
+
+  // An exact figure is kept for good.
+  paidOut = { amount: 1, currency: "INR" };
+  await askAgain();
+  await worker.recordSettlements();
+  assert.deepEqual(await settlement(), exact);
 });
 
 await flow.close();

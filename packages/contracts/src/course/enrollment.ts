@@ -14,6 +14,7 @@ export const accessGrantSourceSchema = z.enum([
   "free_grant",
   "admin_grant",
   "linked_course",
+  "emi",
 ]);
 export type AccessGrantSource = z.infer<typeof accessGrantSourceSchema>;
 

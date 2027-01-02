@@ -89,6 +89,13 @@ await test("site-wide content: settings, home page, brand, categories, videos", 
       "platform settings",
     ],
     ["PUT", "/v1/home/page-settings", "/v1/home/page-settings", "home page"],
+    // Hiding a comment shown on the home page.
+    [
+      "POST",
+      `/v1/home/page-settings/discussions/${USER}`,
+      "/v1/home/page-settings/discussions/:threadId",
+      "home page",
+    ],
     ["PUT", "/v1/academy/brand", "/v1/academy/brand", "academy brand"],
     [
       "POST",

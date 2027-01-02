@@ -9,7 +9,7 @@ import type {
   OrderHistoryItem,
   OrderHistoryStatus,
 } from "../order-history/orderHistoryData";
-import { orderItemLabel } from "./orderHelpers";
+import { emiLabel, orderItemLabel } from "./orderHelpers";
 
 /**
  * Adapts an API order to the frontend OrderHistoryItem model consumed by OrderHistoryPage.
@@ -156,7 +156,11 @@ export function adaptOrderToOrderHistoryItem(
     courseId,
     courseTitle,
     itemCount,
-    ...(firstLabel?.note ? { purchaseNote: firstLabel.note } : {}),
+    ...(order.emi
+      ? { purchaseNote: emiLabel(order.emi) }
+      : firstLabel?.note
+        ? { purchaseNote: firstLabel.note }
+        : {}),
     ...(order.refund ? { refund: order.refund } : {}),
     ...(firstItem?.thumbnail
       ? {

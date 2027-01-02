@@ -6,6 +6,7 @@ import type {
 } from "@veolms/contracts";
 import { ChartLineUpIcon as ChartLineUp } from "@phosphor-icons/react/ChartLineUp";
 import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
+import { RevenueCurrencySelect } from "../../orders/RevenueCurrencySelect";
 import { DashboardPanel } from "./DashboardPanel";
 import { DataCanvas } from "./DataCanvas";
 import { RevenueMetricTrend } from "./dashboardMetrics";
@@ -65,8 +66,8 @@ export function RevenuePanel({
           <p>Tracks sales and order activity for the selected time range.</p>
           <ul>
             <li>
-              <strong>Revenue chart</strong> — plots net revenue by UTC day for
-              the selected 7D, 30D, 3M, or 1Y range.
+              <strong>Revenue chart</strong> — plots net revenue by day for the
+              selected 7D, 30D, 3M, or 1Y range.
             </li>
             <li>
               <strong>Gross Sales</strong> — sum of total order amounts for
@@ -92,14 +93,18 @@ export function RevenuePanel({
             </li>
           </ul>
           <p className="creator-panel-info-note">
-            Revenue chart dates use UTC day buckets.
+            Days and months start at midnight in your device&apos;s time zone.
           </p>
         </>
       }
     >
       <div className="creator-chart-toolbar">
         <span>
-          <i /> Revenue ({currency === "INR" ? "₹" : currency})
+          <i /> Revenue
+          <RevenueCurrencySelect
+            className="w-[5.75rem]"
+            triggerClassName="!h-8 !rounded-lg !border !border-(--border) !bg-transparent !px-2 !text-xs !font-semibold !text-(--text)"
+          />
         </span>
         <div
           className="creator-range-tabs"

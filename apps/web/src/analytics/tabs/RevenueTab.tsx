@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { CurrencyInrIcon as CurrencyInr } from "@phosphor-icons/react/CurrencyInr";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
 import { ShoppingCartIcon as ShoppingCart } from "@phosphor-icons/react/ShoppingCart";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
@@ -31,6 +30,7 @@ import { useAnalyticsRevenue } from "../../services/analytics";
 import { percentCell, useTabExport } from "../analyticsShared";
 import { REVENUE_PLACEHOLDER } from "../analyticsPlaceholders";
 import { TabState } from "./TabState";
+import { RevenueCurrencyIcon } from "../../orders/RevenueCurrencyIcon";
 
 type Revenue = AnalyticsRevenueResponse["revenue"];
 type CouponRow = Revenue["coupons"][number];
@@ -387,7 +387,7 @@ export default function RevenueTab({
     <div className="grid grid-cols-1 gap-3.5 sm:gap-6">
       <section className={kpiGridClass}>
         <KpiCard
-          icon={<CurrencyInr size={20} weight="bold" />}
+          icon={<RevenueCurrencyIcon size={20} weight="bold" />}
           label="Gross Sales"
           kpi={revenue.grossSales}
           format={money}
@@ -435,7 +435,7 @@ export default function RevenueTab({
 
       <ChartSection
         title="Revenue Over Time"
-        description="Gross sales and net revenue per UTC day"
+        description="Gross sales and net revenue per day"
       >
         <SeriesChart
           data={dailyData}

@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { CurrencyInrIcon as CurrencyInr } from "@phosphor-icons/react/CurrencyInr";
 import { ShoppingCartIcon as ShoppingCart } from "@phosphor-icons/react/ShoppingCart";
 import { StudentIcon as Student } from "@phosphor-icons/react/Student";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
@@ -29,6 +28,7 @@ import { useAnalyticsOverview } from "../../services/analytics";
 import { percentCell, useTabExport } from "../analyticsShared";
 import { OVERVIEW_PLACEHOLDER } from "../analyticsPlaceholders";
 import { TabState } from "./TabState";
+import { RevenueCurrencyIcon } from "../../orders/RevenueCurrencyIcon";
 
 type CourseRow =
   AnalyticsOverviewResponse["overview"]["coursePerformance"][number];
@@ -283,7 +283,7 @@ export default function OverviewTab({
         {revenue ? (
           <>
             <KpiCard
-              icon={<CurrencyInr size={20} weight="bold" />}
+              icon={<RevenueCurrencyIcon size={20} weight="bold" />}
               label="Net Revenue"
               kpi={overview.netRevenue}
               format={money}
@@ -335,7 +335,7 @@ export default function OverviewTab({
       {revenue ? (
         <ChartSection
           title="Performance Over Time"
-          description="Net revenue and paid orders per UTC day"
+          description="Net revenue and paid orders per day"
         >
           <SeriesChart
             data={performanceData}
