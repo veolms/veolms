@@ -40,10 +40,10 @@ export const aboutDocument: LegalDocument = {
           <span>02</span>Why ProCodrr uses Google sign-in
         </h2>
         <p>
-          Learners can sign in at{" "}
-          <a href="https://procodrr.com">procodrr.com</a>. Google sign-in
-          verifies a learner’s identity and provides the basic Google account
-          information needed to create or access a ProCodrr learner account.
+          Learners can sign in at <Link to="/">procodrr.com</Link>. Google
+          sign-in verifies a learner’s identity and provides the basic Google
+          account information needed to create or access a ProCodrr learner
+          account.
         </p>
         <p>
           ProCodrr does not request access to a learner’s YouTube account or

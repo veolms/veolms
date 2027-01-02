@@ -12,9 +12,9 @@ export const deleteAccountDocument: LegalDocument = {
       <p>
         You can ask us to delete your ProCodrr account and the personal data
         linked to it at any time. This applies to the ProCodrr website, the
-        learning platform at <a href="https://procodrr.com">procodrr.com</a>,
-        and the ProCodrr mobile apps, which all use the same account. This page
-        explains how to make the request, what is deleted, and what we keep.
+        learning platform at <Link to="/">procodrr.com</Link>, and the ProCodrr
+        mobile apps, which all use the same account. This page explains how to
+        make the request, what is deleted, and what we keep.
       </p>
     </>
   ),
