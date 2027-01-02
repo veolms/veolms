@@ -93,6 +93,8 @@ export interface PlayerUiState {
    * the whole video in place of the real one.
    */
   scrubFrameTime: number | null;
+  /** A still of the lesson being opened, until its first picture. */
+  startStill: StoryboardFrame | null;
   fullscreen: boolean;
   pictureInPicture: boolean;
   theater: boolean;
@@ -137,6 +139,7 @@ export function createInitialPlayerUiState(): PlayerUiState {
     scrubbing: false,
     previewTime: null,
     scrubFrameTime: null,
+    startStill: null,
     fullscreen: false,
     pictureInPicture: false,
     theater: false,

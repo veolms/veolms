@@ -459,6 +459,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
             storyboard={storyboard}
             storyboardLoader={storyboardLoader}
             spriteStoryboardUrl={spriteStoryboardUrl}
+            hasPoster={resolvedPoster !== undefined}
             onStoryboardError={onStoryboardError}
           />
           <PlayerZoomMedia

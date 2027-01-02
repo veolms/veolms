@@ -1205,6 +1205,12 @@ export class PlayerController {
     this.notify();
   }
 
+  setStartStill(frame: StoryboardFrame | null): void {
+    if (this.#snapshot.ui.startStill !== frame) {
+      this.updateUi({ startStill: frame });
+    }
+  }
+
   setMarkers(markers: readonly TimelineMarker[]): void {
     this.#snapshot = { ...this.#snapshot, markers: [...markers] };
     this.notify();
