@@ -50,6 +50,7 @@ import { listLessonChaptersForPlayback } from "../courses/chapters/chapters.play
 import { createChapterSyncService } from "../courses/chapters/chapters.service.ts";
 import { listLessonSubtitlesForPlayback } from "../courses/subtitles/subtitles.playback.service.ts";
 import { findLessonResourceForDownload } from "../courses/curriculum/lesson-resource.download.service.ts";
+import { learnerCode } from "./learner-code.ts";
 import * as mediaRepo from "./media.repository.ts";
 import { findYoutubeImportProgress } from "./youtube-import/youtube-import.progress.ts";
 import { resolveYoutubeSource } from "./youtube-source.ts";
@@ -2690,7 +2691,7 @@ export function createMediaService({
   }
 
   /**
-   * The viewer id a lesson's token carries: the signed-in user's id when the
+   * The viewer id a lesson's token carries: the learner's code when the
    * course has the forensic watermark on, so the CDN hands them their own
    * mix of marked pieces. Otherwise none (everyone gets the plain pieces).
    */
@@ -2698,7 +2699,7 @@ export function createMediaService({
     context: { forensic_watermark?: boolean | null },
     user: PlaybackUser | undefined,
   ): string | undefined {
-    return context.forensic_watermark && user ? user.id : undefined;
+    return context.forensic_watermark ? learnerCode(user?.id) : undefined;
   }
 
   function createPlaybackSegmentToken(

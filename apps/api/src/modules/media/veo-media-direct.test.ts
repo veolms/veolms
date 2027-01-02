@@ -12,6 +12,7 @@ import {
   updateVideoJobStatus,
 } from "./media.repository.ts";
 import { signVeoMediaPlaybackToken } from "../../services/veo-media.ts";
+import { learnerCode } from "./learner-code.ts";
 
 const MEDIA_ID = "550e8400-e29b-41d4-a716-446655440001";
 const VEO_ID = "vid_abc";
@@ -371,7 +372,7 @@ void test("without a playback key, Veo Media signs each play and the page renews
       );
       assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), {
         ttl_seconds: 7200,
-        viewer_id: "learner-1",
+        viewer_id: learnerCode("learner-1"),
       });
       assert.equal(state.asset.veo_media_playback, undefined);
 
@@ -431,7 +432,7 @@ void test("with a playback key, a lesson whose place is known is signed here, wi
         "project-secret",
         FOLDER,
         expiresAt,
-        "learner-1",
+        learnerCode("learner-1"),
       );
       assert.equal(
         bootstrap.manifestUrl,
