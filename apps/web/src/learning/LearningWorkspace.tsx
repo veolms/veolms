@@ -355,6 +355,21 @@ export function LearningWorkspace({
     retryPlaybackBootstrap,
   });
   const {
+    lessonContentAccess,
+    lockedLessonNumbers,
+    lessonContentAccessReason,
+    lessonParticipationState,
+    canParticipateInLessonDiscussion,
+    emiLock,
+  } = useLessonAccess({
+    isAuthenticated,
+    isAuthResolutionPending,
+    courseAccessQuery,
+    courseOverview,
+    selectedLesson,
+    adaptedCurriculum,
+  });
+  const {
     lessonStagePlan,
     playbackAccessError,
     lessonTextPending,
@@ -390,20 +405,7 @@ export function LearningWorkspace({
     stageLesson,
     lessonDescriptionState,
     retryLessonDescription,
-  });
-  const {
-    lessonContentAccess,
-    lockedLessonNumbers,
-    lessonContentAccessReason,
-    lessonParticipationState,
-    canParticipateInLessonDiscussion,
-  } = useLessonAccess({
-    isAuthenticated,
-    isAuthResolutionPending,
-    courseAccessQuery,
-    courseOverview,
-    selectedLesson,
-    adaptedCurriculum,
+    emiLock,
   });
   // `?view=notes` on a lesson the learner cannot open keeps the player,
   // which shows the lesson's lock, rather than the notes stage. Known from

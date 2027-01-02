@@ -94,6 +94,8 @@ export interface UseLessonStagePlanArgs {
   stageLesson: CourseLesson | undefined;
   lessonDescriptionState: LessonDescriptionState;
   retryLessonDescription: () => void;
+  /** Paying by EMI: set when the open lesson waits for one. */
+  emiLock?: { part: number; next: number } | null;
 }
 
 export interface UseLessonStagePlanResult {
@@ -151,6 +153,7 @@ export function useLessonStagePlan({
   stageLesson,
   lessonDescriptionState,
   retryLessonDescription,
+  emiLock,
 }: UseLessonStagePlanArgs): UseLessonStagePlanResult {
   const lessonStagePlan = useMemo(() => {
     const course = courseOverview?.course;
@@ -188,8 +191,9 @@ export function useLessonStagePlan({
     selectedLessonQuizAttached,
     showingQuiz,
   ]);
-  const requestsLessonPlayback = lessonStagePlan.requestsPlayback;
-  const requestsLessonAudio = lessonStagePlan.requestsAudio;
+  // A lesson that waits for an EMI asks for nothing to play.
+  const requestsLessonPlayback = !emiLock && lessonStagePlan.requestsPlayback;
+  const requestsLessonAudio = !emiLock && lessonStagePlan.requestsAudio;
   const audioLink = useLessonAudioLink(
     requestsLessonAudio ? courseOverview?.course?.id : undefined,
     requestsLessonAudio &&
@@ -314,6 +318,15 @@ export function useLessonStagePlan({
   const playbackAccessError = useMemo<
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {
+    if (emiLock) {
+      // TEST DATA: paying does nothing yet.
+      return {
+        kind: "access",
+        message: `Opens with EMI ${emiLock.part}`,
+        actionLabel: `Pay EMI ${emiLock.next}`,
+        onAction: () => {},
+      };
+    }
     if (courseUnavailable === "no-lessons") {
       return {
         kind: "retry",
@@ -479,6 +492,7 @@ export function useLessonStagePlan({
     isAuthenticated,
     courseOverview?.course?.id,
     courseUnavailable,
+    emiLock,
     lessonDescriptionState,
     onUnlockCourse,
     onOpenLogin,
