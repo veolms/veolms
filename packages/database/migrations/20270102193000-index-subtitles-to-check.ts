@@ -5,11 +5,13 @@ import { sql, type Kysely } from "kysely";
  * and again after each file (claimSubtitle in lesson-search.repository.ts).
  * Without these it read all of lesson_subtitles each time: about 0.1 s with
  * 100,000 tracks. The first index holds only the tracks with a file that was
- * not looked at yet, so it stays nearly empty.
+ * not looked at yet, so it is nearly empty once those were read.
  *
- * Plain `create index`, not `concurrently`: the migrator runs migrations in a
- * transaction. Writes to lesson_subtitles wait until it commits (reads do
- * not); building both took about 0.2 s with 100,000 tracks, 0.7 s with 300,000.
+ * Plain `create index`, not `concurrently`: the migrator runs all pending
+ * migrations in one transaction. Writes to lesson_subtitles wait until it
+ * commits; reads do so only when 20270101230000 (which adds columns to the
+ * table) runs in the same go. Building both took about 0.2 s with 100,000
+ * tracks, 0.7 s with 300,000.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
