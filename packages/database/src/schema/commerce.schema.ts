@@ -134,6 +134,10 @@ export interface OrderTable {
    */
   settlement_amount: number | null;
   settlement_currency: string | null;
+  /** The settlement is at the day's rate: the gateway has not paid out yet. */
+  settlement_estimated: Generated<boolean>;
+  /** When the gateway was last asked what the sale earned. */
+  settlement_checked_at: Generated<Date | null>;
   coupon_id: string | null;
   idempotency_key: string | null;
   expires_at: Date;

@@ -1,3 +1,4 @@
+import { PAUSED_WHILE_SCROLLING } from "../lib/page-scrolling";
 import type { CSSProperties } from "react";
 import { ChristmasTree } from "./ChristmasTree";
 import { type Dot, paintDots } from "./paintDots";
@@ -60,7 +61,7 @@ export function Sky() {
               animationDuration: `${seconds}s`,
             } as CSSProperties
           }
-          className="absolute inset-x-0 bottom-0 animate-[christmas-snowfall_9s_linear_infinite] motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none"
+          className={`absolute inset-x-0 bottom-0 animate-[christmas-snowfall_9s_linear_infinite] motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none ${PAUSED_WHILE_SCROLLING}`}
         />
       ))}
     </div>

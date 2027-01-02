@@ -6,6 +6,7 @@ import type {
 } from "@veolms/contracts";
 import { ChartLineUpIcon as ChartLineUp } from "@phosphor-icons/react/ChartLineUp";
 import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
+import { RevenueCurrencySelect } from "../../orders/RevenueCurrencySelect";
 import { DashboardPanel } from "./DashboardPanel";
 import { DataCanvas } from "./DataCanvas";
 import { RevenueMetricTrend } from "./dashboardMetrics";
@@ -99,7 +100,11 @@ export function RevenuePanel({
     >
       <div className="creator-chart-toolbar">
         <span>
-          <i /> Revenue ({currency === "INR" ? "₹" : currency})
+          <i /> Revenue
+          <RevenueCurrencySelect
+            className="w-[5.75rem]"
+            triggerClassName="!h-8 !rounded-lg !border !border-(--border) !bg-transparent !px-2 !text-xs !font-semibold !text-(--text)"
+          />
         </span>
         <div
           className="creator-range-tabs"
