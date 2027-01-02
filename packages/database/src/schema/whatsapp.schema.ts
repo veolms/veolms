@@ -93,6 +93,8 @@ export interface WhatsAppContactTable {
 /** Stops of people whose account was deleted: a keyed hash, no number. */
 export interface WhatsAppOptoutMarkerTable {
   phone_hash: string;
+  /** When they said stop. Null on a marker from before this was kept. */
+  stopped_at: Date | null;
 }
 
 /**
