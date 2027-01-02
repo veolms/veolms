@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { ArrowUpRightIcon as ArrowUpRight } from "@phosphor-icons/react/ArrowUpRight";
+import { CalendarDotsIcon as CalendarDots } from "@phosphor-icons/react/CalendarDots";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { StackIcon as Stack } from "@phosphor-icons/react/Stack";
 import { buttonClassName } from "../../../components/Button";
+import { ChoiceButtons } from "../../../components/lesson-editor/ChoiceButtons";
 import { IconTile } from "../../../components/lesson-editor/IconTile";
 import type { TileColour } from "../../../components/lesson-editor/partIdentity";
 import { Switch } from "../../../home-page-settings/homePageSettingsControls";
@@ -110,6 +112,8 @@ export function MoreWaysToSell({
 }) {
   const linkedSummary = useLinkedSummary(courseId, readsSellRows);
   const partialSummary = usePartialSummary(courseId, readsSellRows);
+  // TEST DATA: not saved yet.
+  const [emi, setEmi] = useState<"off" | "2" | "3">("3");
   return (
     <section
       aria-labelledby="more-ways-to-sell"
@@ -137,6 +141,24 @@ export function MoreWaysToSell({
           onChange={onLinkedOnlyChange}
           label="Linked course only"
           className={SWITCH_PHONE_TOUCH}
+        />
+      </SellRow>
+      <SellRow
+        colour="green"
+        icon={CalendarDots}
+        name="EMI"
+        line="No interest. Each EMI opens its share of the lessons."
+      >
+        <ChoiceButtons
+          label="EMI"
+          value={emi}
+          onChange={setEmi}
+          options={[
+            { value: "off", label: "Off" },
+            { value: "2", label: "2 EMIs" },
+            { value: "3", label: "3 EMIs" },
+          ]}
+          touchSize
         />
       </SellRow>
       <ClosedSettingsSection
