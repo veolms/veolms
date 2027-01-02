@@ -101,6 +101,8 @@ test("a lesson left with Back and opened again with Forward, both while it is st
   await asked;
   lessonListArrives();
   await expect(page.getByText("Lesson 2").first()).toBeVisible();
+  // Back is still on its way: the lesson did not take the address back.
+  expect(new URL(page.url()).pathname).toBe("/discussions");
 
   await page.evaluate(() => window.history.forward());
   discussionsArrive();
