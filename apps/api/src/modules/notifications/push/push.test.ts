@@ -899,3 +899,16 @@ await test("chat pictures go to Android only; iOS gets the same data as before",
     send("ios", { ...payload, data: withoutPictures }),
   );
 });
+test("two courses' EMI reminders do not replace each other", () => {
+  const push = notificationPushDelivery({
+    notificationId: "11111111-1111-4111-8111-111111111111",
+    recipientUserId: "22222222-2222-4222-8222-222222222222",
+    type: "emi.due",
+    category: "transactional",
+    title: "EMI 2 of 3 is due",
+    body: "₹4,000",
+    deepLink: "/",
+    now: new Date(),
+  })!;
+  assert.equal((push.payload as unknown as PushPayload).collapseKey, null);
+});

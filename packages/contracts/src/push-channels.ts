@@ -307,7 +307,8 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
   "emi.due": {
     androidChannelId: "purchases",
     ttlSeconds: 3 * DAY,
-    collapse: true,
+    // One course's reminder must not take the place of another's.
+    collapse: false,
   },
   "refund.completed": {
     androidChannelId: "purchases",

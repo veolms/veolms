@@ -7,6 +7,7 @@ import { sql, type Kysely } from "kysely";
 import type { Database } from "@veolms/database";
 
 import type { OutboxService } from "../../../events/outbox.service.ts";
+import { findStartedPlan } from "./emi.repository.ts";
 import { findEmiPlanState } from "./emi.service.ts";
 import { indianDate } from "./emi.split.ts";
 
@@ -63,6 +64,10 @@ export async function sendEmiReminders(
 
   let sent = 0;
   for (const row of due.rows) {
+    // An older plan of the course (ended or refunded, then bought anew) is
+    // not reminded of with the newer plan's figures.
+    const current = await findStartedPlan(database, row.user_id, row.course_id);
+    if (current?.id !== row.plan_id) continue;
     const state = await findEmiPlanState(
       database,
       row.user_id,

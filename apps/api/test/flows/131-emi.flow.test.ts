@@ -827,6 +827,41 @@ await test("a refund that fails gives back only the EMIs paid", async () => {
   assert.equal((await play(client, course, 3)).status, 403);
 });
 
+await test("an older plan of the course is not reminded of", async () => {
+  const course = await emiCourse();
+  const { client, userId } = await signedUpLearner(flow, "emi");
+  await buyEmi(client, course, 1);
+  const old = crypto.randomUUID();
+  await sql`
+    insert into emi_plans
+    select (jsonb_populate_record(p, jsonb_build_object(
+      'id', ${old}::text, 'started_at', p.started_at - interval '1 day'))).*
+    from emi_plans p where p.user_id = ${userId}
+  `.execute(flow.database);
+  await sql`
+    insert into emi_plan_parts
+    select (jsonb_populate_record(part, jsonb_build_object(
+      'plan_id', ${old}::text, 'paid_order_id', null, 'reminded_on', null,
+      'due_on', '2028-03-01'))).*
+    from emi_plan_parts part
+    join emi_plans p on p.id = part.plan_id
+    where p.user_id = ${userId} and p.id <> ${old}::uuid and part.number = 2
+  `.execute(flow.database);
+
+  await sendEmiReminders(
+    flow.database,
+    createOutboxService(),
+    new Date("2028-03-01T05:00:00Z"),
+  );
+
+  const reminded = await flow.database
+    .selectFrom("outbox_events")
+    .select("id")
+    .where("dedupe_key", "like", `emi.due:${old}:%`)
+    .execute();
+  assert.equal(reminded.length, 0);
+});
+
 test.after(async () => {
   await flow.close();
 });
