@@ -1,3 +1,4 @@
+import { withPrimary } from "@veolms/database";
 import { LRUCache } from "lru-cache";
 
 import { ALL_CACHE_TAG } from "./tags.ts";
@@ -191,7 +192,9 @@ export function createCache<V>(options: CacheOptions<V>): Cache<V> {
     } as Load<V>;
     current.promise = (async () => {
       try {
-        const value = await load();
+        // On the boss: this server's database copy may be behind, and what was
+        // just cleared would be read back old and kept for the whole TTL.
+        const value = await withPrimary(load);
         const allTags = tagsOf ? [...tags, ...tagsOf(value)] : tags;
         counters.loads += 1;
         if (current.stale || !active()) counters.discardedLoads += 1;
