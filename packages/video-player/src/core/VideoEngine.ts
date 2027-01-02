@@ -1,5 +1,7 @@
 import type { VideoEngineEventMap } from "./events";
 import type { VideoEngineSnapshot } from "./snapshot";
+import type { EngineHealth } from "./playbackHealth";
+import type { TrackBuffers } from "./trackBuffers";
 import type {
   VideoAudioTrack,
   VideoEngineCapabilities,
@@ -50,6 +52,13 @@ export interface VideoEngine {
 
   getCapabilities(): VideoEngineCapabilities;
   getSnapshot(): VideoEngineSnapshot;
+  /**
+   * What sound and picture each have loaded around the playhead. Null, or
+   * left out, where the engine cannot tell them apart.
+   */
+  getTrackBuffers?(): TrackBuffers | null;
+  /** What the health report says of the video being played. */
+  getHealth?(): EngineHealth | null;
 
   getQualities(): readonly VideoQuality[];
   selectQuality(id: string): void;

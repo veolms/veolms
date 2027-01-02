@@ -112,6 +112,19 @@ export function toMajorUnits(amountMinor: number, currency: string): number {
   return amountMinor / minorUnitsPerMajor(currency);
 }
 
+/** Currencies staff can see their revenue in, the one it is kept in first. */
+export const REVENUE_DISPLAY_CURRENCIES = [
+  "INR",
+  "USD",
+  "EUR",
+  "GBP",
+  "CAD",
+  "AUD",
+  "SGD",
+] as const;
+export type RevenueDisplayCurrency =
+  (typeof REVENUE_DISPLAY_CURRENCIES)[number];
+
 export interface FormatMoneyOptions {
   /** ISO 4217 code. Defaults to INR. */
   currency?: string | undefined;

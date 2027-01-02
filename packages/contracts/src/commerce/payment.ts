@@ -321,6 +321,23 @@ export interface GatewayPaymentDetails {
   errorReason?: string | null;
 }
 
+/**
+ * What a payment brought in, asked for after it was made, from a gateway
+ * that takes its fee and changes the money into another currency later.
+ * Amounts are minor units of their own currency.
+ */
+export interface GatewayPaymentEarnings {
+  /** The sale less the buyer's tax and the gateway's fees. */
+  net: { amount: number; currency: string };
+  /** Whether the gateway has said its fee yet; until then `net` is before it. */
+  feesKnown: boolean;
+  /**
+   * The same in the currency it was paid out in, at the payout's own rate.
+   * Null while it has not been paid out.
+   */
+  paidOut: { amount: number; currency: string } | null;
+}
+
 export interface GatewayOrderStatus {
   gatewayOrderId: string;
   amount: number;
@@ -360,6 +377,12 @@ export interface PaymentGateway {
    */
   verifyPaymentSignature(input: VerifyGatewayPaymentInput): boolean;
   getPayment(gatewayPaymentId: string): Promise<GatewayPaymentDetails>;
+  /**
+   * What a captured payment earned, for a gateway that says so only after
+   * the payment (Dodo Payments). One that names the settlement on the
+   * payment itself (Razorpay) leaves this out.
+   */
+  fetchEarnings?(gatewayPaymentId: string): Promise<GatewayPaymentEarnings>;
   refundPayment(input: CreateGatewayRefundInput): Promise<GatewayRefundOutput>;
   fetchRefund(gatewayRefundId: string): Promise<GatewayRefundDetails>;
   /** Whether a webhook delivery was signed by the gateway. */

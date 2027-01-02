@@ -31,7 +31,7 @@ test("the menu and the comment box are there after the lessons were looked at", 
   await page.getByRole("button", { name: /^Open course lessons for/u }).tap();
   const lessons = page.locator('[aria-label="Course lessons"][data-open]');
   await expect(
-    lessons.getByRole("button", { name: /Part 20/u }).first(),
+    lessons.getByRole("link", { name: /Part 20/u }).first(),
   ).toBeInViewport();
   // The drawer has jumped to the lesson, and the page has seen it.
   await page.waitForTimeout(1500);

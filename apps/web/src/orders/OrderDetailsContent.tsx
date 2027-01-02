@@ -15,6 +15,7 @@ import {
 import { ordersService } from "../services/orders";
 import { useCapabilities } from "../services/authorization";
 import { CourseThumb } from "./CourseThumb";
+import { OrderAmount } from "./OrderAmount";
 import { StudentAvatar } from "./StudentAvatar";
 import { StatusPill } from "./OrdersTableRows";
 import { countryDisplayName } from "./ordersFilterModel";
@@ -187,9 +188,17 @@ export function OrderDetailsContent({
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <section className={box} aria-label="Summary">
           <StatusPill status={order.status} />
-          <p className="m-0 mt-2.5 text-3xl font-bold tracking-tight text-(--text) tabular-nums">
-            {free ? "Free" : formatCurrency(order.totalAmount, order.currency)}
-          </p>
+          {free ? (
+            <p className="m-0 mt-2.5 text-3xl font-bold tracking-tight text-(--text)">
+              Free
+            </p>
+          ) : (
+            <OrderAmount
+              order={order}
+              className="mt-2.5"
+              mainClassName="text-3xl tracking-tight"
+            />
+          )}
           <p className="m-0 mt-1 text-xs text-(--muted)">
             {formatFullPlacedDate(order.createdAt)}
           </p>
@@ -355,8 +364,23 @@ export function OrderDetailsContent({
                 <Row label="Total" strong>
                   {formatCurrency(order.totalAmount, order.currency)}
                 </Row>
+                {order.settlement && (
+                  <Row label="You receive" strong>
+                    {order.settlement.estimated && "≈ "}
+                    {formatCurrency(
+                      order.settlement.amount,
+                      order.settlement.currency,
+                    )}
+                  </Row>
+                )}
               </div>
             </dl>
+            {order.settlement?.estimated && (
+              <p className="m-0 mt-2 text-xs text-(--muted)">
+                At today&apos;s rate. The exact amount replaces it once the
+                payment provider pays this sale out.
+              </p>
+            )}
           </section>
         )}
 

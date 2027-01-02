@@ -90,6 +90,11 @@ export interface WhatsAppContactTable {
   updated_at: Generated<Date>;
 }
 
+/** Stops of people whose account was deleted: a keyed hash, no number. */
+export interface WhatsAppOptoutMarkerTable {
+  phone_hash: string;
+}
+
 /**
  * A message template as Meta knows it. `draft` is our own shape
  * (`WhatsAppTemplateDraft` in contracts); null when it was made in Meta with

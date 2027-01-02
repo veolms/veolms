@@ -20,6 +20,8 @@ export function useCreateStudent() {
   const queryClient = useQueryClient();
 
   return useMutation<StudentCreateResponse, ApiError, StudentCreateRequest>({
+    // Never waits for the net, to be sent after the person has left.
+    networkMode: "always",
     mutationFn: (input) => studentsService.createStudent(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: enrollmentKeys.all });
@@ -41,6 +43,8 @@ export function useUpdateStudentContact(username: string) {
     ApiError,
     StudentContactUpdateRequest
   >({
+    // Never waits for the net, to be sent after the person has left.
+    networkMode: "always",
     mutationFn: (input) =>
       studentsService.updateStudentContact(username, input),
     onSuccess: () =>
@@ -53,6 +57,7 @@ export function useDeactivateStudent(username: string) {
   const queryClient = useQueryClient();
 
   return useMutation<void, ApiError, StudentDeactivateRequest>({
+    networkMode: "always",
     mutationFn: (input) => studentsService.deactivateStudent(username, input),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: studentKeys.all }),
@@ -63,6 +68,7 @@ export function useRestoreStudent(username: string) {
   const queryClient = useQueryClient();
 
   return useMutation<void, ApiError, void>({
+    networkMode: "always",
     mutationFn: () => studentsService.restoreStudent(username),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: studentKeys.all }),
@@ -74,6 +80,7 @@ export function useDeleteStudent(username: string) {
   const queryClient = useQueryClient();
 
   return useMutation<void, ApiError, StudentDeleteRequest>({
+    networkMode: "always",
     mutationFn: (input) => studentsService.deleteStudent(username, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: studentKeys.lists() });

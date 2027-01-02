@@ -1,4 +1,7 @@
-import type { WorkshopTimelineResponse } from "@veolms/contracts";
+import {
+  WORKSHOP_SEARCH_MAX,
+  type WorkshopTimelineResponse,
+} from "@veolms/contracts";
 import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { BroadcastIcon as Broadcast } from "@phosphor-icons/react/Broadcast";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
@@ -224,6 +227,7 @@ export function LiveSearchBox({
       <input
         id={LIVE_SEARCH_INPUT_ID}
         type="search"
+        maxLength={WORKSHOP_SEARCH_MAX}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder="Search"

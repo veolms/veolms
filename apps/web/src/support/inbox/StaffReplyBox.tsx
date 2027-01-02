@@ -4,6 +4,7 @@ import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
 import { useContext, useEffect, useRef, useState } from "react";
 
+import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { getApiError } from "../../lib/api-error";
 import { useDraftVeoReply, useVeoAgentInfo } from "../../services/veo-agent";
@@ -53,6 +54,7 @@ export function StaffReplyBox({
   );
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
+  const [stays, setStays] = useState(false);
   const veo = useVeoAgentInfo(canReply);
   const drafting = useDraftVeoReply();
   /** What is in the reply began as Veo's draft. */
@@ -83,9 +85,12 @@ export function StaffReplyBox({
     // The other kind, begun while this one was on its way, stays open.
     if ((await send(close)) && shownMode.current === mode) setWriting(false);
   };
+  /** The arrow keys are on the switch: the keyboard stays there. */
+  const byArrows = useRef(false);
   /** A press on Reply or Team note goes on in its box. */
   const write = (next: ReplyMode) => {
     setMode(next);
+    setStays(false);
     setWriting(true);
     // Its box is open already, so nothing new asks for the cursor.
     if (writing && next === mode)
@@ -150,7 +155,17 @@ export function StaffReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => write(value)}
+              tabIndex={mode === value ? 0 : -1}
+              onKeyDown={(event) => {
+                byArrows.current = true;
+                handleRovingTabKeyDown(event);
+                byArrows.current = false;
+              }}
+              onClick={() => {
+                if (!byArrows.current) return write(value);
+                setMode(value);
+                setStays(true);
+              }}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-(--muted) transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) max-[780px]:h-10 ${
                 value === "note"
                   ? "aria-selected:bg-amber-400/16 aria-selected:text-amber-700 [:root[data-theme=dark]_&]:aria-selected:text-amber-300"
@@ -179,7 +194,7 @@ export function StaffReplyBox({
         placeholder={
           note ? "Write a note for the team…" : `Write to ${firstName}…`
         }
-        autoFocus={writing}
+        autoFocus={writing && !stays}
         foldTools
         anyChatFile
         onSend={() => void submit()}

@@ -251,7 +251,7 @@ function AttachmentMetadata({
           download={attachment.fileName}
           aria-label={`Download ${attachment.fileName}`}
           title="Download file"
-          className="grid size-7 shrink-0 place-items-center rounded-lg text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="relative tap-area grid size-7 shrink-0 place-items-center rounded-lg text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           <DownloadSimple size={16} weight="bold" />
         </a>
@@ -303,7 +303,7 @@ function GenericAttachmentCard({
           download={attachment.fileName}
           aria-label={`Download ${attachment.fileName}`}
           title={`Download ${attachment.fileName}`}
-          className="relative z-10 ml-1 grid size-8 shrink-0 place-items-center rounded-lg text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="relative z-10 tap-area ml-1 grid size-8 shrink-0 place-items-center rounded-lg text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           <DownloadSimple size={17} weight="bold" />
         </a>

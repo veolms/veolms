@@ -1446,6 +1446,9 @@ export interface ShakaNetworkingFilters {
 export interface ShakaLicenceWait {
   askedAt: number;
   answered: boolean;
+  /** When the key was first asked for, and how long its answer took. */
+  firstAskedAt?: number;
+  tookMs?: number;
   changed?: () => void;
 }
 
@@ -1577,6 +1580,9 @@ export function createShakaNetworkingFilters(
       const kind = mapRequestKind(type, requestTypes);
       if (kind === "license") {
         setShakaLicenceAskedAt(filters.licenceWait, Date.now());
+        if (filters.licenceWait) {
+          filters.licenceWait.firstAskedAt ??= performance.now();
+        }
         if (
           request.retryParameters &&
           (request.attempt ?? 0) > 0 &&
@@ -1622,6 +1628,10 @@ export function createShakaNetworkingFilters(
     if (kind === "license" && filters.licenceWait) {
       setShakaLicenceAskedAt(filters.licenceWait, 0);
       filters.licenceWait.answered = true;
+      if (filters.licenceWait.firstAskedAt !== undefined) {
+        filters.licenceWait.tookMs ??=
+          performance.now() - filters.licenceWait.firstAskedAt;
+      }
       // Told of every key that comes, also one after the first.
       filters.licenceWait.changed?.();
     }

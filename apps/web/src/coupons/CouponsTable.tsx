@@ -79,6 +79,8 @@ export interface CouponsTableProps {
    */
   onEditCoupon?: (coupon: CouponListItem) => void;
   onToggleStatus?: (coupon: CouponListItem) => void;
+  /** The coupons whose switch is being saved. */
+  savingIds?: ReadonlyMap<string, boolean>;
   onCreateNew?: () => void;
   setNotice?: (message: string) => void;
 }
@@ -95,6 +97,7 @@ export function CouponsTable({
   fetchNextPage,
   onEditCoupon,
   onToggleStatus,
+  savingIds,
   onCreateNew,
   setNotice,
 }: CouponsTableProps) {
@@ -184,6 +187,7 @@ export function CouponsTable({
                     checked={coupon.isActive}
                     onChange={() => onToggleStatus(coupon)}
                     label={`${coupon.code} active`}
+                    busy={savingIds?.has(coupon.id)}
                   />
                 ) : null}
               </div>

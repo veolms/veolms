@@ -3,7 +3,7 @@
  * of the app.
  *
  * Older browsers are otherwise given fallbacks (legacyBrowserSupport.ts) and
- * use the app. Two kinds cannot be helped that way:
+ * use the app. Three kinds cannot be helped that way:
  * - Chrome 117 to 121 freeze for good once the app's stylesheets apply, a
  *   fault of those versions (measured 2026-11-01, after a student's phone
  *   Chrome 119 hung: 116 and 122 and later are fine). The triggers are the
@@ -14,6 +14,15 @@
  *   stylesheet is applied. `FREEZING_CHROMIUM` is the range found to freeze.
  * - A browser without JavaScript modules (Chrome 60, Firefox 59, Safari 10.1
  *   and older), where the app's code never runs.
+ * - One that cannot read the app's start files: every page's first files use
+ *   `||=` (Chrome 85, Firefox 79, Safari 14; seen in a build of 1 Jan 2027).
+ *   The page showed, but nothing on it could be pressed. Asked of the
+ *   browser itself, not by its version: only a syntax error counts, so a page
+ *   policy that forbids the question (no 'unsafe-eval') stops no one.
+ *
+ * `window.stop()` alone is not enough: Chrome 84 reads on and then waits for
+ * the app's stylesheets, with a white page. After `<plaintext>` the rest of
+ * the page is hidden text and loads nothing.
  *
  * "Continue anyway" lets a visitor who is told wrongly use the app for the
  * rest of the tab's life.
@@ -50,8 +59,15 @@ const SCRIPT = `(function (config) {
 
   var hasModules = "noModule" in document.createElement("script");
   var freezes = chromium >= config.freezingChromium.from && chromium <= config.freezingChromium.to;
-  if (hasModules && !freezes) return;
+  var readsApp = true;
+  try {
+    new Function("a", "a ||= 1");
+  } catch (error) {
+    readsApp = !(error instanceof SyntaxError);
+  }
+  if (hasModules && readsApp && !freezes) return;
 
+  document.write('<plaintext style="display:none">');
   if (window.stop) window.stop();
   else if (document.execCommand) document.execCommand("Stop");
 
@@ -64,7 +80,7 @@ const SCRIPT = `(function (config) {
 
   var html =
     '<main class="ob"><h1>Please update your browser</h1>' +
-    "<p>" + which + " cannot open this site: the page would stop responding, and you would not be able to sign in.</p>" +
+    "<p>" + which + " cannot open this site: the page would not respond, and you would not be able to sign in.</p>" +
     (android
       ? "<p>Update Google Chrome from the Play Store, then open this page in Chrome.</p>" +
         '<p class="ob-actions"><a class="ob-button" href="' + config.playStoreUrl + '">Update Google Chrome</a>' +

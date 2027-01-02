@@ -12,23 +12,27 @@ import { config } from "../../config.ts";
  * stops marketing only, and what someone chooses in their account wins.
  */
 
-/** A key of its own: the server's secret never reaches the database. */
-const key = crypto
-  .createHmac("sha256", config.SESSION_SECRET)
-  .update("marketing-optout-marker")
-  .digest();
-const pad = (byte: number) =>
-  Buffer.alloc(64, byte).map((value, index) => value ^ (key[index] ?? 0));
-const inner = Buffer.from(pad(0x36));
-const outer = Buffer.from(pad(0x5c));
-
 /**
- * HMAC-SHA256 of an address as Postgres works it out, so that a list of any
- * length is compared in the query that reads it.
+ * HMAC-SHA256 of an address or number as Postgres works it out, so that a
+ * list of any length is compared in the query that reads it. Each kind has a
+ * key of its own by its `label`, which must never change: the server's secret
+ * does not reach the database, and one kind can't be compared with another.
  */
-export const markerOf = (email: RawBuilder<unknown>): RawBuilder<string> =>
-  sql<string>`encode(sha256(${outer}::bytea || sha256(${inner}::bytea
-    || convert_to(lower(btrim(${email})), 'UTF8'))), 'hex')`;
+export function optoutMarker(label: string) {
+  const key = crypto
+    .createHmac("sha256", config.SESSION_SECRET)
+    .update(label)
+    .digest();
+  const pad = (byte: number) =>
+    Buffer.alloc(64, byte).map((value, index) => value ^ (key[index] ?? 0));
+  const inner = Buffer.from(pad(0x36));
+  const outer = Buffer.from(pad(0x5c));
+  return (contact: RawBuilder<unknown>): RawBuilder<string> =>
+    sql<string>`encode(sha256(${outer}::bytea || sha256(${inner}::bytea
+      || convert_to(lower(btrim(${contact})), 'UTF8'))), 'hex')`;
+}
+
+export const markerOf = optoutMarker("marketing-optout-marker");
 
 /**
  * Before a person is erased: keeps their "no", if that is their last word.

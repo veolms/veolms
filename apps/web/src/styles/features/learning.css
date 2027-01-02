@@ -476,6 +476,8 @@ html[data-app-hydrated="false"] .learning-workspace__main {
 .learning-workspace__curriculum-toggle:focus-visible,
 .learning-workspace__lesson-heading:focus-visible,
 .learning-curriculum button:focus-visible,
+.learning-curriculum [data-curriculum-lesson-card] > a:focus-visible,
+.learning-curriculum a.learning-curriculum__lesson:focus-visible,
 .learning-curriculum input:focus-visible,
 .learning-comment-composer__send:focus-visible,
 .learning-comment-card__like:focus-visible {

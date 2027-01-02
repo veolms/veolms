@@ -23,6 +23,7 @@ import { SupportMessageBody } from "../SupportConversation";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useBackToMenu,
   useEditWaiting,
 } from "./SupportMessageEditing";
 import { CardActionBar } from "./CardActionBar";
@@ -30,7 +31,7 @@ import { SaySupport } from "./ListNotice";
 import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
 const barButton =
-  "grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-40";
+  "relative tap-area grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-40";
 
 /** The address that opens this ticket scrolled to the note. */
 export function noteLink(ticketId: string, messageId: string): string {
@@ -69,6 +70,7 @@ export function SupportNoteCard({
   const [mode, setMode] = useState<"view" | "edit" | "delete">(
     canChange && editWaiting ? "edit" : "view",
   );
+  const cardRef = useBackToMenu(mode);
   const say = useContext(SaySupport);
 
   const startEdit = () => setMode("edit");
@@ -95,6 +97,7 @@ export function SupportNoteCard({
   const deleting = mode === "delete";
   return (
     <li
+      ref={cardRef}
       id={`support-note-${note.id}`}
       tabIndex={-1}
       onKeyDown={onCardKeyDown}

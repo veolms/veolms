@@ -314,6 +314,12 @@ export interface VideoStreamingConfiguration {
    * loaded again as a repair (see reload-still.ts). On unless false.
    */
   keepPictureOnReload?: boolean;
+
+  /**
+   * Whether a lesson slow to show its first picture shows a still from its
+   * storyboard until then (see startStill.ts). On unless false.
+   */
+  stillBeforePicture?: boolean;
 }
 
 export interface VideoSource {

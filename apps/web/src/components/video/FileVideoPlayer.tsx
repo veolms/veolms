@@ -62,7 +62,7 @@ export interface FileVideoPlayerProps {
   showSettings?: boolean;
   /**
    * The page draws the controls and answers taps, drags and the up, down and
-   * M keys itself (the chat's viewer on a phone held sideways). It may change
+   * M keys itself (the chat's viewer on a phone). It may change
    * while the video plays on.
    */
   pageControls?: boolean;
@@ -182,6 +182,11 @@ export default function FileVideoPlayer({
         interactionMode={narrow || pageControls ? "mobile" : "responsive"}
         keepControlsVisibleUntilFirstPlay={!autoPlay}
         {...nativeScreenHandlers}
+        // The app dims its screen only for a video in its own full screen,
+        // which such a page is not: the picture itself is dimmed.
+        systemBrightness={
+          pageControls ? undefined : nativeScreenHandlers.systemBrightness
+        }
         systemVolume={nativeVolume}
         onHaptic={haptic}
         ariaLabel={`Video: ${title}`}
