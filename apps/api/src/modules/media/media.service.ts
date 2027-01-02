@@ -54,7 +54,7 @@ import * as mediaRepo from "./media.repository.ts";
 import { findYoutubeImportProgress } from "./youtube-import/youtube-import.progress.ts";
 import { resolveYoutubeSource } from "./youtube-source.ts";
 import {
-  isCertainlyUnreadable,
+  inspectVideoFile,
   probeVideoSource,
   type ProbedVideoMetadata,
 } from "../../lib/video-prober.ts";
@@ -1448,7 +1448,7 @@ export function createMediaService({
     logger?: FastifyBaseLogger,
   ): Promise<ProbedVideoMetadata | null> {
     let probed: ProbedVideoMetadata | null = null;
-    let damaged = false;
+    let file: Awaited<ReturnType<typeof inspectVideoFile>> = "other";
     try {
       let saidDamaged = false;
       probed = await probeVideoSource(
@@ -1460,10 +1460,9 @@ export function createMediaService({
           },
         },
       );
-      damaged =
-        saidDamaged &&
-        size !== undefined &&
-        (await isCertainlyUnreadable(size, async (start, length) => {
+      // ffprobe's doubt is settled by the file itself, never by ffprobe alone.
+      if (size !== undefined && (saidDamaged || probed?.saysNoLength)) {
+        file = await inspectVideoFile(size, async (start, length) => {
           const part = await services.storage.getObject(media.storage_key, {
             range: `bytes=${start}-${start + length - 1}`,
           });
@@ -1471,7 +1470,8 @@ export function createMediaService({
           const chunks: Buffer[] = [];
           for await (const chunk of part.body) chunks.push(Buffer.from(chunk));
           return Buffer.concat(chunks);
-        }));
+        });
+      }
     } catch (err) {
       logger?.warn(
         { err, mediaId: media.id },
@@ -1479,24 +1479,23 @@ export function createMediaService({
       );
       return probed;
     }
-    // Only what ffprobe read without any trouble counts against the file.
-    const seen = probed?.readCleanly ? probed : null;
-    const refusal: readonly [code: string, message: string] | null = damaged
-      ? [
-          "VIDEO_UNREADABLE",
-          "This video can't be read. The file may be damaged or not completely saved. Export it again, then upload it.",
-        ]
-      : seen && !seen.hasVideo
+    const refusal: readonly [code: string, message: string] | null =
+      file === "unreadable"
         ? [
-            "VIDEO_WITHOUT_PICTURE",
-            "This file has no video in it. Choose a file with a picture, or add it as an audio lesson.",
+            "VIDEO_UNREADABLE",
+            "This video can't be read. The file may be damaged or not completely saved. Export it again, then upload it.",
           ]
-        : seen?.exactDurationSeconds === 0
+        : probed?.isMp4 && probed.readCleanly && !probed.hasVideo
           ? [
-              "VIDEO_WITHOUT_LENGTH",
-              "This video is 0 seconds long. Export it again, then upload it.",
+              "VIDEO_WITHOUT_PICTURE",
+              "This file has no video in it. Choose a file with a picture, or add it as an audio lesson.",
             ]
-          : null;
+          : probed?.saysNoLength && file === "whole"
+            ? [
+                "VIDEO_WITHOUT_LENGTH",
+                "This video is 0 seconds long. Export it again, then upload it.",
+              ]
+            : null;
     if (!refusal) return probed;
     await services.storage
       .deleteObject(media.storage_key)

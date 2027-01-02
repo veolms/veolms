@@ -13,17 +13,17 @@ export interface ProbedVideoMetadata {
   bitrate?: number;
   /** A picture that moves; the cover of a sound file is none. */
   hasVideo: boolean;
+  /** An MP4 or MOV: what is in it is told by its index. */
+  isMp4: boolean;
   hasAudio: boolean;
   /** ffprobe read all it wanted, without a complaint. */
   readCleanly: boolean;
-  /**
-   * As the index of an MP4 or MOV states it; null without one. Of other kinds
-   * ffprobe may only look for it at the end, and say 0 when it cannot.
-   */
-  exactDurationSeconds: number | null;
+  /** Its index says 0 seconds and no pictures. Other parts may say more. */
+  saysNoLength: boolean;
 }
 
 interface FfprobeStream {
+  readonly nb_frames?: string;
   readonly codec_type?: string;
   readonly codec_name?: string;
   readonly width?: number;
@@ -69,39 +69,48 @@ const OTHER_KINDS = /^(?:\x1a\x45\xdf\xa3|RIFF|FLV|\x47|[^]{4}\x47)/u;
 const MAX_BOXES = 1_000;
 
 /**
- * Whether a file can certainly not be read, told from the file itself: an MP4
- * whose index (`moov`) is missing or cut off, or no kind of video at all.
- * ffprobe alone cannot tell: it calls a good file damaged when the connection
- * fails while it looks for the index. `read` gives the bytes from `start` and
- * throws when it cannot; false whenever it is not certain.
+ * What an uploaded file is, told from the file itself. ffprobe alone cannot
+ * tell: when the connection fails while it reads, it calls a good file
+ * damaged, or 0 seconds long. `read` gives the bytes from `start` and throws
+ * when it cannot.
+ *
+ * - `unreadable`: an MP4 whose index (`moov`) is missing or cut off, or no
+ *   kind of video at all
+ * - `whole`: an MP4 whose index says all there is
+ * - `other`: anything else, also an MP4 with more told in later parts
  */
-export async function isCertainlyUnreadable(
+export async function inspectVideoFile(
   size: number,
   read: (start: number, length: number) => Promise<Buffer>,
-): Promise<boolean> {
+): Promise<"unreadable" | "whole" | "other"> {
   let at = 0;
-  for (let box = 0; box < MAX_BOXES; box += 1) {
-    if (at >= size) return true;
+  let indexed = false;
+  for (let box = 0; box < MAX_BOXES && at < size; box += 1) {
     const wanted = Math.min(16, size - at);
     const head = await read(at, wanted);
-    if (head.length !== wanted) return false;
+    if (head.length !== wanted) return "other";
     const type = head.toString("latin1", 4, 8);
     if (at === 0 && !FIRST_BOXES.test(type)) {
-      return !OTHER_KINDS.test(head.toString("latin1"));
+      return OTHER_KINDS.test(head.toString("latin1")) ? "other" : "unreadable";
     }
+    if (type === "moof") return "other";
     // A few bytes left over at the end hold no index.
-    if (head.length < 8) return true;
+    if (head.length < 8) break;
     let length = head.readUInt32BE(0);
     if (length === 1 && head.length === 16) {
       length = Number(head.readBigUInt64BE(8));
     } else if (length === 0) {
       length = size - at;
     }
-    if (type === "moov") return at + length > size;
-    if (length < 8) return false;
+    if (length < 8) return "other";
     at += length;
+    if (type === "moov") {
+      if (at > size) return "unreadable";
+      indexed = true;
+    }
+    if (box === MAX_BOXES - 1) return "other";
   }
-  return false;
+  return indexed ? "whole" : "unreadable";
 }
 
 /**
@@ -134,7 +143,7 @@ export async function probeVideoSource(
     "-format_whitelist",
     "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpegts",
     "-show_entries",
-    "format=format_name,duration,size,bit_rate:stream=width,height,codec_name,codec_type,r_frame_rate,avg_frame_rate,duration,bit_rate:stream_disposition=attached_pic",
+    "format=format_name,duration,size,bit_rate:stream=width,height,codec_name,codec_type,nb_frames,r_frame_rate,avg_frame_rate,duration,bit_rate:stream_disposition=attached_pic",
     "-of",
     "json",
     videoSourceUrlOrPath,
@@ -170,6 +179,7 @@ export async function probeVideoSource(
       .filter((value) => value !== undefined)
       .map(Number)
       .filter(Number.isFinite);
+    const isMp4 = /\bmp4\b/u.test(format.format_name ?? "");
     const sizeBytes = Number(format.size ?? 0);
     const bitrate = Number(format.bit_rate ?? videoStream?.bit_rate ?? 0);
     const fps =
@@ -188,10 +198,12 @@ export async function probeVideoSource(
       hasVideo: movingVideo !== undefined,
       hasAudio: streams.some((s) => s.codec_type === "audio"),
       readCleanly: stderr.trim() === "",
-      exactDurationSeconds:
-        exactDurations.length && /\bmp4\b/u.test(format.format_name ?? "")
-          ? Math.max(...exactDurations)
-          : null,
+      isMp4,
+      saysNoLength:
+        isMp4 &&
+        exactDurations.length > 0 &&
+        Math.max(...exactDurations) === 0 &&
+        !streams.some((s) => Number(s.nb_frames) > 0),
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

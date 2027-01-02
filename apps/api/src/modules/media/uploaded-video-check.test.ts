@@ -77,7 +77,29 @@ const ANSWERS: Record<string, { out?: unknown; err?: string }> = {
           disposition: { attached_pic: 1 },
         },
       ],
-      format: { duration: "2.0", size: "1000" },
+      format: {
+        format_name: "mov,mp4,m4a,3gp,3g2,mj2",
+        duration: "2.0",
+        size: "1000",
+      },
+    },
+  },
+  // Its picture starts after what ffprobe reads to find the streams.
+  "late-picture-flv": {
+    out: {
+      streams: [{ codec_type: "audio" }],
+      format: { format_name: "flv", duration: "900", size: "1000" },
+    },
+  },
+  // The index counts the pictures, only its lengths were left at 0.
+  "length-not-filled-in": {
+    out: {
+      streams: [{ ...video, nb_frames: "72", duration: "0.000000" }],
+      format: {
+        format_name: "mov,mp4,m4a,3gp,3g2,mj2",
+        duration: "0.000000",
+        size: "1000",
+      },
     },
   },
   damaged: {
@@ -276,6 +298,8 @@ for (const kind of [
   "browser-recording",
   "very-short",
   "live-flv",
+  "late-picture-flv",
+  "length-not-filled-in",
   "line-cut",
   "storage-refused",
   "other-container",
@@ -287,6 +311,21 @@ for (const kind of [
     assert.equal(jobs.length, 1);
   });
 }
+
+void test("a recording written in parts goes on, whatever length ffprobe gives", async () => {
+  // A gap before its first part: ffprobe says 0 seconds when the connection
+  // breaks there, without a complaint.
+  const inParts = Buffer.concat([
+    box("ftyp", Buffer.from("isom0000")),
+    box("moov", Buffer.alloc(100)),
+    box("free", Buffer.alloc(400)),
+    box("moof", Buffer.alloc(40)),
+    box("mdat", Buffer.alloc(40)),
+  ]);
+  const { refused, deleted } = await confirm("no-length", inParts);
+  assert.equal(refused, null);
+  assert.deepEqual(deleted, []);
+});
 
 void test("a video without sound goes on, and that is written down", async () => {
   const { refused, asset, jobs } = await confirm("silent");
