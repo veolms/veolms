@@ -24,6 +24,13 @@ On Neon, check the plan's connection limit / pooler mode first.
 | `DATABASE_CONNECT_TIMEOUT_MS`   | 5000     | Fail fast instead of queueing forever on pool exhaustion.                                                |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | 30000    | Server-side bound per statement. Migrations/reset disable it themselves.                                 |
 | `DATABASE_APPLICATION_NAME`     | `veolms` | Shows in `pg_stat_activity`; entry points set their own (`veolms-api`, `veolms-notification-worker`, …). |
+| `DATABASE_PREPARED_STATEMENTS`  | on       | Often-run queries are prepared once per connection (see below). `false` turns it off.                    |
+
+With prepared statements on, a query text used 10 times within a minute is
+planned once per connection instead of on every run (at most 300 texts per
+process). Like the cache bus, this needs a **direct or session-mode**
+connection, not a transaction-mode pooler. To undo it, set
+`DATABASE_PREPARED_STATEMENTS=false` and restart the process.
 
 ## Notification delivery
 
