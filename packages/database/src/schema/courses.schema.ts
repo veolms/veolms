@@ -144,6 +144,8 @@ export interface CoursePricingTable {
    * of the catalogue (see 20261029120000).
    */
   linked_only: Generated<boolean>;
+  /** How many interest-free EMIs the course is sold in; 0 for none. */
+  emi_parts: Generated<number>;
   /**
    * The price for buyers outside India, in this currency's minor units
    * (cents): set together or not at all (see 20261101120000). A course

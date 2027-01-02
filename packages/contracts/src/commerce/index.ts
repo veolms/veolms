@@ -1,3 +1,4 @@
+export * from "./emi.ts";
 export * from "./enrollment.ts";
 export * from "./money.ts";
 export * from "./needs-refund.ts";
