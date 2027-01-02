@@ -99,8 +99,10 @@ export function limitProcessors(count: number): {
     >
   > = {
     win32: {
-      read: () => BigInt(powershell(`[int64]${own}`).trim()),
-      set: (mask) => powershell(`${own} = ${mask}`),
+      // Signed: with 64 processors the answer is -1.
+      read: () =>
+        BigInt.asUintN(64, BigInt(powershell(`[int64]${own}`).trim())),
+      set: (mask) => powershell(`${own} = ${BigInt.asIntN(64, mask)}`),
     },
     // The main thread is the one that starts the browser.
     linux: {
@@ -115,6 +117,14 @@ export function limitProcessors(count: number): {
   };
   const tool = tools[process.platform];
   if (!tool) {
+    const all = os.cpus().length;
+    if (count >= all) {
+      return {
+        applied: true,
+        note: `no processor limit needed: ${all} processors in all`,
+        lift: () => {},
+      };
+    }
     return {
       applied: false,
       note: `processor limit not applied: not implemented on ${process.platform}`,
@@ -125,6 +135,8 @@ export function limitProcessors(count: number): {
   let total: number;
   try {
     before = tool.read();
+    // Windows says 0 of a process on several groups of processors.
+    if (before === 0n) throw new Error("the processors in use are not known");
     total = before.toString(2).replaceAll("0", "").length;
     if (count >= total) {
       return {

@@ -256,6 +256,46 @@ describe("what may be written down or printed", () => {
     ]);
   });
 
+  it("keeps nothing of a site in a field's name, a kind or a mark's name", () => {
+    const site = makeScrub(
+      "https://real.example",
+      [["/learn/secret-course/lecture-1", "lesson A"]],
+      new Set(["media.real.example"]),
+    );
+    const address =
+      "https://media.real.example/t/0123456789abcdef/secret-course/a.mpd?t=0123456789abcdef";
+    const page = "https://real.example/learn/secret-course/lecture-1?t=0123";
+    for (const payload of [
+      { kind: "mark", name: "load", detail: { [address]: "ok" } },
+      { detail: { "secret-course-lesson-3": { h: 1 } } },
+      { detail: { "/learn/secret-course/lecture-1": "x" } },
+      { detail: { "real.example": true } },
+      { kind: page },
+      { detail: { kind: page } },
+      { detail: { kind: "media", name: address } },
+      { kind: "mark", name: `load ${page}` },
+      { kind: "mark", name: "secret-course" },
+      { detail: { segmentToken: 1234567890123 } },
+      { detail: { segmentToken: { value: "0123456789abcdef" } } },
+      { detail: { segmentToken: ["0123456789abcdef"] } },
+      { detail: { why: "no answer\nsecret-course" } },
+      { detail: { why: '{"token":"0123456789abcdef"}' } },
+    ]) {
+      const text = JSON.stringify(
+        readReport(JSON.stringify(["ev", 1, payload]), site),
+      );
+      for (const secret of [
+        "real.example",
+        "secret-course",
+        "0123456789abcdef",
+        "1234567890123",
+        "?t=",
+      ]) {
+        assert.ok(!text.includes(secret), `${secret} in: ${text}`);
+      }
+    }
+  });
+
   it("stores a lesson file without its host and folders, and still tells two files apart", () => {
     const keep = (url: string, page = false) => {
       const classified = classifyRequest(url, page);

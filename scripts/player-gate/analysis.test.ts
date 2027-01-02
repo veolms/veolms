@@ -630,6 +630,16 @@ describe("the numbers every case reports", () => {
       load(4, "b"),
     ];
     assert.equal(countLessonReloads(given), 1);
+    // Given up by the second lesson, for the first one again.
+    assert.equal(
+      countLessonReloads([
+        load(1, "a"),
+        load(2, "b"),
+        mark(3, "load-retry"),
+        load(4, "a"),
+      ]),
+      1,
+    );
     // Nor does the retry excuse the first lesson's later return.
     assert.equal(
       countLessonReloads([

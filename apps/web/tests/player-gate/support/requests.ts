@@ -136,8 +136,26 @@ export function makeScrub(
   };
 }
 
-/** Words of the collector's own (collector.ts), which the analysis reads. */
-const OWN_WORDS = new Set(["mark", "media", "first-frame"]);
+/** Words of a report that the analysis reads: never the name of a course. */
+const OWN_WORDS = new Set([
+  "ev",
+  "sm",
+  // Kinds of events (collector.ts).
+  "doc",
+  "mark",
+  "media",
+  "first-frame",
+  "player-error",
+  // Names of events (analysis.ts).
+  "pause",
+  "play",
+  "shaka-load",
+  "load-retry",
+  "decode-recovery",
+  "auto-quality-step-down",
+  "watchdog",
+  "standby-prepare",
+]);
 
 /**
  * A page's report, read and cleaned. Cleaned text by text, each with its
@@ -145,20 +163,30 @@ const OWN_WORDS = new Set(["mark", "media", "first-frame"]);
  * would otherwise change the report itself, and its readings be lost.
  */
 export function readReport(message: string, scrub: Scrub): unknown {
-  return JSON.parse(message, function (this: unknown, key, value: unknown) {
-    if (typeof value !== "string") return value;
-    if (Array.isArray(this)) {
-      // ["ev" | "sm", origin, payload]
-      return value === "ev" || value === "sm" ? value : scrub(value);
+  const entry = (key: string, value: unknown): [string, unknown] => {
+    const own = typeof value !== "string" || OWN_WORDS.has(value);
+    const [cleaned] = Object.entries(
+      JSON.parse(
+        scrub(JSON.stringify({ [key]: own ? 0 : scrub(value) })),
+      ) as object,
+    );
+    if (!own) return cleaned as [string, unknown];
+    // A token that is no text; "hasToken: true" is none.
+    const secret =
+      /token/iu.test(key) && value !== null && typeof value !== "boolean";
+    return [(cleaned as [string, unknown])[0], secret ? "…" : clean(value)];
+  };
+  const clean = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      return OWN_WORDS.has(value) ? value : scrub(value);
     }
-    if (key === "kind") return value;
-    const kind = (this as { kind?: unknown }).kind;
-    if (key === "name" && OWN_WORDS.has(String(kind))) return value;
-    const cleaned = JSON.parse(
-      scrub(JSON.stringify({ [key]: value })),
-    ) as Record<string, string>;
-    return Object.values(cleaned)[0];
-  });
+    if (Array.isArray(value)) return value.map(clean);
+    if (value === null || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, field]) => entry(key, field)),
+    );
+  };
+  return clean(JSON.parse(message));
 }
 
 const short = (text: string) =>

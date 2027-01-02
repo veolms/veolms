@@ -39,12 +39,17 @@ describe("the processor limit of the older-laptop case", () => {
           .split(" ")
           .at(-1) ?? "";
       const all = mask();
+      // Three of those this process may use, and the last two of them.
+      const three = lastProcessors(BigInt(`0x${all.replaceAll(",", "")}`), 3);
       try {
-        mask("7");
+        mask(three.toString(16));
         const limit = limitProcessors(2);
-        assert.equal(mask(), "6");
+        assert.equal(
+          BigInt(`0x${mask().replaceAll(",", "")}`),
+          lastProcessors(three, 2),
+        );
         limit.lift();
-        assert.equal(mask(), "7");
+        assert.equal(BigInt(`0x${mask().replaceAll(",", "")}`), three);
       } finally {
         mask(all);
       }
