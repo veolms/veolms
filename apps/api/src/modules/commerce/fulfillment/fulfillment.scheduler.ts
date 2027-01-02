@@ -6,6 +6,8 @@ import { createOrderExpirationWorker } from "./order-expiration.worker.ts";
 import { createPaymentRecoveryWorker } from "./payment-recovery.worker.ts";
 import { createRefundReconciliationWorker } from "./refund-reconciliation.worker.ts";
 import { createSettlementWorker } from "./settlement.worker.ts";
+import { createOutboxService } from "../../../events/outbox.service.ts";
+import { sendEmiReminders } from "../emi/emi.reminder.ts";
 import * as webhookRepo from "../webhooks/webhook.repository.ts";
 import {
   createExtraPaymentRefundService,
@@ -42,6 +44,7 @@ export class CommerceFulfillmentScheduler {
   /** Unset while automatic refunds are switched off. */
   private readonly extraPaymentRefunds?: ExtraPaymentRefundService;
   private readonly intervalMs: number;
+  private readonly outbox = createOutboxService();
   private readonly database: Kysely<Database>;
   private timer: NodeJS.Timeout | null = null;
   private initialTimer: NodeJS.Timeout | null = null;
@@ -204,6 +207,7 @@ export class CommerceFulfillmentScheduler {
       this.extraPaymentRefunds?.refundDueExtraPayments(),
       // What sales in other currencies earned, for the revenue reports.
       this.settlementWorker.recordSettlements(),
+      sendEmiReminders(this.database, this.outbox),
       // Retention: processed webhook events are otherwise kept forever,
       // degrading the (partial-indexed) poll and growing the table without
       // bound. One bounded batch per cycle is enough to keep up.
@@ -219,6 +223,7 @@ export class CommerceFulfillmentScheduler {
       "refund-reconciliation",
       "extra-payment-refunds",
       "settlements",
+      "emi-reminders",
       "webhook-retention",
     ] as const;
     results.forEach((result, i) => {

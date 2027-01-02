@@ -1,4 +1,6 @@
 // Pricing State Model & Normalization
+import type { UpdateCoursePricingRequest } from "@veolms/contracts";
+
 export type PricingType = "free" | "paid";
 
 export interface PricingFormState {
@@ -13,6 +15,8 @@ export interface PricingFormState {
    * The price fields are kept out of the save while it is on.
    */
   linkedOnly: boolean;
+  /** EMI: off (0), in 2 or in 3. */
+  emiParts: EmiPartCount;
   /**
    * The price for buyers outside India, in dollars as typed ("43.99").
    * Empty sells the course in rupees everywhere. The original price is
@@ -30,6 +34,8 @@ export interface PricingFormState {
 
 export type PricingState = PricingFormState;
 
+export type EmiPartCount = NonNullable<UpdateCoursePricingRequest["emiParts"]>;
+
 /** The currency of a course's price for buyers outside India. */
 export const INTERNATIONAL_PRICE_CURRENCY = "USD";
 
@@ -40,6 +46,7 @@ export const initialPricingState: PricingFormState = {
   currency: "INR",
   showDiscountBadge: false,
   linkedOnly: false,
+  emiParts: 3,
   internationalSellingPrice: "",
   internationalOriginalPrice: "",
   internationalAuto: true,
@@ -63,6 +70,7 @@ export const normalizePricingState = (
     currency: raw?.currency ? String(raw.currency).trim() : "INR",
     showDiscountBadge: raw?.showDiscountBadge === true,
     linkedOnly: raw?.linkedOnly === true,
+    emiParts: raw?.emiParts ?? 3,
     internationalSellingPrice: raw?.internationalSellingPrice
       ? String(raw.internationalSellingPrice).trim()
       : "",
@@ -109,6 +117,7 @@ export const isPricingEqual = (
 
   if (normA.currency !== normB.currency) return false;
   if (normA.linkedOnly !== normB.linkedOnly) return false;
+  if (normA.emiParts !== normB.emiParts) return false;
   // A linked-only course has no price to compare.
   if (normA.linkedOnly) return true;
 
@@ -330,6 +339,7 @@ export function buildPricingPayload(state: PricingFormState) {
       currency: state.currency || "INR",
       showDiscountBadge: false,
       linkedOnly: true,
+      emiParts: state.emiParts,
       internationalAuto: state.internationalAuto,
       international: null,
     };
@@ -351,6 +361,7 @@ export function buildPricingPayload(state: PricingFormState) {
     // A badge needs a discount to announce.
     showDiscountBadge: price > salePrice && state.showDiscountBadge,
     linkedOnly: false,
+    emiParts: state.emiParts,
     internationalAuto: state.internationalAuto,
     // An automatic price is worked out by the server; a typed one is sent.
     ...(state.internationalAuto
@@ -373,6 +384,7 @@ export function pricingFormFromServer(pricing: {
   currency?: string | null;
   showDiscountBadge?: boolean | null;
   linkedOnly?: boolean | null;
+  emiParts?: EmiPartCount | null;
   international?: { priceMinor: number; salePriceMinor: number } | null;
   internationalAuto?: boolean | null;
 }): PricingFormState {
@@ -382,6 +394,7 @@ export function pricingFormFromServer(pricing: {
     return normalizePricingState({
       currency: pricing.currency || "INR",
       linkedOnly: true,
+      emiParts: pricing.emiParts ?? 3,
       internationalAuto: pricing.internationalAuto !== false,
     });
   }
@@ -391,6 +404,7 @@ export function pricingFormFromServer(pricing: {
     originalPrice: pricing.price > salePrice ? String(pricing.price) : "",
     currency: pricing.currency || "INR",
     showDiscountBadge: pricing.showDiscountBadge === true,
+    emiParts: pricing.emiParts ?? 3,
     internationalSellingPrice: pricing.international
       ? centsToDollars(pricing.international.salePriceMinor)
       : "",

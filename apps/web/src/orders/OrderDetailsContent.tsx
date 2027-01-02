@@ -25,6 +25,7 @@ import {
   formatMethodName,
   hasOrderInvoice,
   isOrderRefundable,
+  emiLabel,
   orderItemLabel,
 } from "./orderHelpers";
 
@@ -297,7 +298,7 @@ export function OrderDetailsContent({
                         {label.title}
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-(--muted)">
-                        {label.note ??
+                        {(order.emi ? emiLabel(order.emi) : label.note) ??
                           (free || course?.isFree
                             ? "Free course"
                             : `Paid course · ${formatCurrency(course?.price ?? order.subtotalAmount, course?.currency ?? order.currency)}`)}

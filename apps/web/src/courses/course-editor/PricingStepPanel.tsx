@@ -55,6 +55,7 @@ export interface PricingStepPanelProps {
   handleInternationalAutoChange: (checked: boolean) => void;
   handleShowDiscountBadgeChange: (checked: boolean) => void;
   handleLinkedOnlyChange: (checked: boolean) => void;
+  handleEmiPartsChange: (emiParts: PricingFormState["emiParts"]) => void;
   currentCourseId: string | null;
   navigateToStep: (destination: CourseWizardStepId) => Promise<void>;
   /** A price change waiting for "Save price" (published course). */
@@ -92,6 +93,7 @@ export function PricingStepPanel({
   handleInternationalAutoChange,
   handleShowDiscountBadgeChange,
   handleLinkedOnlyChange,
+  handleEmiPartsChange,
   currentCourseId,
   navigateToStep,
   stagedBar,
@@ -121,7 +123,7 @@ export function PricingStepPanel({
   // Every price control is saved in one request, so its failure has one
   // mark: drawn beside the control that was changed last (looks only).
   const [lastChanged, setLastChanged] = useState<
-    "details" | "international" | "linked"
+    "details" | "international" | "linked" | "emi"
   >("details");
   const detailsMark = (where: typeof lastChanged) =>
     lastChanged === where ? failedMark("pricingDetails") : null;
@@ -345,6 +347,12 @@ export function PricingStepPanel({
           handleLinkedOnlyChange(checked);
         }}
         linkedOnlyStatus={detailsMark("linked")}
+        emiParts={pricing.emiParts}
+        onEmiPartsChange={(emiParts) => {
+          setLastChanged("emi");
+          handleEmiPartsChange(emiParts);
+        }}
+        emiStatus={detailsMark("emi")}
         readsSellRows={readsSellRows}
         couponsHref={couponsHref}
       />

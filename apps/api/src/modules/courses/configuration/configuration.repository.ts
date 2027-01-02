@@ -107,6 +107,8 @@ export async function upsertPricing(
     show_discount_badge?: boolean;
     /** Left out to keep what is stored. */
     linked_only?: boolean;
+    /** Left out to keep what is stored. */
+    emi_parts?: number;
     /** The three are left out together to keep what is stored. */
     international_currency?: string | null;
     international_price_minor?: number | null;
@@ -132,6 +134,9 @@ export async function upsertPricing(
         ...(values.linked_only === undefined
           ? {}
           : { linked_only: values.linked_only }),
+        ...(values.emi_parts === undefined
+          ? {}
+          : { emi_parts: values.emi_parts }),
         ...(values.international_currency === undefined
           ? {}
           : {

@@ -201,6 +201,7 @@ export interface UsePricingHandlersResult {
   handleSellingPriceChange: (val: string) => void;
   handleShowDiscountBadgeChange: (checked: boolean) => void;
   handleLinkedOnlyChange: (checked: boolean) => void;
+  handleEmiPartsChange: (emiParts: PricingFormState["emiParts"]) => void;
   handleOriginalPriceChange: (val: string) => void;
   handleInternationalPriceChange: (
     field: "internationalSellingPrice" | "internationalOriginalPrice",
@@ -399,6 +400,7 @@ export function usePricingHandlers({
               originalPrice: previousSnapshot.originalPrice,
               showDiscountBadge: previousSnapshot.showDiscountBadge,
               linkedOnly: previousSnapshot.linkedOnly,
+              emiParts: previousSnapshot.emiParts,
               internationalSellingPrice:
                 previousSnapshot.internationalSellingPrice,
               internationalOriginalPrice:
@@ -411,6 +413,7 @@ export function usePricingHandlers({
               originalPrice: previousSnapshot.originalPrice,
               showDiscountBadge: previousSnapshot.showDiscountBadge,
               linkedOnly: previousSnapshot.linkedOnly,
+              emiParts: previousSnapshot.emiParts,
               internationalSellingPrice:
                 previousSnapshot.internationalSellingPrice,
               internationalOriginalPrice:
@@ -633,6 +636,19 @@ export function usePricingHandlers({
     void persistPricingDetails();
   };
 
+  const handleEmiPartsChange = (emiParts: PricingFormState["emiParts"]) => {
+    lastEditedPricingFieldRef.current = null;
+    clearPricingControlStatus("pricingDetails");
+    pricingDraftRef.current = { ...pricingDraftRef.current, emiParts };
+    setPricingDraft((prev) => ({ ...prev, emiParts }));
+    if (stagesPricingEdit()) return;
+    if (pricingDebounceTimerRef.current) {
+      clearTimeout(pricingDebounceTimerRef.current);
+      pricingDebounceTimerRef.current = null;
+    }
+    void persistPricingDetails();
+  };
+
   const handleOriginalPriceChange = (val: string) => {
     lastEditedPricingFieldRef.current = "originalPrice";
     clearPricingControlStatus("originalPrice");
@@ -758,6 +774,7 @@ export function usePricingHandlers({
     handleSellingPriceChange,
     handleShowDiscountBadgeChange,
     handleLinkedOnlyChange,
+    handleEmiPartsChange,
     handleOriginalPriceChange,
     handleInternationalPriceChange,
     handleInternationalAutoChange,

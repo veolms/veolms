@@ -53,7 +53,7 @@ async function loadRazorpay(): Promise<void> {
  * page watches it, and a close nobody answered is reported as such.
  */
 export async function openRazorpayCheckout(
-  { gateway, name, description, prefill }: GatewayCheckoutRequest,
+  { gateway, name, description, prefill, noBankEmi }: GatewayCheckoutRequest,
   callbacks: GatewayCheckoutCallbacks,
 ): Promise<StopGatewayCheckout> {
   await loadRazorpay();
@@ -73,6 +73,18 @@ export async function openRazorpayCheckout(
   };
 
   const rzp = new window.Razorpay({
+    // The academy's own EMI is interest-free: the window must not offer a
+    // bank's EMI, with interest, on top of it.
+    ...(noBankEmi
+      ? {
+          config: {
+            display: {
+              hide: [{ method: "emi" }],
+              preferences: { show_default_blocks: true },
+            },
+          },
+        }
+      : {}),
     key: gateway.keyId,
     amount: gateway.amount,
     currency: gateway.currency,
