@@ -104,10 +104,20 @@ export async function readCourseWatchEvidence(
         join lesson_playback_records r
           on r.user_id = ${userId}::uuid and r.lesson_id = f.lesson_id
       ) as opened_lessons,
-      (
-        select coalesce(sum(a.seconds), 0)
-        from learning_daily_course_activity a
-        where a.user_id = ${userId}::uuid and a.course_id = ${courseId}::uuid
+      -- The ledger also holds coding practice, which is not watching: what
+      -- each question was credited is taken off.
+      greatest(
+        (
+          select coalesce(sum(a.seconds), 0)
+          from learning_daily_course_activity a
+          where a.user_id = ${userId}::uuid and a.course_id = ${courseId}::uuid
+        ) - (
+          select coalesce(sum(s.active_seconds), 0)
+          from coding_learner_states s
+          join coding_assignments ca on ca.id = s.assignment_id
+          where s.user_id = ${userId}::uuid and ca.course_id = ${courseId}::uuid
+        ),
+        0
       ) as credited_seconds,
       (select min(at) from seen) as first_seen_at
   `.execute(database);

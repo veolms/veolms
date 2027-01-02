@@ -2576,7 +2576,7 @@ export function CurriculumStepPanel({
                                                           SWITCH_PHONE_TOUCH
                                                         }
                                                         disabled={
-                                                          !editsLessonDetails
+                                                          !publishesLessons
                                                         }
                                                       />
                                                     </div>

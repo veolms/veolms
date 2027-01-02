@@ -44,7 +44,7 @@ void test("assign inside a caller's transaction looks the course and lesson up t
 
   await assert.rejects(
     service.assign(
-      { id: "owner", roles: [] },
+      { id: "owner", roles: ["instructor"] },
       "course",
       "lesson",
       { quizVersionId: "00000000-0000-4000-8000-000000000000" },
@@ -97,7 +97,7 @@ function assignWith(academyId: string | null | undefined) {
   } as unknown as QuizServiceOptions);
   const run = () =>
     service.assign(
-      { id: "owner", roles: [] },
+      { id: "owner", roles: ["instructor"] },
       "course",
       "lesson",
       { quizVersionId: "00000000-0000-4000-8000-000000000000" },

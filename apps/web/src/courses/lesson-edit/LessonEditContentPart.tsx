@@ -69,7 +69,6 @@ export interface LessonEditContentPartProps {
   onKindMediaChange: (kind: LessonContentKind, mediaId: string | null) => void;
   onChange: (patch: Partial<LessonPageFields>) => void;
   isSaving: boolean;
-  canEditDetails: boolean;
   canEditContent: boolean;
   canPublish: boolean;
   /** lesson.video.update: files may be uploaded. */
@@ -108,7 +107,6 @@ export function LessonEditContentPart({
   onKindMediaChange,
   onChange,
   isSaving,
-  canEditDetails,
   canEditContent,
   canPublish,
   uploadsMedia,
@@ -303,7 +301,6 @@ export function LessonEditContentPart({
       })}
       savedContentType={saved.contentType}
       isSaving={isSaving}
-      canEditDetails={canEditDetails}
       canEditContent={canEditContent}
       canPublish={canPublish}
       onMediaReady={

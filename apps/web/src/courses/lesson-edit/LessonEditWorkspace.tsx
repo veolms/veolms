@@ -377,7 +377,6 @@ export function LessonEditWorkspace({
         onKindMediaChange={lessonFields.setKindMediaId}
         onChange={update}
         isSaving={busy}
-        canEditDetails={editsLessonDetails}
         canEditContent={editsLessonContent}
         canPublish={publishesLessons}
         uploadsMedia={uploadsLessonMedia}

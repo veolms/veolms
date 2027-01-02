@@ -1,5 +1,6 @@
 import { AppError } from "../../../lib/errors.ts";
 import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
+import { actsAsCourseCreator } from "../../authorization/course-creator.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
 import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
 import type { AssignmentRow } from "../shared/coding.presenters.ts";
@@ -29,7 +30,7 @@ export function createLessonAccess({
   async function managesCourse(actor: CodingActor, course: Course) {
     return (
       isAdmin(actor) ||
-      course.creator_id === actor.id ||
+      actsAsCourseCreator(course, actor) ||
       (await mayManageCourse(
         database,
         course,

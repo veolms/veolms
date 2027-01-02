@@ -156,7 +156,7 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
       entry(
         "lesson.publish",
         "Publish lessons",
-        "Make a lesson visible to learners.",
+        "Make a lesson visible to learners, or free to preview.",
         ["lesson.read"],
       ),
       entry(

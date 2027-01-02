@@ -4,6 +4,7 @@ import {
   scopeOpensSection,
   type CourseAccessScope,
 } from "../../access/index.ts";
+import { actsAsCourseCreator } from "../../authorization/course-creator.ts";
 import type { OverviewViewer } from "./overview-visibility.ts";
 
 /**
@@ -58,7 +59,7 @@ export function viewerIsCourseStaff(
 ): boolean {
   if (!viewer) return false;
   return (
-    viewer.id === course.creator_id ||
+    actsAsCourseCreator(course, viewer) ||
     Boolean(viewer.previewsEveryCourse) ||
     Boolean(viewer.roles?.some((role) => role.toLowerCase() === ADMIN_ROLE))
   );

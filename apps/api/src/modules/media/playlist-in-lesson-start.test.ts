@@ -182,7 +182,7 @@ function lessonWith(options: {
       service.getPlaybackBootstrap(
         "course",
         1,
-        { id: "owner" },
+        { id: "owner", roles: ["instructor"] },
         { inlineManifest: true, storyboard, logger: logger as never },
       ),
     async deliver(status: string) {
