@@ -265,6 +265,14 @@ export type UpdateCourseAccessRuleRequest = z.infer<
 
 export const pricingTypeSchema = z.enum(["free", "paid"]);
 
+/** How many interest-free EMIs a course is sold in; 0 sells it without. */
+export const courseEmiPartsSchema = z.union([
+  z.literal(0),
+  z.literal(2),
+  z.literal(3),
+]);
+export type CourseEmiParts = z.infer<typeof courseEmiPartsSchema>;
+
 export const coursePricingSchema = z.object({
   id: z.uuid(),
   pricingType: pricingTypeSchema,
@@ -277,6 +285,7 @@ export const coursePricingSchema = z.object({
    * out of the catalogue.
    */
   linkedOnly: z.boolean().optional(),
+  emiParts: courseEmiPartsSchema.optional(),
   /** Null for a course sold in rupees everywhere. */
   international: internationalCoursePriceSchema.nullable().optional(),
   /**
@@ -317,6 +326,8 @@ export const updateCoursePricingRequestSchema = z
      * restricted; turning it off makes access open to everyone again.
      */
     linkedOnly: z.boolean().optional(),
+    /** Absent keeps the course's own setting (3 for a new price). */
+    emiParts: courseEmiPartsSchema.optional(),
     /**
      * True: the price for buyers outside India is worked out from the rupee
      * prices at the day's exchange rate (rounded up to .99), now and when

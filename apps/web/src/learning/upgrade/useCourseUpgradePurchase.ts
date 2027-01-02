@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { CheckoutEmi } from "@veolms/contracts";
 import { productName } from "../../routing/routeDescriptors";
 import { useCurrentUser } from "../../services/auth";
 import {
@@ -44,6 +45,9 @@ export function useCourseUpgradePurchase({
   const [gatewayOpen, setGatewayOpen] = useState(false);
   // One key for this purchase, so a second press reaches the same order.
   const idempotencyKeyRef = useRef<string | null>(null);
+  const lastEmiRef = useRef<CheckoutEmi | undefined>(undefined);
+  // What the key was made for: the whole course, or which EMIs.
+  const keyedForRef = useRef<string>("");
   const stopGatewayRef = useRef<StopGatewayCheckout | null>(null);
   const confirmationRef = useRef<AbortController | null>(null);
   // The pop-up has gone, so a payment window still on its way is not wanted.
@@ -97,7 +101,12 @@ export function useCourseUpgradePurchase({
     }
   }
 
-  async function pay() {
+  /** `emi`: pays the next EMI of the learner's plan, or all that are left. */
+  async function pay(emi?: CheckoutEmi) {
+    lastEmiRef.current = emi;
+    const keyedFor = JSON.stringify(emi ?? null);
+    if (keyedForRef.current !== keyedFor) idempotencyKeyRef.current = null;
+    keyedForRef.current = keyedFor;
     setBusy(true);
     setError(null);
     setNeedsPhone(false);
@@ -106,6 +115,7 @@ export function useCourseUpgradePurchase({
       const order = await createOrder.mutateAsync({
         items: [{ itemType: "course", courseId }],
         idempotencyKey: idempotencyKeyRef.current,
+        ...(emi ? { emi } : {}),
       });
       // Nothing left to pay: the order is complete and the course is open.
       if (!order.gateway) {
@@ -142,6 +152,7 @@ export function useCourseUpgradePurchase({
           gateway: order.gateway,
           name: productName,
           description: courseTitle,
+          noBankEmi: Boolean(emi),
           prefill: {
             name: user?.displayName || user?.username,
             email: user?.email,
@@ -157,6 +168,8 @@ export function useCourseUpgradePurchase({
                 ...proof,
               });
               setBusy(false);
+              // The next press is a new purchase.
+              idempotencyKeyRef.current = null;
               if (paymentWasRefunded(result)) {
                 paymentRefunded = true;
                 idempotencyKeyRef.current = null;
@@ -231,6 +244,11 @@ export function useCourseUpgradePurchase({
     notice,
     needsPhone,
     closePhoneCheck: () => setNeedsPhone(false),
+    /** The number is checked: the same purchase goes on. */
+    payAfterPhoneCheck: () => {
+      setNeedsPhone(false);
+      void pay(lastEmiRef.current);
+    },
     savedPhoneNo:
       currentUser.data && !currentUser.data.mobileVerified
         ? currentUser.data.phoneNo

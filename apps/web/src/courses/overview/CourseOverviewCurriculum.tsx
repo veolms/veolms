@@ -16,6 +16,7 @@ import {
   type ElementType,
   type MouseEvent,
 } from "react";
+import { Button } from "../../components/Button";
 import { flushSync } from "react-dom";
 import type { CourseSection } from "../../learning/courseContent";
 import {
@@ -84,6 +85,12 @@ interface CurriculumSectionRowProps {
    * Undefined on any other page.
    */
   included?: boolean;
+  /** Paying by EMI: the EMI that opens this section, and the next to pay. */
+  emiPart?: number;
+  emiNext?: number;
+  onPayEmi?: () => void;
+  /** A payment is on its way: no second one is started. */
+  emiBusy?: boolean;
 }
 
 /**
@@ -114,6 +121,10 @@ function CurriculumSectionRow({
   isReadOnlyPreview = false,
   isPaidCourse = false,
   included,
+  emiPart,
+  emiNext,
+  onPayEmi,
+  emiBusy,
 }: CurriculumSectionRowProps) {
   const curriculumIntent = useCurriculumIntent();
   const panelId = `cov-section-panel-${section.id}`;
@@ -212,6 +223,12 @@ function CurriculumSectionRow({
                 {included ? "Included" : "Not included"}
               </span>
             ) : null}
+            {emiPart !== undefined ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[0.72rem] font-semibold text-(--muted)">
+                <Lock size={11} weight="bold" aria-hidden="true" />
+                Opens with EMI {emiPart}
+              </span>
+            ) : null}
             <span>
               {lessonCount} lesson{lessonCount === 1 ? "" : "s"}
             </span>
@@ -270,6 +287,16 @@ function CurriculumSectionRow({
       >
         <div className="min-h-0 overflow-hidden">
           <div className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-2 max-[640px]:px-1.5 @xl/curriculum:px-3">
+            {emiPart !== undefined ? (
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-2.5">
+                <span className="text-[0.86rem] font-semibold text-(--text)">
+                  Opens with EMI {emiPart}
+                </span>
+                <Button variant="helper" disabled={emiBusy} onClick={onPayEmi}>
+                  Pay EMI {emiNext}
+                </Button>
+              </div>
+            ) : null}
             <div
               className="flex min-h-[calc(var(--lesson-rows)*76px)] flex-col gap-1.5 [contain-intrinsic-size:auto_calc(var(--lesson-rows)*76px)] [content-visibility:auto] lg:min-h-[calc(var(--lesson-rows)*54px)] lg:[contain-intrinsic-size:auto_calc(var(--lesson-rows)*54px)]"
               // The lessons' room is held before they are drawn, while the
@@ -302,7 +329,13 @@ function CurriculumSectionRow({
                       // What the lesson is: a video, a document or a quiz,
                       // or a tick once it is done. It leads the line under
                       // the title, before the lesson's length.
-                      const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
+                      // Waiting for an EMI: a lock stands for the kind.
+                      const emiLocked = emiPart !== undefined && !isPreview;
+                      const TypeIcon = emiLocked
+                        ? Lock
+                        : isDone
+                          ? CheckCircle
+                          : typeGlyph.Icon;
                       const typeLabel = typeGlyph.label;
                       // A link to the lesson's own address, for Ctrl/⌘ or
                       // middle click and for whatever reads the page.
@@ -366,19 +399,23 @@ function CurriculumSectionRow({
                               size={17}
                               weight="fill"
                               role="img"
-                              aria-label={typeLabel}
+                              aria-label={
+                                emiLocked ? `Locked ${typeLabel}` : typeLabel
+                              }
                               className={`shrink-0 lg:order-first ${
-                                isDone
-                                  ? "text-emerald-500"
-                                  : kind === "document"
-                                    ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
-                                    : kind === "quiz"
-                                      ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
-                                      : kind === "audio"
-                                        ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
-                                        : kind === "image"
-                                          ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
-                                          : "text-(--accent-ink,var(--accent))"
+                                emiLocked
+                                  ? "text-(--muted)"
+                                  : isDone
+                                    ? "text-emerald-500"
+                                    : kind === "document"
+                                      ? "text-violet-400 [:root[data-theme=light]_&]:text-violet-600"
+                                      : kind === "quiz"
+                                        ? "text-sky-400 [:root[data-theme=light]_&]:text-sky-600"
+                                        : kind === "audio"
+                                          ? "text-rose-400 [:root[data-theme=light]_&]:text-rose-600"
+                                          : kind === "image"
+                                            ? "text-emerald-400 [:root[data-theme=light]_&]:text-emerald-600"
+                                            : "text-(--accent-ink,var(--accent))"
                               }`}
                             />
                             {/* A document with no length says what it is
@@ -471,6 +508,13 @@ interface CourseOverviewCurriculumProps {
    * sections it opens. Each section is marked included or not.
    */
   includedSectionIds?: ReadonlySet<string>;
+  /** Paying by EMI: the EMI that opens each section still locked. */
+  emiLocks?: ReadonlyMap<string, number>;
+  /** The EMI the learner pays next, which the locked sections' button names. */
+  emiNext?: number;
+  onPayEmi?: () => void;
+  /** A payment is on its way: no second one is started. */
+  emiBusy?: boolean;
 }
 
 export function CourseOverviewCurriculum({
@@ -490,6 +534,10 @@ export function CourseOverviewCurriculum({
   showingAllSections,
   onShowAllSections,
   includedSectionIds,
+  emiLocks,
+  emiNext,
+  onPayEmi,
+  emiBusy,
 }: CourseOverviewCurriculumProps) {
   const sectionCount = Math.max(courseSections.length, totalSections ?? 0);
   const curriculumIntent = useCurriculumIntent();
@@ -631,6 +679,12 @@ export function CourseOverviewCurriculum({
                   ? includedSectionIds.has(section.sectionId)
                   : undefined
               }
+              emiPart={
+                section.sectionId ? emiLocks?.get(section.sectionId) : undefined
+              }
+              emiNext={emiNext}
+              onPayEmi={onPayEmi}
+              emiBusy={emiBusy}
             />
           ))}
         </div>

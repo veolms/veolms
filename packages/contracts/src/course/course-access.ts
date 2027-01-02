@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { emiOfferSchema, emiPlanStateSchema } from "../commerce/emi.ts";
+
 import { learningProgressResumeLessonSchema } from "../learning-progress.ts";
 import { coursePricingSummarySchema, courseOverviewSchema } from "./course.ts";
 
@@ -147,6 +149,10 @@ export const courseAccessResponseSchema = courseAccessSummarySchema.extend({
    * enrolled, but they post only once enrolled.
    */
   mayJoinDiscussions: z.boolean(),
+  /** The course's EMIs, for a viewer who does not hold it and may buy it. */
+  emi: emiOfferSchema.optional(),
+  /** The learner's unfinished EMI plan. */
+  emiPlan: emiPlanStateSchema.optional(),
   /**
    * Where a signed-in viewer with `full` access, or with `openSectionIds`,
    * carries on; null for anyone else.

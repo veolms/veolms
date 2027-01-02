@@ -354,6 +354,12 @@ test("without a network an area gets no new owner later, also while one is being
   answer();
   await page.waitForTimeout(2_000);
   expect(sent).toHaveLength(1);
+  // The owner is taken back off: on this server, later reports of this area
+  // would be assigned to them.
+  const cleared = await page.request.put(`${API}/support/admin/routes/bug`, {
+    data: { userIds: [], backupId: null },
+  });
+  expect(cleared.status()).toBe(200);
 });
 
 test("a search too long finds nothing and is no fault of ours", async ({

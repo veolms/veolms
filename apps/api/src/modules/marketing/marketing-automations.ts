@@ -171,6 +171,8 @@ export function checkoutReminderCandidatesQuery(
     where ${canReceiveMarketing()}
       and o.status in ('pending', 'payment_failed', 'cancelled', 'expired')
       and o.total_amount > 0
+      -- An EMI left unpaid is not a sale half made: it has its own reminder.
+      and o.emi_plan_id is null
       and o.created_at <= now() - make_interval(hours => ${plan.step1Hours})
       and o.created_at >= greatest(
         ${enabledAt}::timestamptz,

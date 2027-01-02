@@ -15,6 +15,7 @@ import {
 } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { outsideRefundId, refundChannelRefusal } from "./outside-refund.ts";
+import * as emiRepo from "../emi/emi.repository.ts";
 import * as refundRepo from "./refund.repository.ts";
 import { listOrdersCreditedToUpgrade } from "./refund-eligibility.repository.ts";
 import { REFUND_REASON_MESSAGES } from "./refund-eligibility.ts";
@@ -124,10 +125,128 @@ export function createRefundService({
    * is not called: the reservation is finalized as `processed` under an id
    * made from the staff reference (see ./outside-refund.ts).
    */
+  /** Errors the payment gateway raised, as against our own refusals. */
+  const gatewayFailures = new WeakSet<object>();
+
+  /** What is left to send back of one EMI's order. */
+  async function emiOrderRefund(orderId: string) {
+    const payment = await paymentRepo.findPaymentByOrderId(database, orderId);
+    const rows = await refundRepo.listRefundsByOrderId(database, orderId);
+    const unsent = rows.filter(
+      (row) => row.status === "pending" && !row.gateway_refund_id,
+    );
+    const counted = await refundRepo.sumOtherCountedRefunds(database, orderId);
+    return {
+      rows,
+      returned: !payment || (counted >= payment.amount && unsent.length === 0),
+      // One the gateway never answered for is sent again under its own key.
+      resumeKey: unsent.find((row) => row.idempotency_key)?.idempotency_key,
+      failed: rows.filter((row) => row.status === "failed").length,
+    };
+  }
+
+  /**
+   * Gives back every other EMI of the plan. One the gateway fails does not
+   * stop the rest; its failure is thrown once they have all been tried.
+   */
+  async function refundRestOfEmiPlan(
+    adminUserId: string,
+    request: CreateRefundRequest,
+    options: RefundOptions,
+    plan: { planId: string; orderIds: string[] },
+  ): Promise<void> {
+    let failure: unknown;
+    for (const orderId of plan.orderIds) {
+      if (orderId === request.orderId) continue;
+      try {
+        // One sent again may have been for a part only: what is left of the
+        // EMI then goes back in a refund of its own.
+        for (let resumed = true; resumed;) {
+          const state = await emiOrderRefund(orderId);
+          if (state.returned) break;
+          resumed = Boolean(state.resumeKey);
+          const refund = await refundOrder(
+            adminUserId,
+            {
+              orderId,
+              reason: request.reason,
+              preserveAccess: request.preserveAccess,
+              idempotencyKey:
+                state.resumeKey ?? `emi-plan:${plan.planId}:${state.failed}`,
+            },
+            options,
+          );
+          if (refund.status === "failed") {
+            failure ??= CommerceErrors.REFUND_NOT_ALLOWED(
+              "Another EMI of this plan could not be refunded. Refund this order again to finish.",
+            );
+            break;
+          }
+        }
+      } catch (err) {
+        failure ??= err;
+      }
+    }
+    if (failure) throw failure;
+  }
+
   async function processRefund(
     adminUserId: string,
     request: CreateRefundRequest,
     options: RefundOptions = {},
+  ): Promise<Refund> {
+    // A refund of a whole EMI gives back every EMI of the plan.
+    const plan =
+      request.orderItemId || request.outsideRefund
+        ? null
+        : await emiRepo.findPaidPlan(database, request.orderId);
+    if (!plan) return await refundOrder(adminUserId, request, options);
+    const whole = request.amount === undefined;
+
+    // Asked again after another EMI's refund failed: only that is left.
+    const own = await emiOrderRefund(request.orderId);
+    const sent = own.rows.find(
+      (row) => row.status !== "failed" && row.gateway_refund_id,
+    );
+    if (whole && sent && own.returned) {
+      const rest = await Promise.all(
+        plan.orderIds
+          .filter((orderId) => orderId !== request.orderId)
+          .map(emiOrderRefund),
+      );
+      if (rest.some((other) => !other.returned)) {
+        await refundRestOfEmiPlan(adminUserId, request, options, plan);
+        return toRefundContract(sent);
+      }
+    }
+
+    let refund: Refund;
+    try {
+      refund = await refundOrder(adminUserId, request, options);
+    } catch (err) {
+      if (whole && gatewayFailures.has(err as object)) {
+        // The first failure is the one reported.
+        await refundRestOfEmiPlan(adminUserId, request, options, plan).catch(
+          () => undefined,
+        );
+      }
+      throw err;
+    }
+    if (
+      refund.status !== "failed" &&
+      (await emiRepo.isPlanRefunded(database, plan.planId))
+    ) {
+      // Read again: an EMI may have been settled since the refund was asked.
+      const now = await emiRepo.findPaidPlan(database, request.orderId);
+      await refundRestOfEmiPlan(adminUserId, request, options, now ?? plan);
+    }
+    return refund;
+  }
+
+  async function refundOrder(
+    adminUserId: string,
+    request: CreateRefundRequest,
+    options: RefundOptions,
   ): Promise<Refund> {
     const { orderId, orderItemId, amount, reason, idempotencyKey } = request;
     const newRefundId = crypto.randomUUID();
@@ -142,6 +261,14 @@ export function createRefundService({
 
     // 1. Reserve — see the concurrency note above.
     const reservation = await database.transaction().execute(async (trx) => {
+      // The buyer's lock first, as a payment takes it: an EMI being settled
+      // cannot open the access again behind this refund.
+      const buyer = await trx
+        .selectFrom("orders")
+        .select("user_id")
+        .where("id", "=", orderId)
+        .executeTakeFirst();
+      if (buyer) await orderRepo.lockBuyerCheckout(trx, buyer.user_id);
       const order = await orderRepo.findOrderByIdForUpdate(trx, orderId);
       if (!order) {
         throw CommerceErrors.ORDER_NOT_FOUND(orderId);
@@ -445,8 +572,10 @@ export function createRefundService({
       // resolves to the original refund rather than a second one.
       // Both branches decide on the gateway's own status first; only what is
       // thrown to the caller is stripped of the provider's status and text.
+      const failure = toClientGatewayError(err, gatewayErrorOptions);
+      gatewayFailures.add(failure as object);
       if (idempotencyKey && !isDefinitiveGatewayRejection(err)) {
-        throw toClientGatewayError(err, gatewayErrorOptions);
+        throw failure;
       }
 
       // Otherwise release the reservation so it doesn't permanently eat into
@@ -458,7 +587,7 @@ export function createRefundService({
         idempotency_key: null,
         updated_at: new Date(),
       });
-      throw toClientGatewayError(err, gatewayErrorOptions);
+      throw failure;
     }
 
     const now = new Date();

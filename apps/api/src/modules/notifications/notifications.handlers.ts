@@ -41,6 +41,7 @@ import {
   quizAttemptFailedFinalEventSchema,
   quizAttemptPassedEventSchema,
   refundCompletedEventSchema,
+  emiDueEventSchema,
   userMentionedEventSchema,
   videoProcessingEventSchema,
   workshopRegisteredEventSchema,
@@ -183,6 +184,26 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         channels: commonChannels,
         mandatory: false,
         deepLink: "/orders",
+      },
+    ];
+  },
+  "emi.due": async (payload) => {
+    const event = emiDueEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "emi.due",
+        category: "transactional",
+        templateKey: "emi.due",
+        templateData: {
+          courseTitle: event.courseTitle,
+          number: event.number,
+          of: event.of,
+          amount: event.amount,
+        },
+        channels: commonChannels,
+        mandatory: false,
+        deepLink: `/courses/${event.courseSlug}`,
       },
     ];
   },

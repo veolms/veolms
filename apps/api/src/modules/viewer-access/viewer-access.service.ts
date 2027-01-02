@@ -10,6 +10,7 @@ import {
   type CourseAccessSummary,
 } from "@veolms/contracts";
 
+import { findEmiOffer, findEmiPlanState } from "../commerce/emi/emi.service.ts";
 import { AppError } from "../../lib/errors.ts";
 import {
   createAccessService,
@@ -321,8 +322,24 @@ export function createViewerAccessService({
           )
         : undefined;
 
+    // The page's price comes from this answer, so the EMI button and the
+    // learner's EMIs arrive with it.
+    const emiPlan = user
+      ? await findEmiPlanState(database, user.id, course.id)
+      : null;
+    const emi =
+      !emiPlan &&
+      !summary.enrolled &&
+      summary.access !== "full" &&
+      // Part of it is theirs already (a link): the rest is bought at once.
+      !summary.openSectionIds?.length
+        ? await findEmiOffer(database, course.id)
+        : null;
+
     return {
       ...summary,
+      ...(emi ? { emi } : {}),
+      ...(emiPlan ? { emiPlan } : {}),
       mayJoinDiscussions,
       resume,
       accessExpiresAt: enrollment?.accessExpiresAt?.toISOString() ?? null,

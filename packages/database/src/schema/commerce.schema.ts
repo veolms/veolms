@@ -139,6 +139,10 @@ export interface OrderTable {
   /** When the gateway was last asked what the sale earned. */
   settlement_checked_at: Generated<Date | null>;
   coupon_id: string | null;
+  /** Set together, on an order that pays EMIs `emi_from`..`emi_to`. */
+  emi_plan_id: Generated<string | null>;
+  emi_from: Generated<number | null>;
+  emi_to: Generated<number | null>;
   idempotency_key: string | null;
   expires_at: Date;
   paid_at: Date | null;
@@ -275,12 +279,13 @@ export interface AccessGrantTable {
     | "bundle_purchase"
     | "free_grant"
     | "admin_grant"
-    | "linked_course";
+    | "linked_course"
+    | "emi";
   valid_from: Generated<Date>;
   valid_until: Date | null;
   /**
-   * On a `linked_course` grant, the sections it opens; null for every
-   * section. Ignored on a grant of any other source.
+   * On a `linked_course` or `emi` grant, the sections it opens; null for
+   * every section. Ignored on a grant of any other source.
    */
   section_ids: string[] | null;
   /**
@@ -383,4 +388,28 @@ export interface CreditNoteTable {
   total_refund_amount: number;
   tax_adjustment_amount: Generated<number>;
   created_at: Generated<Date>;
+}
+
+export interface EmiPlanTable {
+  id: string;
+  user_id: string;
+  course_id: string;
+  total_amount: number;
+  currency: string;
+  /** The end of a fixed-time course's access; null for lifetime. */
+  access_until: Date | null;
+  /** When EMI 1 was paid. A plan without it was never begun. */
+  started_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+export interface EmiPlanPartTable {
+  plan_id: string;
+  number: number;
+  amount: number;
+  /** A `date`: read it as text (`::text`). */
+  due_on: string;
+  section_ids: string[];
+  paid_order_id: string | null;
+  reminded_on: string | null;
 }

@@ -47,6 +47,13 @@ export function pricingChangeMessage(
         : "Linked course only turns off: the course goes back on sale at its price.",
     );
   }
+  if (saved.emiParts !== draft.emiParts) {
+    said.push(
+      draft.emiParts
+        ? `EMI changes to ${draft.emiParts} EMIs.`
+        : "EMI turns off.",
+    );
+  }
   if (
     saved.sellingPrice !== draft.sellingPrice ||
     saved.currency !== draft.currency

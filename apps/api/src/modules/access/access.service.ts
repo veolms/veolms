@@ -262,13 +262,14 @@ export function createAccessService(): AccessService {
       // with a short manual grant, and detached it from its order. The
       // course then left My Courses and could be bought a second time,
       // while a refund of the first order revoked nothing.
+      // A grant left with an EMI order is a purchase, like any other order's.
+      const paid = grant.source === "purchase" || grant.source === "emi";
       const enrollment = {
         order_id: grant.purchaseId ?? null,
         status: "active" as const,
-        source:
-          grant.source === "purchase"
-            ? ("direct_purchase" as const)
-            : grant.source,
+        source: paid
+          ? ("direct_purchase" as const)
+          : (grant.source as Exclude<typeof grant.source, "purchase" | "emi">),
         access_starts_at: new Date(grant.validFrom),
         access_expires_at: grant.validUntil ? new Date(grant.validUntil) : null,
         updated_at: now,
@@ -282,7 +283,7 @@ export function createAccessService(): AccessService {
         // source as it was: "purchase" on the grant covers both a course
         // bought alone and one bought in a bundle, and the enrolment is
         // where that difference is kept.
-        updateSource: grant.source !== "purchase",
+        updateSource: !paid,
         createdAt: now,
       });
       await syncLinkedCourseAccess(database, [params.userId]);

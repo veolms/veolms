@@ -89,12 +89,17 @@ async function tablesHolding(words: string[]): Promise<string[]> {
   return found;
 }
 
-async function buy(client: FlowClient, course: FlowCourse) {
+async function buy(
+  client: FlowClient,
+  course: FlowCourse,
+  emi?: { number: number },
+) {
   const response = await client.post<{
     order: { id: string };
     gateway: { gatewayOrderId: string };
   }>("/v1/checkout/orders", {
     items: [{ itemType: "course", courseId: course.id }],
+    ...(emi ? { emi } : {}),
   });
   assert.equal(response.status, 200, JSON.stringify(response.body));
   const { order, gateway } = response.body.data!;
@@ -575,6 +580,25 @@ test("everything of the learner goes, their payment stays without a name, and ot
   assert.ok(signedUp.status < 300, JSON.stringify(signedUp.body));
   assert.deepEqual(await myCourseIds(again), []);
   assert.equal((await remove(maya)).status, 404);
+});
+
+test("a learner paying by EMI is deleted, and the plan moves with the payments", async () => {
+  const course = await createCourse(flow, {
+    price: 3000,
+    lessons: [{ section: 1 }, { section: 2 }, { section: 3 }],
+  });
+  const person = await signedUpLearner(flow, "emi_leaver");
+  const { orderId } = await buy(person.client, course, { number: 1 });
+
+  const removed = await remove(person);
+
+  assert.equal(removed.status, 204, JSON.stringify(removed.body));
+  const { rows } = await sql<{ plan: string; buyer: string }>`
+    select plan.user_id as plan, o.user_id as buyer
+    from orders o join emi_plans plan on plan.id = o.emi_plan_id
+    where o.id = ${orderId}`.execute(db);
+  assert.equal(rows[0]?.plan, rows[0]?.buyer);
+  assert.notEqual(rows[0]?.plan, person.userId);
 });
 
 test("only who may, only with the right username typed, and never the wrong person", async () => {

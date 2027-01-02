@@ -58,6 +58,8 @@ export interface CourseOptions {
     /** Which section it is in, from 1, the first when left out. In order. */
     section?: number;
     video?: "ready" | "processing" | "queued" | "none";
+    /** A reading whose text is its description, instead of a video. */
+    reading?: boolean;
   }[];
 }
 

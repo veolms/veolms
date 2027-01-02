@@ -6,6 +6,11 @@ import {
   upgradedAccess,
   type StartedAccess,
 } from "../outgoing-webhooks/index.ts";
+import {
+  findPlan,
+  isPlanRefunded,
+  listParts,
+} from "../commerce/emi/emi.repository.ts";
 
 /**
  * Access to linked courses (`course_links`): whoever holds a course also
@@ -57,6 +62,8 @@ function extensionRuns(alias: "g") {
 const parentGrantIsLive = sql`(
   p.status = 'active'
   and p.source <> 'linked_course'
+  -- Courses that come with one bought by EMI open with its last EMI.
+  and (p.source <> 'emi' or p.section_ids is null)
   and (p.valid_until is null or p.valid_until > now())
 )`;
 
@@ -92,6 +99,52 @@ function desiredLinkedAccess(userIds: string[]) {
       and ${parentGrantIsLive}
     group by p.user_id, cl.linked_course_id
   `;
+}
+
+/**
+ * A link that had taken an EMI learner's course over, and now ends (its own
+ * purchase was refunded, or staff took it away): what their EMIs paid for is
+ * theirs again. Only their last plan of the course counts: one that ran out
+ * before it must not write its own end and sections over the newer one's.
+ */
+async function giveBackEmiShares(database: Executor, userIds: string[]) {
+  const orphaned = await sql<{ id: string; plan_id: string }>`
+    select distinct on (g.id) g.id, plan.id as plan_id
+    from access_grants g
+    join emi_plans plan on plan.user_id = g.user_id
+      and plan.course_id = g.course_id and plan.started_at is not null
+    where g.user_id = any(${userIds}::uuid[])
+      and g.source = 'linked_course'
+      and g.status = 'active'
+      and not ${extensionRuns("g")}
+      and not exists (
+        select 1
+        from access_grants p
+        join course_links cl on cl.course_id = p.course_id
+        where p.user_id = g.user_id
+          and cl.linked_course_id = g.course_id
+          and ${parentGrantIsLive}
+      )
+    order by g.id, plan.started_at desc
+  `.execute(database);
+  for (const row of orphaned.rows) {
+    if (await isPlanRefunded(database, row.plan_id)) continue;
+    const plan = (await findPlan(database, row.plan_id))!;
+    const parts = await listParts(database, row.plan_id);
+    const paid = parts.filter((part) => part.paid_order_id);
+    if (paid.length === parts.length) continue;
+    await database
+      .updateTable("access_grants")
+      .set({
+        source: "emi",
+        order_id: paid.at(-1)!.paid_order_id,
+        section_ids: paid.flatMap((part) => part.section_ids),
+        valid_until: plan.access_until,
+        updated_at: new Date(),
+      })
+      .where("id", "=", row.id)
+      .execute();
+  }
 }
 
 async function syncChunk(
@@ -131,6 +184,17 @@ async function syncChunk(
       and (access_grants.status <> 'active'
            or (access_grants.valid_until is not null
                and access_grants.valid_until <= now()))
+    ) or (
+      -- Part bought by EMI, and the link now gives all of it: for at least
+      -- as long, as nothing runs again when a link's access runs out.
+      -- shortcut: a link that ends before the EMI access leaves the EMIs as
+      -- they are; needs a sweep of ended links to do more.
+      access_grants.source = 'emi'
+      and access_grants.status = 'active'
+      and access_grants.section_ids is not null
+      and excluded.section_ids is null
+      and (excluded.valid_until is null
+           or excluded.valid_until >= access_grants.valid_until)
     )
     returning ${upgradedAccess} as started_access
   `.execute(database);
@@ -172,6 +236,8 @@ async function syncChunk(
   if (!isHoldReleased) {
     await recordStartedAccess(database, [...opened.rows, ...written.rows]);
   }
+
+  await giveBackEmiShares(database, userIds);
 
   // Linked rows no parent backs any more, unless staff extended them and
   // the extension still runs.

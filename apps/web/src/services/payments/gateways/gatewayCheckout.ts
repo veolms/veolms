@@ -15,6 +15,8 @@ export interface GatewayCheckoutRequest {
   /** What is being paid for. */
   description: string;
   prefill: { name?: string; email?: string | null };
+  /** For the academy's own EMI: hide a bank's EMI (Razorpay). */
+  noBankEmi?: boolean;
 }
 
 /**

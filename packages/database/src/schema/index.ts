@@ -116,6 +116,8 @@ import type {
   CouponDiscountRuleTable,
   CouponRedemptionTable,
   OrderTable,
+  EmiPlanTable,
+  EmiPlanPartTable,
   InvoiceNumberCounterTable,
   OrderItemTable,
   RefundHeldAccessTable,
@@ -412,6 +414,8 @@ export interface Database {
   coupon_discount_rules: CouponDiscountRuleTable;
   coupon_redemptions: CouponRedemptionTable;
   orders: OrderTable;
+  emi_plans: EmiPlanTable;
+  emi_plan_parts: EmiPlanPartTable;
   invoice_number_counters: InvoiceNumberCounterTable;
   order_items: OrderItemTable;
   order_item_courses: OrderItemCourseTable;
