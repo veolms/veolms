@@ -9,8 +9,8 @@ import { sql, type Kysely } from "kysely";
  * here: PostgreSQL's own parser keeps `React.useEffect` as one word, so a
  * search for `useEffect` would miss it.
  *
- * `lesson_subtitles.search_read_key` is the file whose words are in the
- * table now. A track whose file is another one is read again.
+ * The `search_` columns of `lesson_subtitles` say which file was read, and
+ * when it is looked at again (see lesson-search.repository.ts).
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
@@ -54,16 +54,20 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await sql`
     alter table lesson_subtitles
-      add column if not exists search_read_key text,
-      add column if not exists search_retry_at timestamptz
+      add column if not exists search_checked_key text,
+      add column if not exists search_read_version text,
+      add column if not exists search_check_at timestamptz,
+      add column if not exists search_failures integer not null default 0
   `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
   await sql`
     alter table lesson_subtitles
-      drop column if exists search_read_key,
-      drop column if exists search_retry_at
+      drop column if exists search_checked_key,
+      drop column if exists search_read_version,
+      drop column if exists search_check_at,
+      drop column if exists search_failures
   `.execute(database);
   await sql`drop table if exists lesson_segments`.execute(database);
 }

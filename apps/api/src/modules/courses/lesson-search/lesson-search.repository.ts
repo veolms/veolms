@@ -4,45 +4,67 @@ import type { DatabaseExecutor, LessonSegmentTable } from "@veolms/database";
 import { PIECE_SECONDS } from "./lesson-pieces.ts";
 import type { SearchQuery } from "./lesson-search-words.ts";
 
+const anotherFile = sql<boolean>`storage_key is distinct from search_checked_key`;
+
 /**
- * Takes one subtitle track whose file is not the one last read, and holds it
- * until `retryAt`: no other server takes it meanwhile, and it is tried again
- * then unless `replacePieces` says it was read.
+ * Takes one subtitle track that has another file than at the last look, or
+ * whose time to be looked at again has come. No other server takes it
+ * meanwhile. Unless `markRead` follows, the look counts as failed: the next
+ * one comes after 10 minutes, then 20, 40 and so on, up to a day.
  */
-export async function claimUnreadSubtitle(
-  database: DatabaseExecutor,
-  now: Date,
-  retryAt: Date,
-) {
+export async function claimSubtitle(database: DatabaseExecutor, now: Date) {
   return await database
     .updateTable("lesson_subtitles")
-    .set({ search_retry_at: retryAt })
+    .set({
+      search_checked_key: sql`storage_key`,
+      search_read_version: sql`case when ${anotherFile} then null else search_read_version end`,
+      search_failures: sql`case when ${anotherFile} then 1 else search_failures + 1 end`,
+      search_check_at: sql`${now}::timestamptz + least(
+        interval '1 day',
+        interval '10 minutes' * power(
+          2, case when ${anotherFile} then 0 else least(search_failures, 8) end
+        )
+      )`,
+    })
     .where("id", "=", (eb) =>
       eb
         .selectFrom("lesson_subtitles")
         .select("id")
-        .whereRef("storage_key", "is distinct from", "search_read_key")
-        .where((or) =>
-          or.or([
-            or("search_retry_at", "is", null),
-            or("search_retry_at", "<=", now),
-          ]),
-        )
+        .where((or) => or.or([anotherFile, or("search_check_at", "<=", now)]))
+        .orderBy(anotherFile, "desc")
         .orderBy("created_at")
         .orderBy("id")
         .limit(1)
         .forUpdate()
         .skipLocked(),
     )
-    .returning(["id", "lesson_id", "storage_key"])
+    .returning(["id", "lesson_id", "storage_key", "search_read_version"])
     .executeTakeFirst();
+}
+
+/** The search holds this version of the track's file now. */
+export async function markRead(
+  database: DatabaseExecutor,
+  subtitleId: string,
+  version: string,
+  nextCheck: Date,
+) {
+  await database
+    .updateTable("lesson_subtitles")
+    .set({
+      search_read_version: version,
+      search_failures: 0,
+      search_check_at: nextCheck,
+    })
+    .where("id", "=", subtitleId)
+    .execute();
 }
 
 /** The track as it is now, held until the transaction ends. */
 export async function lockSubtitle(database: DatabaseExecutor, id: string) {
   return await database
     .selectFrom("lesson_subtitles")
-    .select(["id", "lesson_id", "media_asset_id", "language"])
+    .select(["id", "lesson_id", "media_asset_id", "language", "storage_key"])
     .where("id", "=", id)
     .forUpdate()
     .executeTakeFirst();
@@ -52,7 +74,6 @@ export async function lockSubtitle(database: DatabaseExecutor, id: string) {
 export async function replacePieces(
   database: DatabaseExecutor,
   subtitleId: string,
-  readKey: string,
   rows: Insertable<LessonSegmentTable>[],
 ) {
   await database
@@ -69,11 +90,6 @@ export async function replacePieces(
         })),
       )
       .execute();
-  await database
-    .updateTable("lesson_subtitles")
-    .set({ search_read_key: readKey, search_retry_at: null })
-    .where("id", "=", subtitleId)
-    .execute();
 }
 
 export interface FoundMoment {

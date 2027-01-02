@@ -84,6 +84,15 @@ const readAll = () =>
     },
   });
 
+/** As if the time until the lesson's files are looked at again had passed. */
+async function waitIsOver(lessonId: string) {
+  await flow.database
+    .updateTable("lesson_subtitles")
+    .set({ search_check_at: new Date(Date.now() - 1_000) })
+    .where("lesson_id", "=", lessonId)
+    .execute();
+}
+
 async function search(client: FlowClient, course: { slug: string }, q: string) {
   const answer = await client.get<LessonSearchResponse>(
     `/v1/courses/${course.slug}/lesson-search?${new URLSearchParams({ q })}`,
@@ -248,13 +257,57 @@ await test("a file that is not there yet is read later, and holds no other lesso
     [2],
     "not before its wait is over",
   );
-  await flow.database
-    .updateTable("lesson_subtitles")
-    .set({ search_retry_at: new Date(Date.now() - 1_000) })
-    .where("lesson_id", "=", late!.id)
-    .execute();
+  await waitIsOver(late!.id);
   await readAll();
   assert.deepEqual(await lessonsFound(admin, course, "generator"), [1, 2]);
+});
+
+await test("a file replaced under its own name is read again, and an unchanged one is not", async () => {
+  const course = await createCourse(flow, { lessons: [{}] });
+  const lesson = course.lessons[0]!;
+  const key = await publish(lesson, [[1, "A sentence taken out."]]);
+  await readAll();
+  const pieces = () =>
+    flow.database
+      .selectFrom("lesson_segments")
+      .select("id")
+      .where("lesson_id", "=", lesson.id)
+      .execute();
+  const before = await pieces();
+
+  await waitIsOver(lesson.id);
+  await readAll();
+  assert.deepEqual(await pieces(), before);
+
+  flow.storage.put(key, vtt([[1, "A sentence put in."]]), "text/vtt");
+  await waitIsOver(lesson.id);
+  await readAll();
+  assert.deepEqual(await lessonsFound(admin, course, "taken"), []);
+  assert.deepEqual(await lessonsFound(admin, course, "put"), [1]);
+});
+
+await test("a file that never comes is looked for less and less, at least once a day, and a new one at once", async () => {
+  const course = await createCourse(flow, { lessons: [{}] });
+  const lesson = course.lessons[0]!;
+  await publish(lesson, null);
+  const waits: number[] = [];
+  for (let look = 0; look < 10; look += 1) {
+    const from = Date.now();
+    await readAll();
+    const { search_check_at } = await flow.database
+      .selectFrom("lesson_subtitles")
+      .select("search_check_at")
+      .where("lesson_id", "=", lesson.id)
+      .executeTakeFirstOrThrow();
+    waits.push(Math.round((search_check_at!.getTime() - from) / 60_000));
+    await waitIsOver(lesson.id);
+  }
+  assert.deepEqual(waits, [10, 20, 40, 80, 160, 320, 640, 1280, 1440, 1440]);
+
+  await readAll();
+  await publish(lesson, [[1, "A memo."]]);
+  await readAll();
+  assert.deepEqual(await lessonsFound(admin, course, "memo"), [1]);
 });
 
 await test("two servers reading at once read each file once", async () => {

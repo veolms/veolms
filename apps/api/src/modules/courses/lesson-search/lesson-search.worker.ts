@@ -12,8 +12,8 @@ import { cutIntoPieces } from "./lesson-pieces.ts";
 import * as repo from "./lesson-search.repository.ts";
 
 const POLL_MS = 60_000;
-/** A track whose file is missing, or whose reading broke off, waits this long. */
-const RETRY_MS = 10 * 60_000;
+/** A file that was read may get new words under its old name. */
+const CHECK_AGAIN_MS = 6 * 60 * 60_000;
 
 interface WorkerInput {
   database: Kysely<Database>;
@@ -22,9 +22,9 @@ interface WorkerInput {
 }
 
 /**
- * Reads every subtitle file that was not read yet, one at a time. Tracks are
- * found by their file's address alone, so it does not matter who published
- * one (a script, the API) or when.
+ * Reads every subtitle file that was not read yet, or was replaced, one at a
+ * time. Only the file itself tells, so it does not matter who published one
+ * (a script, the API) or when.
  */
 export async function readNewSubtitles(
   { database, services, logger }: WorkerInput,
@@ -33,13 +33,21 @@ export async function readNewSubtitles(
   const missing: string[] = [];
   while (!stopping()) {
     const now = new Date();
-    const track = await repo.claimUnreadSubtitle(
-      database,
-      now,
-      new Date(now.getTime() + RETRY_MS),
-    );
+    const track = await repo.claimSubtitle(database, now);
     if (!track) break;
+    const nextCheck = new Date(now.getTime() + CHECK_AGAIN_MS);
     try {
+      // Asked before the reading: a file replaced in between is read again.
+      const head = await services.storage.headObject(track.storage_key);
+      if (!head) {
+        missing.push(track.id);
+        continue;
+      }
+      const version = `${head.contentLength} ${head.etag}`;
+      if (version === track.search_read_version) {
+        await repo.markRead(database, track.id, version, nextCheck);
+        continue;
+      }
       const vtt = await readText(
         services.storage,
         track.storage_key,
@@ -52,11 +60,11 @@ export async function readNewSubtitles(
       const pieces = cutIntoPieces(vttToLines(vtt));
       await database.transaction().execute(async (transaction) => {
         const current = await repo.lockSubtitle(transaction, track.id);
-        if (!current) return;
+        // Another file by now: the next look reads that one.
+        if (current?.storage_key !== track.storage_key) return;
         await repo.replacePieces(
           transaction,
           current.id,
-          track.storage_key,
           pieces.map((piece) => ({
             lesson_id: current.lesson_id,
             media_asset_id: current.media_asset_id,
@@ -69,6 +77,7 @@ export async function readNewSubtitles(
             words: piece.words,
           })),
         );
+        await repo.markRead(transaction, current.id, version, nextCheck);
       });
     } catch (error) {
       // It is tried again later; the other lessons go on now.
