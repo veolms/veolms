@@ -869,6 +869,11 @@
   }
 }
 
+/* The pills' children are found by the plain class `video-player-pill`
+   (LessonPlayerControls puts it on every pill), not by the pill's class
+   text: a rule that ends in `[class*="..."] > *` is tried on every element
+   of the page whenever an outer box changes class, which restyled a whole
+   lesson page on each press of the side menu (80 ms, 2 Jan 2027). */
 [data-player-theme="veo-player"]
   :is(
     [data-lesson-player-controls],
@@ -884,7 +889,7 @@
     ),
     [data-player-top-title],
     [data-chapter-label],
-    [class*="before:bg-(--video-player-control-surface)"] > *,
+    .video-player-pill > *,
     [data-mobile-player-vignette]
   ),
 [data-player-theme="veo-player"]
@@ -906,7 +911,7 @@
     [data-lesson-central-controls],
     [data-player-bottom-corner-controls-layer]
   )
-  [class*="before:bg-(--video-player-control-surface)"]
+  .video-player-pill
   > :disabled {
   opacity: calc(
     var(--video-player-layer-fade) * var(--video-player-corner-fade) * 0.45
