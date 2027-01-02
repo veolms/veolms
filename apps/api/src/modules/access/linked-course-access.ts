@@ -104,11 +104,12 @@ function desiredLinkedAccess(userIds: string[]) {
 /**
  * A link that had taken an EMI learner's course over, and now ends (its own
  * purchase was refunded, or staff took it away): what their EMIs paid for is
- * theirs again.
+ * theirs again. Only their last plan of the course counts: one that ran out
+ * before it must not write its own end and sections over the newer one's.
  */
 async function giveBackEmiShares(database: Executor, userIds: string[]) {
   const orphaned = await sql<{ id: string; plan_id: string }>`
-    select g.id, plan.id as plan_id
+    select distinct on (g.id) g.id, plan.id as plan_id
     from access_grants g
     join emi_plans plan on plan.user_id = g.user_id
       and plan.course_id = g.course_id and plan.started_at is not null
@@ -124,6 +125,7 @@ async function giveBackEmiShares(database: Executor, userIds: string[]) {
           and cl.linked_course_id = g.course_id
           and ${parentGrantIsLive}
       )
+    order by g.id, plan.started_at desc
   `.execute(database);
   for (const row of orphaned.rows) {
     if (await isPlanRefunded(database, row.plan_id)) continue;

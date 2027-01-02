@@ -618,6 +618,53 @@ await test("a link giving the whole course ends the EMIs; refunding its purchase
   assert.equal((await accessOf(client, course)).emiPlan?.paid, 1);
 });
 
+// Whichever plan the database happens to read last.
+for (const last of ["old", "new"] as const) {
+  await test(`a link that ends gives back the newest plan, not one that ran out (${last} read last)`, async () => {
+    const course = await emiCourse();
+    const parent = await courseThatBrings(course);
+    const { client, userId } = await signedUpLearner(flow, "emi");
+    await buyEmi(client, course, 1);
+    const ranOut = new Date(Date.now() - DAY);
+    await flow.database
+      .updateTable("access_grants")
+      .set({ valid_until: ranOut })
+      .where("user_id", "=", userId)
+      .execute();
+    await flow.database
+      .updateTable("enrollments")
+      .set({ access_expires_at: ranOut })
+      .where("user_id", "=", userId)
+      .execute();
+    const old = await flow.database
+      .selectFrom("emi_plans")
+      .select("id")
+      .where("user_id", "=", userId)
+      .executeTakeFirstOrThrow();
+    await buyEmi(client, course, 1);
+    await buyEmi(client, course, 2);
+    await flow.database
+      .updateTable("emi_plans")
+      .set({ access_until: ranOut })
+      .where("id", "=", old.id)
+      .execute();
+    // The row written last is the one read last.
+    await flow.database
+      .updateTable("emi_plans")
+      .set({ total_amount: 1_200_000 })
+      .where("user_id", "=", userId)
+      .where("id", last === "old" ? "=" : "!=", old.id)
+      .execute();
+    const parentOrder = await buyWhole(client, parent);
+
+    assert.equal((await requestRefund(client, parentOrder)).status, 201);
+
+    assert.equal((await play(client, course, 3)).status, 200, "EMI 2 is paid");
+    assert.equal((await play(client, course, 5)).status, 403);
+    assert.equal((await accessOf(client, course)).emiPlan?.paid, 2);
+  });
+}
+
 await test("a refunded EMI leaves the course a link gave", async () => {
   const course = await emiCourse();
   const parent = await courseThatBrings(course);
