@@ -211,7 +211,13 @@ export function ShellMainFrame({
         />
         {lineHere ? (
           <OfflineLine
-            className="mb-3"
+            // On a phone 8px from both edges on every page, as on Home,
+            // whatever room the page itself leaves (Courses leaves none).
+            className={
+              page === "courses"
+                ? "mb-3 max-[640px]:mx-2"
+                : "mb-3 max-[640px]:mx-[calc(8px-var(--application-page-inline-gutter))]"
+            }
             kept={isKeptPage(cataloguePathname, effectiveRole)}
             updatedAt={showsKeptCourses ? dataUpdatedAt : courseUpdatedAt}
           />
