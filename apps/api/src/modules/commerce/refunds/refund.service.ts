@@ -158,24 +158,30 @@ export function createRefundService({
     let failure: unknown;
     for (const orderId of plan.orderIds) {
       if (orderId === request.orderId) continue;
-      const state = await emiOrderRefund(orderId);
-      if (state.returned) continue;
       try {
-        const refund = await refundOrder(
-          adminUserId,
-          {
-            orderId,
-            reason: request.reason,
-            preserveAccess: request.preserveAccess,
-            idempotencyKey:
-              state.resumeKey ?? `emi-plan:${plan.planId}:${state.failed}`,
-          },
-          options,
-        );
-        if (refund.status === "failed") {
-          failure ??= CommerceErrors.REFUND_NOT_ALLOWED(
-            "Another EMI of this plan could not be refunded. Refund this order again to finish.",
+        // One sent again may have been for a part only: what is left of the
+        // EMI then goes back in a refund of its own.
+        for (let resumed = true; resumed;) {
+          const state = await emiOrderRefund(orderId);
+          if (state.returned) break;
+          resumed = Boolean(state.resumeKey);
+          const refund = await refundOrder(
+            adminUserId,
+            {
+              orderId,
+              reason: request.reason,
+              preserveAccess: request.preserveAccess,
+              idempotencyKey:
+                state.resumeKey ?? `emi-plan:${plan.planId}:${state.failed}`,
+            },
+            options,
           );
+          if (refund.status === "failed") {
+            failure ??= CommerceErrors.REFUND_NOT_ALLOWED(
+              "Another EMI of this plan could not be refunded. Refund this order again to finish.",
+            );
+            break;
+          }
         }
       } catch (err) {
         failure ??= err;

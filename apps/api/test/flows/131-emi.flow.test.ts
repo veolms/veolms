@@ -656,6 +656,28 @@ await test("a refund the gateway fails for one EMI still gives back the others, 
   assert.equal(await orderStatus(second.orderId), "refunded");
 });
 
+await test("a part refund nobody heard back of does not stand for the whole EMI", async () => {
+  const course = await emiCourse();
+  const { client } = await signedUpLearner(flow, "emi");
+  const first = await buyEmi(client, course, 1);
+  const second = await buyEmi(client, course, 2);
+  flow.gateway.nextRefund("lost");
+  const part = await admin.post(`/v1/orders/${second.orderId}/refund`, {
+    amount: 100_000,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  assert.ok(part.status >= 400, JSON.stringify(part.body));
+
+  const whole = await admin.post(`/v1/orders/${first.orderId}/refund`, {});
+
+  assert.ok(whole.status < 300, JSON.stringify(whole.body));
+  assert.deepEqual(
+    flow.gateway.refundsOf(second.gatewayPaymentId).map((r) => r.amount),
+    [100_000, 300_000],
+  );
+  assert.equal(await orderStatus(second.orderId), "refunded");
+});
+
 /** The gateway takes the refund of this payment and answers for it later. */
 function settleLater(gatewayPaymentId: string) {
   const refundPayment = flow.gateway.refundPayment.bind(flow.gateway);
