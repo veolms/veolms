@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearAllCaches, invalidateCache, cacheTags } from "@veolms/api-core";
+import {
+  cacheTags,
+  clearAllCaches,
+  invalidateCache,
+  setCachesHearOthers,
+} from "@veolms/api-core";
 
 import type { AuthenticatedRequestContext } from "./auth.types.ts";
 import {
@@ -92,6 +97,31 @@ await test("changed sign-in rules or edited roles drop every session", async () 
   clearSessionAuthCache();
   await read("token-a1");
   invalidateCache([cacheTags.rbac]);
+  await read("token-a1");
+  assert.equal(read.loads, 3);
+});
+
+await test("a sign-in is remembered for 5 minutes only while other processes are heard", async (t) => {
+  clearAllCaches();
+  let now = Math.ceil(performance.now()); // whole: ages come out exact
+  t.mock.method(performance, "now", () => now);
+  setCachesHearOthers(true);
+  t.after(() => setCachesHearOthers(false));
+  const read = reader(() => context("user-a", "s-a1", "Ann"));
+
+  await read("token-a1");
+  now += 4 * 60_000;
+  await read("token-a1");
+  assert.equal(read.loads, 1);
+
+  // The connection is lost: a sign-out elsewhere would go unnoticed.
+  setCachesHearOthers(false);
+  await read("token-a1");
+  assert.equal(read.loads, 2);
+  now += 30_000;
+  await read("token-a1");
+  assert.equal(read.loads, 2);
+  now += 1;
   await read("token-a1");
   assert.equal(read.loads, 3);
 });
