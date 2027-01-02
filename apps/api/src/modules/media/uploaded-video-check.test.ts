@@ -52,7 +52,18 @@ const ANSWERS: Record<string, { out?: unknown; err?: string }> = {
   "no-length": {
     out: {
       streams: [{ ...video, duration: "0.000000" }],
-      format: { duration: "0.000000", size: "1000" },
+      format: {
+        format_name: "mov,mp4,m4a,3gp,3g2,mj2",
+        duration: "0.000000",
+        size: "1000",
+      },
+    },
+  },
+  // A live recording whose end could not be fetched: ffprobe says nothing.
+  "live-flv": {
+    out: {
+      streams: [{ ...video }, { codec_type: "audio" }],
+      format: { format_name: "flv", duration: "0.000000", size: "1000" },
     },
   },
   "sound-with-cover": {
@@ -264,6 +275,7 @@ for (const kind of [
   "good",
   "browser-recording",
   "very-short",
+  "live-flv",
   "line-cut",
   "storage-refused",
   "other-container",

@@ -16,7 +16,10 @@ export interface ProbedVideoMetadata {
   hasAudio: boolean;
   /** ffprobe read all it wanted, without a complaint. */
   readCleanly: boolean;
-  /** Null when the file does not say (a recording made in a browser). */
+  /**
+   * As the index of an MP4 or MOV states it; null without one. Of other kinds
+   * ffprobe may only look for it at the end, and say 0 when it cannot.
+   */
   exactDurationSeconds: number | null;
 }
 
@@ -33,6 +36,7 @@ interface FfprobeStream {
 }
 
 interface FfprobeFormat {
+  readonly format_name?: string;
   readonly duration?: string | number;
   readonly size?: string | number;
   readonly bit_rate?: string | number;
@@ -58,7 +62,8 @@ function parseFrameRate(rateStr?: string): number | undefined {
 }
 
 /** The boxes an MP4 or MOV can begin with. */
-const FIRST_BOXES = /^(?:ftyp|moov|mdat|free|skip|wide|styp|pnot|uuid|udta)$/u;
+const FIRST_BOXES =
+  /^(?:ftyp|moov|mdat|free|skip|wide|styp|pnot|uuid|udta|junk|pict|prfl|ediw)$/u;
 /** How other kinds of video begin: WebM/MKV, AVI, FLV, MPEG-TS and M2TS. */
 const OTHER_KINDS = /^(?:\x1a\x45\xdf\xa3|RIFF|FLV|\x47|[^]{4}\x47)/u;
 const MAX_BOXES = 1_000;
@@ -129,7 +134,7 @@ export async function probeVideoSource(
     "-format_whitelist",
     "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpegts",
     "-show_entries",
-    "format=duration,size,bit_rate:stream=width,height,codec_name,codec_type,r_frame_rate,avg_frame_rate,duration,bit_rate:stream_disposition=attached_pic",
+    "format=format_name,duration,size,bit_rate:stream=width,height,codec_name,codec_type,r_frame_rate,avg_frame_rate,duration,bit_rate:stream_disposition=attached_pic",
     "-of",
     "json",
     videoSourceUrlOrPath,
@@ -183,9 +188,10 @@ export async function probeVideoSource(
       hasVideo: movingVideo !== undefined,
       hasAudio: streams.some((s) => s.codec_type === "audio"),
       readCleanly: stderr.trim() === "",
-      exactDurationSeconds: exactDurations.length
-        ? Math.max(...exactDurations)
-        : null,
+      exactDurationSeconds:
+        exactDurations.length && /\bmp4\b/u.test(format.format_name ?? "")
+          ? Math.max(...exactDurations)
+          : null,
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
