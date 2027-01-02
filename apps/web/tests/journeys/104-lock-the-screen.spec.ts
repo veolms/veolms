@@ -212,6 +212,11 @@ test("with the lessons open beside the video, Settings and the lock both answer"
     if ((await pause.count()) === 0) await tapPicture(page);
     await pause.tap({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
+  // Offered once the player knows the phone is sideways: before that, the
+  // lessons open as a sheet and not beside the video.
+  await expect(
+    page.getByRole("button", { name: "Lock the screen" }),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "Open lessons", exact: true })
     .tap({ timeout: 5_000 });
