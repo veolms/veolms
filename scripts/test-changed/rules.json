@@ -564,6 +564,17 @@
       ]
     },
     {
+      "name": "EMI",
+      "paths": [
+        "apps/web/src/courses/emi/**",
+        "apps/web/src/courses/CourseOverviewPage.tsx",
+        "apps/api/src/modules/commerce/emi/**",
+        "packages/contracts/src/commerce/emi.ts"
+      ],
+      "flows": ["apps/api/test/flows/131-emi.flow.test.ts"],
+      "journeys": ["apps/web/tests/journeys/131-buying-by-emi.spec.ts"]
+    },
+    {
       "name": "orders",
       "paths": ["apps/web/src/orders/**", "apps/web/src/services/orders/**"],
       "flows": [],
