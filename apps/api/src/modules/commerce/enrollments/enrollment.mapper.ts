@@ -22,9 +22,14 @@ export function toEnrolledCourseContract(
   const progress =
     row.progress_percent == null || !Number.isFinite(progressValue)
       ? 0
-      : // Two decimals, so a few minutes of a long course show as more
-        // than nothing (0.42%), and a course is only 100 when it is.
-        Math.min(100, Math.max(0, Math.round(progressValue * 100) / 100));
+      : progressValue >= 100
+        ? 100
+        : progressValue <= 0
+          ? 0
+          : // Two decimals, cut off and not rounded, so the whole number
+            // shown from it is the one of the exact figure (a long course
+            // one lesson short is not 100), and never 0 once there is any.
+            Math.max(0.01, Math.floor(progressValue * 100) / 100);
 
   return {
     courseId: row.course_id,

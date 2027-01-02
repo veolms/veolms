@@ -8,7 +8,7 @@ import { DashboardPanel } from "./DashboardPanel";
 import { DashboardInfoPopover } from "./DashboardInfoPopover";
 import { CREATOR_DASHBOARD_ENROLLMENT_LIMIT } from "./dashboardQueryKeys";
 import type { NavigateProps } from "./dashboardTypes";
-import { formatDashboardPercent } from "./dashboardFormat";
+import { formatCourseProgress } from "../../learning/courseProgressFormat";
 import {
   DashboardRetryContent,
   CreatorCourseProgress,
@@ -53,7 +53,7 @@ function CreatorEnrollmentProgress({ value }: { value: number | null }) {
   return (
     <span className="creator-progress-cell" data-mobile-label="Progress">
       <span className="creator-enrollment-progress-value">
-        {formatDashboardPercent(value)}
+        {formatCourseProgress(value)}
       </span>
       <CreatorCourseProgress value={value} animated />
     </span>
