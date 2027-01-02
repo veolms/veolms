@@ -6,6 +6,7 @@ import { Ticket } from "@phosphor-icons/react/Ticket";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { X } from "@phosphor-icons/react/X";
 import { Button } from "../../components/Button";
+import { NoInterestMark } from "../emi/NoInterestMark";
 import {
   CourseCouponControl,
   type CourseCouponControlProps,
@@ -98,6 +99,8 @@ export interface CoursePriceBarProps {
    * includes" (see `IncludedCoursesList`).
    */
   includedCourses?: ReactNode;
+  /** "Pay with 3 EMIs", under the main action; left out where not offered. */
+  emi?: { parts: number; disabled: boolean; onClick: () => void };
   /** A small line right under the button: how the payment is made. */
   checkoutNote?: ReactNode;
   /** The green box at the foot of the card, for a course that is paid for. */
@@ -370,6 +373,7 @@ export function CoursePriceBar({
   onDismissError,
   perks,
   includedCourses,
+  emi,
   checkoutNote,
   guarantee,
   children,
@@ -479,9 +483,8 @@ export function CoursePriceBar({
                   onClick={action.onClick}
                 />
               ) : (
-                <Button
-                  motion="static"
-                  className={`${priceBarActionClasses} @md/price:min-w-50 @md/price:flex-[9999_1_12.5rem] ${
+                <div
+                  className={`flex flex-col gap-2.5 @md/price:min-w-50 @md/price:flex-[9999_1_12.5rem] ${
                     receipt
                       ? receiptButtonClasses
                       : coupon
@@ -490,13 +493,29 @@ export function CoursePriceBar({
                           ? buttonAloneClasses
                           : ""
                   }`}
-                  disabled={action.disabled}
-                  onClick={action.onClick}
-                  data-pay-action=""
                 >
-                  {action.icon}
-                  <span className="truncate">{action.label}</span>
-                </Button>
+                  <Button
+                    motion="static"
+                    className={priceBarActionClasses}
+                    disabled={action.disabled}
+                    onClick={action.onClick}
+                    data-pay-action=""
+                  >
+                    {action.icon}
+                    <span className="truncate">{action.label}</span>
+                  </Button>
+                  {emi ? (
+                    <Button
+                      variant="helper"
+                      className="h-12! rounded-[0.6875rem]!"
+                      disabled={emi.disabled}
+                      onClick={emi.onClick}
+                    >
+                      Pay with {emi.parts} EMIs
+                      <NoInterestMark />
+                    </Button>
+                  ) : null}
+                </div>
               )}
             </div>
           )}

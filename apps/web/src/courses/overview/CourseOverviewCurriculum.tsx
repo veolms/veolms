@@ -16,6 +16,7 @@ import {
   type ElementType,
   type MouseEvent,
 } from "react";
+import { Button } from "../../components/Button";
 import { flushSync } from "react-dom";
 import type { CourseSection } from "../../learning/courseContent";
 import {
@@ -84,6 +85,10 @@ interface CurriculumSectionRowProps {
    * Undefined on any other page.
    */
   included?: boolean;
+  /** Paying by EMI: the EMI that opens this section, and the next to pay. */
+  emiPart?: number;
+  emiNext?: number;
+  onPayEmi?: () => void;
 }
 
 /**
@@ -114,6 +119,9 @@ function CurriculumSectionRow({
   isReadOnlyPreview = false,
   isPaidCourse = false,
   included,
+  emiPart,
+  emiNext,
+  onPayEmi,
 }: CurriculumSectionRowProps) {
   const curriculumIntent = useCurriculumIntent();
   const panelId = `cov-section-panel-${section.id}`;
@@ -212,6 +220,12 @@ function CurriculumSectionRow({
                 {included ? "Included" : "Not included"}
               </span>
             ) : null}
+            {emiPart !== undefined ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-0.5 text-[0.72rem] font-semibold text-(--muted)">
+                <Lock size={11} weight="bold" aria-hidden="true" />
+                Opens with EMI {emiPart}
+              </span>
+            ) : null}
             <span>
               {lessonCount} lesson{lessonCount === 1 ? "" : "s"}
             </span>
@@ -270,6 +284,16 @@ function CurriculumSectionRow({
       >
         <div className="min-h-0 overflow-hidden">
           <div className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-2 max-[640px]:px-1.5 @xl/curriculum:px-3">
+            {emiPart !== undefined ? (
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-2.5">
+                <span className="text-[0.86rem] font-semibold text-(--text)">
+                  Opens with EMI {emiPart}
+                </span>
+                <Button variant="helper" onClick={onPayEmi}>
+                  Pay EMI {emiNext}
+                </Button>
+              </div>
+            ) : null}
             <div
               className="flex min-h-[calc(var(--lesson-rows)*76px)] flex-col gap-1.5 [contain-intrinsic-size:auto_calc(var(--lesson-rows)*76px)] [content-visibility:auto] lg:min-h-[calc(var(--lesson-rows)*54px)] lg:[contain-intrinsic-size:auto_calc(var(--lesson-rows)*54px)]"
               // The lessons' room is held before they are drawn, while the
@@ -469,6 +493,9 @@ interface CourseOverviewCurriculumProps {
    * sections it opens. Each section is marked included or not.
    */
   includedSectionIds?: ReadonlySet<string>;
+  /** Paying by EMI: the EMI that opens each section still locked. */
+  emiLocks?: ReadonlyMap<string, number>;
+  onPayEmi?: () => void;
 }
 
 export function CourseOverviewCurriculum({
@@ -487,6 +514,8 @@ export function CourseOverviewCurriculum({
   sectionsComplete = true,
   onRequestAllSections,
   includedSectionIds,
+  emiLocks,
+  onPayEmi,
 }: CourseOverviewCurriculumProps) {
   const sectionCount = Math.max(courseSections.length, totalSections ?? 0);
   const curriculumIntent = useCurriculumIntent();
@@ -629,6 +658,11 @@ export function CourseOverviewCurriculum({
                   ? includedSectionIds.has(section.sectionId)
                   : undefined
               }
+              emiPart={
+                section.sectionId ? emiLocks?.get(section.sectionId) : undefined
+              }
+              emiNext={emiLocks?.size ? Math.min(...emiLocks.values()) : 0}
+              onPayEmi={onPayEmi}
             />
           ))}
         </div>

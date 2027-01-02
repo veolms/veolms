@@ -116,6 +116,8 @@ import { CourseLearnerProgressBar } from "./overview/CourseLearnerProgressBar";
 import { CourseCertificatePanel } from "../certificates/CourseCertificatePanel";
 import { CourseLearnerProgressBarEarly } from "./overview/CourseLearnerProgressBarEarly";
 import { CourseOverviewCurriculum } from "./overview/CourseOverviewCurriculum";
+import { emiTestLocks, emiTestPlan, type EmiSection } from "./emi/emiTestData";
+import { EmiStrip } from "./emi/EmiStrip";
 import {
   CourseOverviewHero,
   overviewColumnClasses,
@@ -311,7 +313,12 @@ interface CoursePurchaseSectionProps {
    * is bought until the price comes. `paid` says which kind of box.
    */
   pendingPrice?: { paid: boolean };
+  /** TEST DATA: what the EMIs are split over; left out where not offered. */
+  emiSections?: readonly EmiSection[];
+  onRequestAllSections?: () => void;
 }
+
+const EmiDialog = lazy(() => import("./emi/EmiDialog"));
 
 function CoursePurchaseSection({
   course,
@@ -328,6 +335,8 @@ function CoursePurchaseSection({
   purchaseCourseId,
   purchaseTitle,
   pendingPrice,
+  emiSections,
+  onRequestAllSections,
 }: CoursePurchaseSectionProps) {
   const pricePending = Boolean(pendingPrice);
   const user = useAuthStore((state) => state.user);
@@ -389,6 +398,8 @@ function CoursePurchaseSection({
   const [customAmountError, setCustomAmountError] = useState<string | null>(
     null,
   );
+
+  const [emiOpen, setEmiOpen] = useState(false);
 
   const [couponInputOpen, setCouponInputOpen] = useState(false);
   const [couponCodeInput, setCouponCodeInput] = useState("");
@@ -1636,9 +1647,34 @@ function CoursePurchaseSection({
         }
       : undefined;
 
+  const emiPlan =
+    emiSections &&
+    isPaidPurchase &&
+    !isReadOnlyPreview &&
+    !isEnrolled &&
+    !includingCourse &&
+    !pricePending &&
+    voluntaryAmount <= baseNumericPrice &&
+    !(pricingForAllRegions?.international && priceRegion === null) &&
+    courseCurrency === "INR"
+      ? emiTestPlan(appliedCoupon?.totalAmount ?? baseNumericPrice, emiSections)
+      : null;
+
   return (
     <CoursePriceBar
       panelRef={buyPanelRef}
+      emi={
+        emiPlan
+          ? {
+              parts: emiPlan.length,
+              disabled: ctaDisabled,
+              onClick: () => {
+                onRequestAllSections?.();
+                setEmiOpen(true);
+              },
+            }
+          : undefined
+      }
       regional={pendingPrice ? undefined : regionalPrices}
       pendingPrice={
         pendingPrice
@@ -1781,6 +1817,16 @@ function CoursePurchaseSection({
           onCustomAmountInputChange={setCustomAmountInput}
           onCustomAmountErrorChange={setCustomAmountError}
         />
+      ) : null}
+      {emiOpen && emiPlan ? (
+        <Suspense fallback={null}>
+          {/* TEST DATA: paying only closes it. */}
+          <EmiDialog
+            parts={emiPlan}
+            onPay={() => setEmiOpen(false)}
+            onClose={() => setEmiOpen(false)}
+          />
+        </Suspense>
       ) : null}
       {phoneGate ? (
         <Suspense fallback={null}>
@@ -2772,6 +2818,10 @@ function CourseOverviewContent({
     getCourseRouteKey(course),
     { enabled: learnerPlays && !resume },
   );
+  // TEST DATA: every learner of a paid course has paid EMI 1.
+  const emiPlan =
+    learnerPlays && isPaidCourse ? emiTestPlan(12000, courseSections) : null;
+  const emiLocks = emiPlan ? emiTestLocks(emiPlan) : undefined;
   const learnerPercent = course.progress ?? 0;
   // The lesson the learner carries on with, readied ahead of the press on
   // the picture's play button or the band's "Continue Learning", and once
@@ -3042,6 +3092,14 @@ function CourseOverviewContent({
               />
             ) : isEnrolled ? (
               <div className="flex flex-col gap-4">
+                {emiPlan ? (
+                  <EmiStrip
+                    parts={emiPlan}
+                    paid={1}
+                    onPayNext={() => {}}
+                    onPayRest={() => {}}
+                  />
+                ) : null}
                 <CourseLearnerProgressBar
                   courseKey={getCourseRouteKey(course)}
                   courseTitle={title}
@@ -3099,6 +3157,10 @@ function CourseOverviewContent({
                 viewerKnown={viewer === "known"}
                 purchaseCourseId={offer?.courseId}
                 purchaseTitle={offer?.title}
+                emiSections={offer ? undefined : courseSections}
+                onRequestAllSections={
+                  sectionsComplete ? undefined : onRequestAllSections
+                }
                 // A page is built with no price, and one opened from another
                 // page waits for its access answer: the whole box is drawn
                 // meanwhile, the price with a shimmer or the one this tab
@@ -3145,6 +3207,8 @@ function CourseOverviewContent({
           sectionsComplete={sectionsComplete}
           onRequestAllSections={onRequestAllSections}
           includedSectionIds={includedSectionIds}
+          emiLocks={emiLocks}
+          onPayEmi={() => {}}
         />
 
         {/* 4. About this course, under the curriculum */}
