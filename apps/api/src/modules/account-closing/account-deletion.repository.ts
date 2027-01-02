@@ -236,6 +236,10 @@ export async function keepPaymentsNameless(
   await sql`update order_item_courses set user_id = ${keeperId} where user_id = ${userId}`.execute(
     trx,
   );
+  // An EMI plan is written with its first order, so it moves with the orders.
+  await sql`update emi_plans set user_id = ${keeperId} where user_id = ${userId}`.execute(
+    trx,
+  );
   // The stored invoice names them; the next one asked for says "Deleted user".
   await sql`
     update orders set user_id = ${keeperId}, gstin = null,
