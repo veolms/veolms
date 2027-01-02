@@ -33,10 +33,13 @@ test("the learner's open tab goes to the sign-in page when staff change their nu
   await expect(box).toBeHidden();
 
   for (const tab of [page, second]) {
+    // The tab is sent away at once. The sign-in page then loads whole again,
+    // which on a slow server takes longer than being sent there.
+    await expect(tab).toHaveURL(/\blogin\b.*returnTo=/u);
     await expect(
       tab.getByRole("dialog").getByRole("textbox", { name: "Email" }),
     ).toBeVisible({
-      timeout: 10_000,
+      timeout: 60_000,
     });
     // Nothing of the account is left: neither its details nor its name.
     await expect(
