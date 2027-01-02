@@ -34,6 +34,9 @@ function piecesOf(text) {
  * (RFC 8216, 4.1). A short last piece alone does not count.
  */
 export function peakAndMean(pieces, target) {
+  if (!pieces.every(({ seconds }) => seconds > 0)) {
+    throw new Error("A piece does not say how long it is.");
+  }
   if (pieces.some(({ seconds }) => seconds > target * 1.5)) {
     throw new Error("A piece is far longer than the target duration.");
   }

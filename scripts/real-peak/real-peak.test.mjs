@@ -53,6 +53,12 @@ test("no number is given where none can be worked out", () => {
   assert.throws(() => peakAndMean(two, 2), /target duration/u);
   assert.throws(() => peakAndMean(two, Number.NaN), /target duration/u);
   const short = { seconds: 2, bytes: 1 };
+  for (const seconds of [Number.NaN, 0]) {
+    assert.throws(
+      () => peakAndMean([short, { seconds, bytes: 9 }, short], 2),
+      /how long/u,
+    );
+  }
   assert.throws(
     () => peakAndMean([short, ...two, short], 2),
     /longer than the target duration/u,
