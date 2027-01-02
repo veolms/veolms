@@ -155,6 +155,9 @@ const OWN_WORDS = new Set([
   "auto-quality-step-down",
   "watchdog",
   "standby-prepare",
+  // Steps of "decode-recovery".
+  "back-up",
+  "error-screen",
 ]);
 
 /**
@@ -178,7 +181,10 @@ export function readReport(message: string, scrub: Scrub): unknown {
   };
   const clean = (value: unknown): unknown => {
     if (typeof value === "string") {
-      return OWN_WORDS.has(value) ? value : scrub(value);
+      return OWN_WORDS.has(value)
+        ? value
+        : // Twice: plain, and as it stands inside JSON.
+          (JSON.parse(scrub(JSON.stringify(scrub(value)))) as string);
     }
     if (Array.isArray(value)) return value.map(clean);
     if (value === null || typeof value !== "object") return value;

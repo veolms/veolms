@@ -280,6 +280,7 @@ describe("what may be written down or printed", () => {
       { detail: { segmentToken: ["0123456789abcdef"] } },
       { detail: { why: "no answer\nsecret-course" } },
       { detail: { why: '{"token":"0123456789abcdef"}' } },
+      { detail: { list: ['{"secret-course":1}'] } },
     ]) {
       const text = JSON.stringify(
         readReport(JSON.stringify(["ev", 1, payload]), site),
