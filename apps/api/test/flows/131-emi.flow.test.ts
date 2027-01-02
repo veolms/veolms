@@ -14,7 +14,9 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import { courseAccess, createCourse, play } from "./setup/flow-courses.ts";
+import { fakePaymentGateways } from "./setup/fake-payment-gateway.ts";
 import type { FlowCourse, FlowCourseOptions } from "./setup/flow-courses.ts";
+import { sql } from "kysely";
 
 const flow = await startFlowApp();
 // The app's own code, loaded after the test settings above are in place.
@@ -22,6 +24,10 @@ const { createOutboxService } =
   await import("../../src/events/outbox.service.ts");
 const { sendEmiReminders } =
   await import("../../src/modules/commerce/emi/emi.reminder.ts");
+const { createRefundReconciliationWorker } =
+  await import("../../src/modules/commerce/fulfillment/refund-reconciliation.worker.ts");
+const { lockBuyerCheckout } =
+  await import("../../src/modules/commerce/orders/order.repository.ts");
 const admin = await signedInAdmin(flow);
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -623,6 +629,106 @@ await test("a refunded EMI leaves the course a link gave", async () => {
 
   assert.equal(await orderStatus(first.orderId), "refunded");
   assert.equal((await play(client, course, 5)).status, 200);
+});
+
+await test("a refund the gateway fails for one EMI still gives back the others, and a retry finishes", async () => {
+  const course = await emiCourse();
+  const { client } = await signedUpLearner(flow, "emi");
+  const first = await buyEmi(client, course, 1);
+  const second = await buyEmi(client, course, 2);
+  const third = await buyEmi(client, course, 3);
+  const refundPayment = flow.gateway.refundPayment.bind(flow.gateway);
+  flow.gateway.refundPayment = (input) =>
+    input.gatewayPaymentId === second.gatewayPaymentId
+      ? Promise.reject(new Error("the gateway is down"))
+      : refundPayment(input);
+  const refund = () => admin.post(`/v1/orders/${first.orderId}/refund`, {});
+
+  assert.ok((await refund()).status >= 400);
+  assert.equal(await orderStatus(first.orderId), "refunded");
+  assert.equal(await orderStatus(second.orderId), "paid");
+  assert.equal(await orderStatus(third.orderId), "refunded");
+
+  flow.gateway.refundPayment = refundPayment;
+  const retried = await refund();
+
+  assert.ok(retried.status < 300, JSON.stringify(retried.body));
+  assert.equal(await orderStatus(second.orderId), "refunded");
+});
+
+/** The gateway takes the refund of this payment and answers for it later. */
+function settleLater(gatewayPaymentId: string) {
+  const refundPayment = flow.gateway.refundPayment.bind(flow.gateway);
+  flow.gateway.refundPayment = (input) => {
+    flow.gateway.refundPayment = refundPayment;
+    if (input.gatewayPaymentId === gatewayPaymentId) {
+      flow.gateway.nextRefund("pending");
+    } else {
+      settleLater(gatewayPaymentId);
+    }
+    return refundPayment(input);
+  };
+}
+
+/** The gateway answers that the refund it took has failed. */
+async function failRefundOf(gatewayPaymentId: string) {
+  flow.gateway.failRefund(
+    flow.gateway.refundsOf(gatewayPaymentId).at(-1)!.gatewayRefundId,
+  );
+  const quiet = () => {};
+  const logger = {
+    info: quiet,
+    warn: quiet,
+    error: quiet,
+    debug: quiet,
+    child: () => logger,
+  } as never;
+  await createRefundReconciliationWorker({
+    database: flow.database,
+    paymentGateways: fakePaymentGateways(flow.gateway),
+    logger,
+    staleAfterMinutes: 0,
+  }).reconcileStaleRefunds();
+}
+
+const refundOrder = (orderId: string) =>
+  admin.post(`/v1/orders/${orderId}/refund`, {});
+
+await test("an EMI refund the gateway failed later is sent anew when asked again", async () => {
+  const course = await emiCourse();
+  const { client } = await signedUpLearner(flow, "emi");
+  const first = await buyEmi(client, course, 1);
+  const second = await buyEmi(client, course, 2);
+  settleLater(second.gatewayPaymentId);
+  assert.ok((await refundOrder(first.orderId)).status < 300);
+  await failRefundOf(second.gatewayPaymentId);
+  assert.equal(await orderStatus(second.orderId), "paid");
+
+  const retried = await refundOrder(first.orderId);
+
+  assert.ok(retried.status < 300, JSON.stringify(retried.body));
+  assert.equal(await orderStatus(second.orderId), "refunded");
+});
+
+await test("a refund waits for the buyer's payment in progress", async () => {
+  const course = await emiCourse();
+  const { client, userId } = await signedUpLearner(flow, "emi");
+  const first = await buyEmi(client, course, 1);
+  let refund!: ReturnType<typeof refundOrder>;
+
+  await flow.database.transaction().execute(async (trx) => {
+    await lockBuyerCheckout(trx, userId);
+    refund = refundOrder(first.orderId);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const reserved = await flow.database
+      .selectFrom("refunds")
+      .select("id")
+      .where("order_id", "=", first.orderId)
+      .execute();
+    assert.equal(reserved.length, 0);
+  });
+
+  assert.ok((await refund).status < 300);
 });
 
 test.after(async () => {
