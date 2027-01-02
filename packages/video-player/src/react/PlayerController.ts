@@ -1008,12 +1008,11 @@ export class PlayerController {
    * counts this, not the requested step.
    */
   seekBy(delta: number): number {
-    const { duration, source } = this.#snapshot.media;
+    const { duration } = this.#snapshot.media;
     // A load that failed shows 0, not where the video is to go on.
     const currentTime =
       this.#pendingMediaProperties.seekTime ??
-      (this.#snapshot.media.currentTime ||
-        (this.#place ?? source?.startTime ?? 0));
+      (this.#snapshot.media.currentTime || this.startPlace());
     const end = Number.isFinite(duration) && duration > 0 ? duration : null;
     const target = Math.max(
       0,
@@ -1203,6 +1202,11 @@ export class PlayerController {
   setStoryboard(frames: readonly StoryboardFrame[]): void {
     this.#snapshot = { ...this.#snapshot, storyboard: [...frames] };
     this.notify();
+  }
+
+  /** Where a load starts the video: its own place before the source's. */
+  startPlace(): number {
+    return this.#place ?? this.#snapshot.media.source?.startTime ?? 0;
   }
 
   setStartStill(frame: StoryboardFrame | null): void {

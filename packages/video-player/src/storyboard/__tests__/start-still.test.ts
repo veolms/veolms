@@ -101,6 +101,7 @@ function opening(t: TestContext, line: number | null = FAST_LINE) {
   let still: StoryboardFrame | null = null;
   const controller = {
     getSnapshot: () => ({ media }),
+    startPlace: () => media.source.startTime ?? 0,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
