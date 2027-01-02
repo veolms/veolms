@@ -325,13 +325,17 @@ test("an outage many people report makes every ticket and one notification", asy
   );
   // The player's Report button writes every report with the same first
   // lines: three different errors are not one outage, the same error is.
-  const playerReport = ([code, message]: readonly [string, string]) =>
+  const playerReport = (
+    [code, message]: readonly [string, string],
+    httpStatus?: number,
+  ) =>
     [
       "Video error reported by the learner from the player.",
       "",
       "Lesson: React Hooks lesson 3",
       "Page: /learn/react-hooks/lecture-3",
       `Error: ${code} (playback): ${message}`,
+      ...(httpStatus ? [`HTTP status: ${httpStatus}`] : []),
       "",
       "The screenshot and the full request list are attached (video-report.json).",
     ].join("\n");
@@ -347,6 +351,22 @@ test("an outage many people report makes every ticket and one notification", asy
     different.map(({ reports }) => reports),
     [undefined, undefined, undefined],
     "three different player errors are three problems",
+  );
+  // One code stands for every refused request: the server's answer tells
+  // a 403, a 404 and a 500 apart.
+  const refused = ["SHAKA_1001", "The video could not be loaded"] as const;
+  const answers = await reportAll("pstatus", (number) =>
+    playerReport(refused, [403, 404, 500][number - 1]),
+  );
+  assert.deepEqual(
+    answers.map(({ reports }) => reports),
+    [undefined, undefined, undefined],
+    "one code with three different server answers is three problems",
+  );
+  const sameAnswer = await reportAll("p500", playerReport(refused, 500));
+  assert.ok(
+    sameAnswer.some(({ reports }) => reports !== undefined),
+    "the same server answer from many is one outage",
   );
   const same = await reportAll("psame", playerReport(errors[0]));
   assert.ok(
