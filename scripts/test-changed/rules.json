@@ -613,10 +613,14 @@
       "name": "legal page editor",
       "paths": [
         "apps/web/src/platform/legal-pages/**",
-        "apps/web/src/services/legal-pages/**"
+        "apps/web/src/services/legal-pages/**",
+        "apps/web/src/legal/whatsappStopSentence.ts"
       ],
       "flows": [],
-      "journeys": ["apps/web/tests/journeys/74-typed-work-is-kept.spec.ts"]
+      "journeys": [
+        "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
+        "apps/web/tests/journeys/126-legal-whatsapp-sentence-hint.spec.ts"
+      ]
     },
     {
       "name": "home page editor",
