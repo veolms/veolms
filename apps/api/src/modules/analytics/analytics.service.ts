@@ -397,6 +397,10 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
   ) {
     const scopeInfo = await resolveCoursesInScope(actor, query.courseId);
     const range = resolveDateRange(query);
+    const timeZone =
+      (query.timeZone &&
+        (await resolveSupportedTimeZone(database, query.timeZone))) ||
+      "UTC";
     const courseIdFilter: string | string[] | undefined =
       scopeInfo.isPlatformWide
         ? undefined
@@ -406,7 +410,14 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
     const isEmpty =
       !scopeInfo.isPlatformWide && scopeInfo.courseIds.length === 0;
     const scope = await orderService.getAcademyScope();
-    return { ...scopeInfo, ...range, courseIdFilter, isEmpty, scope };
+    return {
+      ...scopeInfo,
+      ...range,
+      timeZone,
+      courseIdFilter,
+      isEmpty,
+      scope,
+    };
   }
 
   async function buildCoursePerformance(
@@ -480,25 +491,21 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
     });
   }
 
-  /** Every UTC day of the range, in order, a zero row where nothing happened. */
+  /** Every day of the range, in order, a zero row where nothing happened. */
   function fillDays<T extends { date: string }>(
     points: T[],
-    from: Date,
-    to: Date,
+    { from, to, timeZone }: { from: Date; to: Date; timeZone: string },
     empty: (date: string) => T,
   ): T[] {
     const byDate = new Map(points.map((point) => [point.date, point]));
-    const start = Date.UTC(
-      from.getUTCFullYear(),
-      from.getUTCMonth(),
-      from.getUTCDate(),
+    const first = localDateInZone(from, timeZone);
+    // `to` is the end of the last day, or a moment in it.
+    const last = localDateInZone(new Date(to.getTime() - 1), timeZone);
+    const count =
+      Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + 1;
+    return daysUntil(last, count).map(
+      (date) => byDate.get(date) ?? empty(date),
     );
-    const filled: T[] = [];
-    for (let time = start; time < to.getTime(); time += DAY_MS) {
-      const date = new Date(time).toISOString().slice(0, 10);
-      filled.push(byDate.get(date) ?? empty(date));
-    }
-    return filled;
   }
 
   const emptyDailyOrders = (date: string) => ({
@@ -587,6 +594,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         courseId: courseIdFilter,
         from,
         to,
+        timeZone: context.timeZone,
       }),
     ]);
 
@@ -602,6 +610,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         from,
         to,
         currency,
+        timeZone: context.timeZone,
       }),
       buildCoursePerformance(
         scope,
@@ -628,8 +637,8 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           progressCompletionCurrent.completionRate,
           progressCompletionPrev.completionRate,
         ),
-        dailyOrders: fillDays(dailyOrders, from, to, emptyDailyOrders),
-        dailyEnrollments: fillDays(dailyEnrollments, from, to, emptyTrendPoint),
+        dailyOrders: fillDays(dailyOrders, context, emptyDailyOrders),
+        dailyEnrollments: fillDays(dailyEnrollments, context, emptyTrendPoint),
         coursePerformance,
       },
     };
@@ -690,7 +699,10 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         to: prevTo,
         currency,
       }),
-      analyticsRepo.getDailyOrderSeries(database, scope, window),
+      analyticsRepo.getDailyOrderSeries(database, scope, {
+        ...window,
+        timeZone: context.timeZone,
+      }),
       analyticsRepo.getRevenueByProduct(database, scope, {
         ...window,
         limit: TOP_PRODUCTS_LIMIT,
@@ -729,7 +741,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           paid: funnelCurrent.paid,
           refunded: funnelCurrent.refunded,
         },
-        daily: fillDays(daily, from, to, emptyDailyOrders),
+        daily: fillDays(daily, context, emptyDailyOrders),
         byProduct,
         sources,
         paymentMethods,
@@ -800,6 +812,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         courseId: courseIdFilter,
         from,
         to,
+        timeZone: context.timeZone,
       }),
       analyticsRepo.getContentInsights(database, {
         courseId: courseIdFilter,
@@ -856,7 +869,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
           hours(snapshotPrev.videoSeconds),
         ),
         quizAttempts: kpi(quizzesCurrent.attempts, quizzesPrev.attempts),
-        dailyEnrollments: fillDays(dailyEnrollments, from, to, emptyTrendPoint),
+        dailyEnrollments: fillDays(dailyEnrollments, context, emptyTrendPoint),
         topCourses: targetIds.map((courseId) => {
           const progress = progressByCourse.get(courseId);
           const counts = countsByCourse.get(courseId);
@@ -1210,6 +1223,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       query.courseId ?? "",
       query.from?.toISOString() ?? "",
       query.to?.toISOString() ?? "",
+      query.timeZone ?? "",
     ].join("|");
   }
 
