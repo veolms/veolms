@@ -17,6 +17,8 @@ export const PLAYER_SWITCHES = [
   "preparedLessonKept",
   /** The last picture stays while the same lesson is loaded again. */
   "keepPictureOnReload",
+  /** A lesson slow to show its first picture shows a still of itself until then. */
+  "stillBeforePicture",
 ] as const;
 
 export type PlayerSwitch = (typeof PLAYER_SWITCHES)[number];
