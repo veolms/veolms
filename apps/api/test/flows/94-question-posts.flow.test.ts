@@ -394,7 +394,9 @@ await test("a row about a question says which problem it is, and names no lesson
   const ordinary = (await rows(reader.client, "all")).find(
     (one) => one.id === lessonPost.id,
   )!;
-  assert.ok(!("codingAssignmentId" in ordinary) && !("courseSlug" in ordinary));
+  assert.ok(
+    !("codingAssignmentId" in ordinary) && ordinary.courseSlug === course.slug,
+  );
   assert.ok(ordinary.lessonTitle);
 });
 
