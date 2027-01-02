@@ -39,6 +39,8 @@ interface ExpandableSearchProps {
   closeOnEmptyBlur?: boolean;
   className?: string;
   shellClassName?: string;
+  /** Off where something else opens the search (a menu). */
+  trigger?: boolean;
   triggerClassName?: string;
   triggerIconSize?: number;
   backButtonClassName?: string;
@@ -80,6 +82,7 @@ export function ExpandableSearch({
   closeOnEmptyBlur = false,
   className = "",
   shellClassName = "",
+  trigger = true,
   triggerClassName = "",
   triggerIconSize = 23.75,
   backButtonClassName = "",
@@ -197,21 +200,23 @@ export function ExpandableSearch({
         data-expandable-search-idle
       >
         {children}
-        <button
-          type="button"
-          className={`${useForcedDesktopLayout ? "hidden" : "flex"} ${compact ? "size-9" : "size-11"} shrink-0 items-center justify-center border-0! bg-transparent! shadow-none! transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${foregroundClass} ${persistentTriggerClass} ${triggerClassName}`.trim()}
-          aria-label={label}
-          aria-expanded={open}
-          aria-controls={inputId}
-          title={label}
-          onClick={openSearch}
-        >
-          <MagnifyingGlass
-            size={triggerIconSize}
-            weight="bold"
-            aria-hidden="true"
-          />
-        </button>
+        {trigger ? (
+          <button
+            type="button"
+            className={`${useForcedDesktopLayout ? "hidden" : "flex"} ${compact ? "size-9" : "size-11"} shrink-0 items-center justify-center border-0! bg-transparent! shadow-none! transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${foregroundClass} ${persistentTriggerClass} ${triggerClassName}`.trim()}
+            aria-label={label}
+            aria-expanded={open}
+            aria-controls={inputId}
+            title={label}
+            onClick={openSearch}
+          >
+            <MagnifyingGlass
+              size={triggerIconSize}
+              weight="bold"
+              aria-hidden="true"
+            />
+          </button>
+        ) : null}
       </div>
 
       <div

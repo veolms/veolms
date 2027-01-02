@@ -296,6 +296,7 @@ export function CourseLessonsDrawerContent({
           loadFailed={courseUnavailable === "failed"}
           onClose={closeLessonDrawer}
           onLessonSearchOpen={phoneLessonDrawer ? expandOnSearch : undefined}
+          searchInMenu={phoneLessonDrawer}
           drawerHeroControlProps={
             phoneLessonDrawer ? lessonDrawerHeroControlProps : undefined
           }
