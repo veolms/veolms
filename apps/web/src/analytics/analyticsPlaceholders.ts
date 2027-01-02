@@ -31,7 +31,7 @@ export const OVERVIEW_PLACEHOLDER: AnalyticsTabPlaceholderSpec = {
   sections: [
     {
       title: "Performance Over Time",
-      description: "Net revenue and paid orders per UTC day",
+      description: "Net revenue and paid orders per day",
       kind: "chart",
     },
     {
@@ -55,7 +55,7 @@ export const REVENUE_PLACEHOLDER: AnalyticsTabPlaceholderSpec = {
   sections: [
     {
       title: "Revenue Over Time",
-      description: "Gross sales and net revenue per UTC day",
+      description: "Gross sales and net revenue per day",
       kind: "chart",
     },
     {
@@ -119,7 +119,7 @@ export const COURSES_PLACEHOLDER: AnalyticsTabPlaceholderSpec = {
   sections: [
     {
       title: "Enrollments Over Time",
-      description: "New enrollments per UTC day, every source",
+      description: "New enrollments per day, every source",
       kind: "chart",
     },
     {

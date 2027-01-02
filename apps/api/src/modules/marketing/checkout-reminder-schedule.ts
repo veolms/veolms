@@ -1,4 +1,5 @@
 import { type MarketingAutomationSettings } from "@veolms/contracts";
+import { localInstant } from "../../lib/time-zone.ts";
 
 /** The zone quiet hours use when an academy has none of its own. */
 export const CHECKOUT_REMINDER_TIME_ZONE = "Asia/Kolkata";
@@ -32,46 +33,6 @@ function localParts(at: Date, timeZone: string): LocalParts {
     day: read("day"),
     hour: read("hour") % 24,
   };
-}
-
-/** The zone's offset from UTC at an instant, in milliseconds. */
-function offsetAt(at: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  }).formatToParts(at);
-  const read = (type: string) =>
-    Number(parts.find((part) => part.type === type)?.value);
-  const asUtc = Date.UTC(
-    read("year"),
-    read("month") - 1,
-    read("day"),
-    read("hour") % 24,
-    read("minute"),
-    read("second"),
-  );
-  return asUtc - Math.floor(at.getTime() / 1000) * 1000;
-}
-
-/** The instant a local wall time (on a given local date) happens. */
-function localInstant(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  timeZone: string,
-): Date {
-  const wall = Date.UTC(year, month - 1, day, hour, 0, 0);
-  let instant = wall - offsetAt(new Date(wall), timeZone);
-  // The offset can differ at the corrected instant (a clock change); settle it.
-  instant = wall - offsetAt(new Date(instant), timeZone);
-  return new Date(instant);
 }
 
 /**

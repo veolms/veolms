@@ -35,7 +35,7 @@ export function createAnalyticsController({
       service.courses(actor(request), request.query),
     dashboard: async (
       request: FastifyRequest<{ Querystring: DashboardQuery }>,
-    ) => service.dashboard(actor(request), request.query.range),
+    ) => service.dashboard(actor(request), request.query),
   };
 }
 
