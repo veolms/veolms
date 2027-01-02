@@ -29,6 +29,7 @@ import { LessonContentPanel } from "./workspace/LessonContentPanel";
 import { CurriculumColumn } from "./workspace/CurriculumColumn";
 
 // Fetched, with the payment code it brings, only when it is opened.
+import { EmiPhoneCheck } from "../courses/emi/EmiPhoneCheck";
 import { useCourseUpgradePurchase } from "./upgrade/useCourseUpgradePurchase";
 const UpgradeCourseDialog = lazy(() => import("./upgrade/UpgradeCourseDialog"));
 import { CourseLessonsDrawerContent } from "./workspace/CourseLessonsDrawerContent";
@@ -1197,6 +1198,7 @@ export function LearningWorkspace({
         className="floating-scrollbar--curriculum floating-scrollbar--drawer"
         disabled={!lessonDrawer}
       />
+      <EmiPhoneCheck payment={emiPayment} />
       {upgradeOpen && courseOverview ? (
         <Suspense fallback={null}>
           <UpgradeCourseDialog

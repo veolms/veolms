@@ -45,6 +45,7 @@ export function useCourseUpgradePurchase({
   const [gatewayOpen, setGatewayOpen] = useState(false);
   // One key for this purchase, so a second press reaches the same order.
   const idempotencyKeyRef = useRef<string | null>(null);
+  const lastEmiRef = useRef<CheckoutEmi | undefined>(undefined);
   // What the key was made for: the whole course, or which EMIs.
   const keyedForRef = useRef<string>("");
   const stopGatewayRef = useRef<StopGatewayCheckout | null>(null);
@@ -102,6 +103,7 @@ export function useCourseUpgradePurchase({
 
   /** `emi`: pays the next EMI of the learner's plan, or all that are left. */
   async function pay(emi?: CheckoutEmi) {
+    lastEmiRef.current = emi;
     const keyedFor = JSON.stringify(emi ?? null);
     if (keyedForRef.current !== keyedFor) idempotencyKeyRef.current = null;
     keyedForRef.current = keyedFor;
@@ -242,6 +244,11 @@ export function useCourseUpgradePurchase({
     notice,
     needsPhone,
     closePhoneCheck: () => setNeedsPhone(false),
+    /** The number is checked: the same purchase goes on. */
+    payAfterPhoneCheck: () => {
+      setNeedsPhone(false);
+      void pay(lastEmiRef.current);
+    },
     savedPhoneNo:
       currentUser.data && !currentUser.data.mobileVerified
         ? currentUser.data.phoneNo

@@ -89,6 +89,8 @@ interface CurriculumSectionRowProps {
   emiPart?: number;
   emiNext?: number;
   onPayEmi?: () => void;
+  /** A payment is on its way: no second one is started. */
+  emiBusy?: boolean;
 }
 
 /**
@@ -122,6 +124,7 @@ function CurriculumSectionRow({
   emiPart,
   emiNext,
   onPayEmi,
+  emiBusy,
 }: CurriculumSectionRowProps) {
   const curriculumIntent = useCurriculumIntent();
   const panelId = `cov-section-panel-${section.id}`;
@@ -289,7 +292,7 @@ function CurriculumSectionRow({
                 <span className="text-[0.86rem] font-semibold text-(--text)">
                   Opens with EMI {emiPart}
                 </span>
-                <Button variant="helper" onClick={onPayEmi}>
+                <Button variant="helper" disabled={emiBusy} onClick={onPayEmi}>
                   Pay EMI {emiNext}
                 </Button>
               </div>
@@ -508,6 +511,8 @@ interface CourseOverviewCurriculumProps {
   /** The EMI the learner pays next, which the locked sections' button names. */
   emiNext?: number;
   onPayEmi?: () => void;
+  /** A payment is on its way: no second one is started. */
+  emiBusy?: boolean;
 }
 
 export function CourseOverviewCurriculum({
@@ -529,6 +534,7 @@ export function CourseOverviewCurriculum({
   emiLocks,
   emiNext,
   onPayEmi,
+  emiBusy,
 }: CourseOverviewCurriculumProps) {
   const sectionCount = Math.max(courseSections.length, totalSections ?? 0);
   const curriculumIntent = useCurriculumIntent();
@@ -676,6 +682,7 @@ export function CourseOverviewCurriculum({
               }
               emiNext={emiNext}
               onPayEmi={onPayEmi}
+              emiBusy={emiBusy}
             />
           ))}
         </div>

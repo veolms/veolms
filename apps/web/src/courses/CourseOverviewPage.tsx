@@ -120,6 +120,7 @@ import { CourseLearnerProgressBarEarly } from "./overview/CourseLearnerProgressB
 import { CourseOverviewCurriculum } from "./overview/CourseOverviewCurriculum";
 import { emiPartOf, type EmiSection } from "./emi/emi";
 import { useCourseUpgradePurchase } from "../learning/upgrade/useCourseUpgradePurchase";
+import { EmiPhoneCheck } from "./emi/EmiPhoneCheck";
 import { EmiStrip } from "./emi/EmiStrip";
 import {
   CourseOverviewHero,
@@ -3147,6 +3148,7 @@ function CourseOverviewContent({
               />
             ) : isEnrolled ? (
               <div className="flex flex-col gap-4">
+                <EmiPhoneCheck payment={emiPayment} />
                 {unpaidEmi ? (
                   <EmiStrip
                     plan={unpaidEmi}
@@ -3273,6 +3275,7 @@ function CourseOverviewContent({
           emiLocks={emiLocks}
           emiNext={unpaidEmi ? unpaidEmi.paid + 1 : undefined}
           onPayEmi={payNextEmi}
+          emiBusy={emiPayment.busy}
         />
 
         {/* 4. About this course, under the curriculum */}
