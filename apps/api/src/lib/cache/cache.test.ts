@@ -92,6 +92,60 @@ await test("an entry expires after its TTL", async () => {
   cache.dispose();
 });
 
+/** Moves the clock entry ages are measured on. */
+function mockClock(t: TestContext) {
+  let now = Math.ceil(performance.now()); // whole: ages come out exact
+  t.mock.method(performance, "now", () => now);
+  return (ms: number) => {
+    now += ms;
+  };
+}
+
+await test("not hearing other processes, nothing older than 30 s is served, whatever its TTL", async (t) => {
+  const advance = mockClock(t);
+  const cache = newCache<string>({ ttlMs: 300_000 });
+  const load = counted("value");
+  await cache.fetch("key", load);
+  cache.set("set", "value");
+
+  advance(UNSYNCED_TTL_MS);
+  await cache.fetch("key", load);
+  assert.equal(load.calls, 1, "30 s old is still served");
+
+  advance(1);
+  assert.equal(cache.get("set"), undefined);
+  assert.equal(cache.stats().entries, 1, "the old entry is dropped");
+  await cache.fetch("key", load);
+  assert.equal(load.calls, 2);
+  cache.dispose();
+});
+
+await test("hearing other processes, an entry is served up to its TTL; losing them limits it at once", async (t) => {
+  const advance = mockClock(t);
+  setCachesHearOthers(true);
+  t.after(() => setCachesHearOthers(false));
+  const cache = newCache<string>({ ttlMs: 300_000 });
+  const load = counted("value");
+  await cache.fetch("key", load);
+  await cache.fetch("other", load);
+
+  advance(299_000);
+  await cache.fetch("key", load);
+  assert.equal(load.calls, 2);
+
+  setCachesHearOthers(false);
+  assert.equal(cache.get("other"), undefined);
+  await cache.fetch("key", load);
+  assert.equal(load.calls, 3);
+
+  setCachesHearOthers(true);
+  advance(301_000);
+  await sleep(5); // the LRU reads the clock once a millisecond
+  await cache.fetch("key", load);
+  assert.equal(load.calls, 4, "the TTL still holds");
+  cache.dispose();
+});
+
 await test("a TTL of 0 turns the cache off", async () => {
   const cache = newCache<string>({ ttlMs: 0 });
   const load = counted("value");
@@ -297,59 +351,5 @@ await test("a value to be kept is read on the boss, not this server's copy", asy
       configureCaches({ enabled: true });
     }
   });
-  cache.dispose();
-});
-
-/** Moves the clock entry ages are measured on. */
-function mockClock(t: TestContext) {
-  let now = Math.ceil(performance.now()); // whole: ages come out exact
-  t.mock.method(performance, "now", () => now);
-  return (ms: number) => {
-    now += ms;
-  };
-}
-
-await test("not hearing other processes, nothing older than 30 s is served, whatever its TTL", async (t) => {
-  const advance = mockClock(t);
-  const cache = newCache<string>({ ttlMs: 300_000 });
-  const load = counted("value");
-  await cache.fetch("key", load);
-  cache.set("set", "value");
-
-  advance(UNSYNCED_TTL_MS);
-  await cache.fetch("key", load);
-  assert.equal(load.calls, 1, "30 s old is still served");
-
-  advance(1);
-  assert.equal(cache.get("set"), undefined);
-  assert.equal(cache.stats().entries, 1, "the old entry is dropped");
-  await cache.fetch("key", load);
-  assert.equal(load.calls, 2);
-  cache.dispose();
-});
-
-await test("hearing other processes, an entry is served up to its TTL; losing them limits it at once", async (t) => {
-  const advance = mockClock(t);
-  setCachesHearOthers(true);
-  t.after(() => setCachesHearOthers(false));
-  const cache = newCache<string>({ ttlMs: 300_000 });
-  const load = counted("value");
-  await cache.fetch("key", load);
-  await cache.fetch("other", load);
-
-  advance(299_000);
-  await cache.fetch("key", load);
-  assert.equal(load.calls, 2);
-
-  setCachesHearOthers(false);
-  assert.equal(cache.get("other"), undefined);
-  await cache.fetch("key", load);
-  assert.equal(load.calls, 3);
-
-  setCachesHearOthers(true);
-  advance(301_000);
-  await sleep(5); // the LRU reads the clock once a millisecond
-  await cache.fetch("key", load);
-  assert.equal(load.calls, 4, "the TTL still holds");
   cache.dispose();
 });
