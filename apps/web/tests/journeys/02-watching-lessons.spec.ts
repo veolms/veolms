@@ -18,6 +18,7 @@ import {
   lessonInList,
   openCoursePage,
   openLesson,
+  pauseVideo,
   test,
   type TestCourse,
 } from "./support/test";
@@ -746,6 +747,46 @@ test("tapping the lesson that is already loading in the small player does not st
 
   for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
   await expectToPlayByItself(page, academy, course, 1);
+});
+
+test("a lesson picked on the course's page opens while another one plays in the small player", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ preview: true }, { preview: true }],
+  });
+  const row = (lesson: number) =>
+    page
+      .locator('section[aria-labelledby="cov-curriculum-heading"]')
+      .getByRole("link", {
+        name: new RegExp(`^${lesson}\\. Lesson ${lesson}\\b`, "u"),
+      });
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Expand all sections" }).click();
+  await row(2).click();
+  await expect(page).toHaveURL(/\/lecture-2$/u);
+  await expectVideoToPlay(page);
+  await minimizeLesson(page);
+  await expect(page).toHaveURL(/\/overview$/u);
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 2");
+
+  await row(1).click();
+  await expect(page).toHaveURL(/\/lecture-1$/u);
+  await expect(small).toHaveCount(0);
+  await expectToPlayByItself(page, academy, course, 1);
+
+  // The one in the small player, picked there, comes back in full size. Paused,
+  // so that it does not end and start the next one meanwhile.
+  await pauseVideo(page);
+  await minimizeLesson(page);
+  await expect(page).toHaveURL(/\/overview$/u);
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 1");
+  await row(1).click();
+  await expect(page).toHaveURL(/\/lecture-1$/u);
+  await expect(small).toHaveCount(0);
 });
 
 test("a lesson still loading in the small player asks for a login once the learner has signed out", async ({
