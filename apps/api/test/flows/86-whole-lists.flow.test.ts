@@ -177,6 +177,41 @@ function countedByHand(rows: StudentListItem[]) {
   };
 }
 
+// The 24 coupons of the coupon tests below, many sharing a date or a discount.
+// Made here: set-up awaited after the first test lets the runner close the app early.
+const now = Date.now();
+const states = [
+  { starts_at: -DAY, expires_at: 30 * DAY, is_active: true },
+  { starts_at: 5 * DAY, expires_at: 30 * DAY, is_active: true },
+  { starts_at: -9 * DAY, expires_at: -DAY, is_active: true },
+  { starts_at: -9 * DAY, expires_at: -DAY, is_active: false },
+];
+const sharedMoment = new Date(now - DAY);
+await db
+  .insertInto("coupons")
+  .values(
+    Array.from({ length: 24 }, (_, index) => ({
+      id: crypto.randomUUID(),
+      code:
+        index === 0 ? `DIWALI${process.pid}` : `BULK${process.pid}N${index}`,
+      description:
+        index === 0 ? "Festival offer for returning learners" : `Lot ${MARK}`,
+      discount_type: index % 2 ? ("percentage" as const) : ("fixed" as const),
+      discount_value: 10 * (1 + (index % 3)),
+      max_discount_amount: null,
+      starts_at: new Date(now + states[index % 4]!.starts_at),
+      expires_at: new Date(now + states[index % 4]!.expires_at),
+      is_active: states[index % 4]!.is_active,
+      global_usage_limit: null,
+      restricted_course_ids: null,
+      restricted_bundle_ids: null,
+      created_by: null,
+      // The first is the oldest; the rest were all made in one go.
+      created_at: index === 0 ? new Date(now - 90 * DAY) : sharedMoment,
+    })),
+  )
+  .execute();
+
 const studentLists: [string, FlowClient, Record<string, string>][] = [
   ["every student", admin, {}],
   ["a search", admin, { search: MARK }],
@@ -237,39 +272,6 @@ test("the student numbers above are of a list longer than one page", async () =>
 });
 
 // --- Coupons: 24 of them, many sharing a date or a discount. ---
-
-const now = Date.now();
-const states = [
-  { starts_at: -DAY, expires_at: 30 * DAY, is_active: true },
-  { starts_at: 5 * DAY, expires_at: 30 * DAY, is_active: true },
-  { starts_at: -9 * DAY, expires_at: -DAY, is_active: true },
-  { starts_at: -9 * DAY, expires_at: -DAY, is_active: false },
-];
-const sharedMoment = new Date(now - DAY);
-await db
-  .insertInto("coupons")
-  .values(
-    Array.from({ length: 24 }, (_, index) => ({
-      id: crypto.randomUUID(),
-      code:
-        index === 0 ? `DIWALI${process.pid}` : `BULK${process.pid}N${index}`,
-      description:
-        index === 0 ? "Festival offer for returning learners" : `Lot ${MARK}`,
-      discount_type: index % 2 ? ("percentage" as const) : ("fixed" as const),
-      discount_value: 10 * (1 + (index % 3)),
-      max_discount_amount: null,
-      starts_at: new Date(now + states[index % 4]!.starts_at),
-      expires_at: new Date(now + states[index % 4]!.expires_at),
-      is_active: states[index % 4]!.is_active,
-      global_usage_limit: null,
-      restricted_course_ids: null,
-      restricted_bundle_ids: null,
-      created_by: null,
-      // The first is the oldest; the rest were all made in one go.
-      created_at: index === 0 ? new Date(now - 90 * DAY) : sharedMoment,
-    })),
-  )
-  .execute();
 
 const coupons = (query: Record<string, string> = {}) =>
   everyPage<CouponListResponse>(admin, "/v1/coupons", {

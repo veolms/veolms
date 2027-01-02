@@ -27,6 +27,9 @@ export const courseKeys = {
   // course edit change what the viewer may do with it.
   access: (idOrSlug: string) =>
     [...courseKeys.overviews(), idOrSlug, "access"] as const,
+  // Under the overviews too: what may be opened decides what is found.
+  lessonSearch: (idOrSlug: string, query: string) =>
+    [...courseKeys.overviews(), idOrSlug, "lesson-search", query] as const,
   accessList: () => [...courseKeys.overviews(), "access-list"] as const,
   // Under the overviews too, so a course edit makes them stale.
   publicCurriculum: (idOrSlug: string) =>

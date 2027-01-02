@@ -300,6 +300,12 @@ export function getCoursePlayerNote(search: string): string | null {
   return normalized && !normalized.startsWith("client-") ? normalized : null;
 }
 
+/** The second to open the video at (`?t=75`), or null. */
+export function getCoursePlayerStart(search: string): number | null {
+  const seconds = new URLSearchParams(search).get("t");
+  return seconds && /^\d{1,6}$/u.test(seconds) ? Number(seconds) : null;
+}
+
 /**
  * What the lesson shows in the video's place: the video itself, the
  * lesson's quiz (`?view=quiz`) or its notes (`?view=notes`).

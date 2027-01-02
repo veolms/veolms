@@ -5,7 +5,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import { elevatedCardClasses } from "../components/ElevatedCard";
 import { ThemedSelect } from "../ThemedSelect";
 import { fieldClass, selectTriggerClass } from "../workshops/workshopHelpers";
-import { deviceLabel, type LiveDeviceKind } from "./liveDevices";
+import { deviceLabel, uniqueDevices, type LiveDeviceKind } from "./liveDevices";
 import type { LiveRoomController } from "./liveRoomController";
 import type { LiveLayout } from "./LiveStage";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
@@ -101,7 +101,7 @@ export function DeviceSelect({
   label: string;
   compact?: boolean;
 }) {
-  const options = devices.map(
+  const options = uniqueDevices(devices, value).map(
     (device, index) => [device.deviceId, deviceLabel(device, index)] as const,
   );
   const empty = options.length === 0;

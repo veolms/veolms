@@ -18,6 +18,7 @@ import {
   lessonInList,
   openCoursePage,
   openLesson,
+  pauseVideo,
   test,
   type TestCourse,
 } from "./support/test";
@@ -98,6 +99,58 @@ test("a lesson in a list is a link: a click opens it here, Ctrl/Cmd-click in a n
   await row.click();
   await expect(page).toHaveURL(at(1));
   expect(await pageMarked(), "opened without loading the page").toBe(true);
+});
+
+test("coming back from a lesson finds the course's sections as they were left", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [1, 2, 3, 4, 5].map((section) => ({
+      title: `Topic ${section}`,
+      preview: true,
+      section,
+    })),
+  });
+  // Not the lesson page's own list, which stays up for a moment on the way back.
+  const curriculum = page.locator(
+    'section[aria-labelledby="cov-curriculum-heading"]',
+  );
+  const section = (number: number) =>
+    curriculum.getByRole("button", {
+      name: new RegExp(`Section ${number}\\b`, "u"),
+    });
+  const lesson = curriculum.getByRole("link", { name: /^1\. Topic 5/u });
+
+  await openCoursePage(page, course);
+  await expect(section(3)).toBeVisible();
+  await expect(section(5)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all 5 sections" }).click();
+  await section(5).click();
+  await lesson.click();
+  await expect(page).toHaveURL(/\/lecture-5$/u);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/overview$/u);
+  await expect(section(5)).toHaveAttribute("aria-expanded", "true");
+  await expect(lesson).toBeVisible();
+  await expect(section(1)).toHaveAttribute("aria-expanded", "false");
+
+  // Lesson 5 plays on in the small player; it is not needed any more.
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await small.hover();
+  await small.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(small).toHaveCount(0);
+
+  // Back to the first few, which is kept too.
+  await page.getByRole("button", { name: "Show first 3 sections" }).click();
+  await expect(section(5)).toHaveCount(0);
+  await section(1).click();
+  await curriculum.getByRole("link", { name: /^1\. Topic 1\b/u }).click();
+  await expect(page).toHaveURL(/\/lecture-1$/u);
+  await page.goBack();
+  await expect(section(1)).toHaveAttribute("aria-expanded", "true");
+  await expect(section(5)).toHaveCount(0);
 });
 
 test("a visitor opening a locked lesson is asked to log in, and gets no video", async ({
@@ -746,6 +799,46 @@ test("tapping the lesson that is already loading in the small player does not st
 
   for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
   await expectToPlayByItself(page, academy, course, 1);
+});
+
+test("a lesson picked on the course's page opens while another one plays in the small player", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ preview: true }, { preview: true }],
+  });
+  const row = (lesson: number) =>
+    page
+      .locator('section[aria-labelledby="cov-curriculum-heading"]')
+      .getByRole("link", {
+        name: new RegExp(`^${lesson}\\. Lesson ${lesson}\\b`, "u"),
+      });
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Expand all sections" }).click();
+  await row(2).click();
+  await expect(page).toHaveURL(/\/lecture-2$/u);
+  await expectVideoToPlay(page);
+  await minimizeLesson(page);
+  await expect(page).toHaveURL(/\/overview$/u);
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 2");
+
+  await row(1).click();
+  await expect(page).toHaveURL(/\/lecture-1$/u);
+  await expect(small).toHaveCount(0);
+  await expectToPlayByItself(page, academy, course, 1);
+
+  // The one in the small player, picked there, comes back in full size. Paused,
+  // so that it does not end and start the next one meanwhile.
+  await pauseVideo(page);
+  await minimizeLesson(page);
+  await expect(page).toHaveURL(/\/overview$/u);
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 1");
+  await row(1).click();
+  await expect(page).toHaveURL(/\/lecture-1$/u);
+  await expect(small).toHaveCount(0);
 });
 
 test("a lesson still loading in the small player asks for a login once the learner has signed out", async ({
