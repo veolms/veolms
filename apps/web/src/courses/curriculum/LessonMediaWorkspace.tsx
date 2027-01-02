@@ -388,14 +388,19 @@ export function LessonMediaWorkspace({
     previewFile,
   ]);
 
+  const playingLessonId = playbackBootstrap?.lessonId;
   const refreshPlaybackToken = useCallback((): Promise<VideoPlaybackToken> => {
     if (!courseSlug || !lessonNumber) {
       return Promise.reject(
         new Error("A course lesson is required for playback."),
       );
     }
-    return refreshVideoPlaybackToken({ courseSlug, lessonNumber });
-  }, [courseSlug, lessonNumber]);
+    return refreshVideoPlaybackToken({
+      courseSlug,
+      lessonNumber,
+      lessonId: playingLessonId,
+    });
+  }, [courseSlug, lessonNumber, playingLessonId]);
 
   // Attached lessons play from their playback bootstrap manifest. Until it
   // loads, the player shows the lesson thumbnail rather than any other video.

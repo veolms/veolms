@@ -80,7 +80,7 @@ export const videoPlaybackBootstrapQuerySchema = z.object({
   inlineManifest: z.enum(["0", "1"]).optional(),
   /** `1` asks for `storyboardUrl` when the video has a storyboard. */
   storyboard: z.enum(["0", "1"]).optional(),
-  /** `1` asks for `resumePosition`, the signed-in learner's last position. */
+  /** `1` asks for `resumePosition`: the learner's last position, or 0 dated when the lesson's video arrived. */
   resume: z.enum(["0", "1"]).optional(),
   /** `1` asks for `subtitles`, the video's subtitle tracks. */
   subtitles: z.enum(["0", "1"]).optional(),
@@ -105,6 +105,15 @@ export const heroVideoPlaybackSchema = z.strictObject({
 export const videoPlaybackTokenSchema = z.strictObject({
   token: z.string().min(1),
   expiresAt: z.number().int().positive(),
+});
+
+/** Query of the playback token request. */
+export const videoPlaybackTokenQuerySchema = z.object({
+  /**
+   * The lesson the page plays (the bootstrap's `lessonId`), which the token
+   * is then for. Its number can become another lesson's while it plays.
+   */
+  lessonId: z.uuid().optional(),
 });
 
 export type VideoPlaybackBootstrap = z.infer<

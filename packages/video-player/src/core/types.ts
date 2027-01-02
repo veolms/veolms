@@ -119,6 +119,18 @@ export type VideoResponseFilter = (
   response: VideoNetworkResponse,
 ) => MaybePromise<void>;
 
+/** A request that went out (past `requestFilter`) and brought no file. */
+export interface VideoNetworkFailure {
+  type: VideoRequestKind;
+  /** The addresses it went out with, as `requestFilter` left them. */
+  uris: readonly string[];
+  /**
+   * The HTTP status it was refused with. Null when the browser gave none: the
+   * line dropped, or an answer without CORS headers, which look the same.
+   */
+  status: number | null;
+}
+
 export interface RetryParameters {
   maxAttempts?: number;
   baseDelayMs?: number;
@@ -132,6 +144,11 @@ export interface RetryParameters {
 export interface VideoNetworkingConfiguration {
   requestFilter?: VideoRequestFilter;
   responseFilter?: VideoResponseFilter;
+  /**
+   * Told of each try that failed, before it is asked for again. Not told of
+   * one given up by the player itself (a timeout, a seek).
+   */
+  onRequestFailed?: (failure: VideoNetworkFailure) => void;
   manifestRetry?: RetryParameters;
   segmentRetry?: RetryParameters;
   licenseRetry?: RetryParameters;
@@ -221,6 +238,15 @@ export interface VideoStreamingConfiguration {
    */
   holdVideoHeight?: number;
   abrRestrictions?: AbrRestrictions;
+  /**
+   * After a quality was picked by hand, automatic quality chooses among all
+   * of them again, and replaces a lower picture already buffered when the
+   * connection carries a better one with another codec string (one Shaka
+   * kept from it before). On unless `false`: the switch to turn
+   * this off should it misbehave (Shaka then keeps automatic quality to the
+   * picked height wherever each height has its own codec string, as AV1).
+   */
+  autoKeepsAllQualities?: boolean;
   /** Whether Shaka disables video variants when dropped frame ratio exceeds threshold. */
   abrDroppedFrames?: boolean;
   /**

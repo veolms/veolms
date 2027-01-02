@@ -211,6 +211,7 @@ const ROUTE_CHUNK_PRELOADS = [
   },
   {
     placeholder: "__VEO_LEARNING_PLAYER_HOST_CHUNK_URL__",
+    // Not used by the page: the lesson route links these stylesheets itself.
     cssPlaceholder: "__VEO_LEARNING_PLAYER_HOST_CSS_URLS__",
     jsPlaceholder: "__VEO_LEARNING_PLAYER_HOST_JS_URLS__",
     moduleSuffix: "/src/learning/player/PersistentLearningPlayerHost.tsx",

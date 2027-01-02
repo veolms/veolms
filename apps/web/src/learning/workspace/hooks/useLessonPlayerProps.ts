@@ -87,6 +87,7 @@ export interface UseLessonPlayerPropsArgs {
   /** The picture for the phone's media controls (getCourseCoverArtUrl). */
   coverArtUrl: string | undefined;
   nextLessonInfo: NextLessonInfo | undefined;
+  previousLessonTitle: string | undefined;
   shortPlayer: boolean;
   seekTimeOnly: boolean;
   selectedLessonRecord: CourseLesson | null;
@@ -113,6 +114,7 @@ export interface UseLessonPlayerPropsArgs {
       }
     | undefined;
   playerCourseLessonsOpen: boolean;
+  fullscreenLessonPanelOpen: boolean;
   fullscreenVideoLayoutWidthPercent: number;
   fullscreenCoursePanel: JSX.Element;
 }
@@ -157,6 +159,7 @@ export function useLessonPlayerProps({
   courseThumbnail,
   coverArtUrl,
   nextLessonInfo,
+  previousLessonTitle,
   shortPlayer,
   seekTimeOnly,
   selectedLessonRecord,
@@ -175,6 +178,7 @@ export function useLessonPlayerProps({
   playerCourseLessonsSidePanel,
   playerCourseLessonsSecondPressHold,
   playerCourseLessonsOpen,
+  fullscreenLessonPanelOpen,
   fullscreenVideoLayoutWidthPercent,
   fullscreenCoursePanel,
   audioSource = null,
@@ -342,9 +346,12 @@ export function useLessonPlayerProps({
       playbackSuspended: showingQuiz,
       canGoNext: nextLessonId !== undefined,
       canGoPrevious: previousLessonId !== undefined,
+      nextLessonTitle: nextLessonInfo?.title,
+      previousLessonTitle,
       nextLessonInfo,
       courseComplete,
       courseLessonsOpen: playerCourseLessonsOpen,
+      courseLessonsFullscreenOpen: fullscreenLessonPanelOpen,
       courseLessonsDrawerOpen: lessonDrawer,
       courseLessonsPanel: fullscreenCoursePanel,
       courseLessonsSecondPressHold: playerCourseLessonsSecondPressHold,
@@ -428,10 +435,12 @@ export function useLessonPlayerProps({
       retryPlaybackBootstrap,
       refreshPlaybackToken,
       playerCourseLessonsOpen,
+      fullscreenLessonPanelOpen,
       playerCourseLessonsSecondPressHold,
       playerCourseLessonsSidePanel,
       phoneLessonDrawer,
       previousLessonId,
+      previousLessonTitle,
       selectedLesson,
       selectedLessonRecord?.id,
       selectedLessonDescription,

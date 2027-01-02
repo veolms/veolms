@@ -15,6 +15,7 @@ export function videoPlaybackFailureNotice(error: unknown) {
     kind: "retry",
     illustration: "went-wrong",
     actionLabel: "Try again",
+    failure: toVideoPlaybackBootstrapError(error),
     ...videoPlaybackFailureWords(error),
   } as const;
 }
@@ -39,6 +40,20 @@ export function toVideoPlaybackBootstrapError(
         "PLAYBACK_BOOTSTRAP_FAILED",
         "Unable to prepare this video.",
       );
+}
+
+/**
+ * Whether a video's failure may be the connection's: worth asking again,
+ * without a click, as soon as the browser is back online.
+ */
+export function mayPlayOnceOnline(
+  failure: VideoPlaybackBootstrapError | null,
+): boolean {
+  return (
+    failure?.code === "OFFLINE_LESSON_UNAVAILABLE" ||
+    failure?.code === "NETWORK_UNAVAILABLE" ||
+    failure?.code === "PLAYBACK_BOOTSTRAP_TIMEOUT"
+  );
 }
 
 function videoPlaybackFailureWords(error: unknown): {
