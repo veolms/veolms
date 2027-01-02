@@ -107,7 +107,12 @@ export function filesAtLevel42(names, read) {
   /** Whether a quality labelled 4.1 is really 4.2. */
   const isWrong = (where, codecs, width, height, rate) => {
     if (!LABEL_41.test(codecs)) return false;
-    if (!(width > 0 && height > 0 && (rate > 0 || height < 1080))) {
+    // Without a rate: would it be 4.2 at 60 pictures a second?
+    if (!(
+      width > 0 &&
+      height > 0 &&
+      (rate > 0 || !needsLevel42(width, height, 60))
+    )) {
       throw new Error(
         `${where}: a quality does not say its size or frame rate.`,
       );
@@ -124,7 +129,7 @@ export function filesAtLevel42(names, read) {
       const [, width, height] = /RESOLUTION=(\d+)x(\d+)/u.exec(line) ?? [];
       const rate = Number(/FRAME-RATE=([\d.]+)/u.exec(line)?.[1]);
       if (frames) {
-        if (LABEL_41.test(line) && !(Number(height) < 1080)) {
+        if (isWrong(name, line, Number(width), Number(height), 60)) {
           throw new Error(
             `${name}: a list of still pictures is not supported.`,
           );
@@ -175,6 +180,9 @@ export function filesAtLevel42(names, read) {
 
   for (const name of names.filter((each) => each.endsWith(".mpd"))) {
     const old = read(name).toString("utf8");
+    if (/\b(?:range|mediaRange|indexRange)="/u.test(old)) {
+      throw new Error(`${name}: pieces inside one file are not supported.`);
+    }
     if (/<(?:AdaptationSet|Representation|Segment\w+)\b[^>]*='/u.test(old)) {
       throw new Error(`${name}: written with single quotes, not supported.`);
     }

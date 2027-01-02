@@ -98,6 +98,14 @@ test("what it does not know stops it, and nothing is made", () => {
   refused({ "a.mpd": mpd("") }, /frame rate/u);
   refused({ "a.mpd": mpd(" frameRate='60'") }, /single quotes/u);
   refused(
+    { "a.mpd": `${mpd(' frameRate="60"')}<SegmentURL mediaRange="0-9"/>` },
+    /inside one file/u,
+  );
+  refused(
+    { "master.m3u8": master("").replace("1920x1080", "1920x800") },
+    /frame rate/u,
+  );
+  refused(
     {
       "master.m3u8": master(",FRAME-RATE=60"),
       "high.m3u8": `${list}#EXT-X-BYTERANGE:5@0\n`,
