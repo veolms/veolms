@@ -1,3 +1,4 @@
+import { readAskedLessonStart } from "../askedLessonStart";
 import { readStartPosition } from "./lessonPlayerPersistence";
 import {
   createLearningHlsNetworking,
@@ -48,9 +49,10 @@ export function createLearningHlsPreloadSource(options: {
   segmentPrefetchLimit?: number;
 }) {
   const startTime =
-    options.mediaKey && shouldResumeFromLastPosition()
+    readAskedLessonStart(options.mediaKey) ??
+    (options.mediaKey && shouldResumeFromLastPosition()
       ? readStartPosition(options.mediaKey)
-      : 0;
+      : 0);
   const isDash = /\.mpd(?:$|[?#])/i.test(options.manifestUrl);
   return {
     id: options.mediaKey,

@@ -25,6 +25,7 @@ import type {
   CourseSummary,
   CourseValidationResponse,
   LessonDescriptionResponse,
+  LessonSearchResponse,
   LessonContentKind,
   LessonContentsResponse,
   LessonMediaLinkResponse,
@@ -85,6 +86,17 @@ export const coursesService = {
       timeout: 5_000,
     });
   },
+
+  /** Where the words are said in the course's lessons. */
+  searchLessons: (
+    idOrSlug: string,
+    q: string,
+    signal?: AbortSignal,
+  ): Promise<LessonSearchResponse> =>
+    api.get<LessonSearchResponse>(
+      `/courses/${encodeURIComponent(idOrSlug)}/lesson-search`,
+      { params: { q }, signal },
+    ),
 
   /**
    * The whole published catalogue. One request returns at most 60 courses

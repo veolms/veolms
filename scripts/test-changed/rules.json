@@ -70,6 +70,7 @@
         "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
         "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
         "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts",
+        "apps/web/tests/journeys/116-lesson-opens-at-a-minute.spec.ts",
         "apps/web/tests/journeys/125-script-decryption-pictures.spec.ts"
       ]
     },
@@ -158,7 +159,9 @@
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts",
         "apps/web/tests/journeys/113-lesson-ready-ahead.spec.ts",
-        "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts"
+        "apps/web/tests/journeys/114-lesson-is-looked-up-first.spec.ts",
+        "apps/web/tests/journeys/115-lesson-word-search.spec.ts",
+        "apps/web/tests/journeys/116-lesson-opens-at-a-minute.spec.ts"
       ]
     },
     {

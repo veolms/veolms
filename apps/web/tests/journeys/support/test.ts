@@ -55,9 +55,9 @@ export interface CourseOptions {
     description?: string;
     preview?: boolean;
     published?: boolean;
-    video?: "ready" | "processing" | "queued" | "none";
-    /** Which section it is in, 1 onwards; a course has one unless said. */
+    /** Which section it is in, from 1, the first when left out. In order. */
     section?: number;
+    video?: "ready" | "processing" | "queued" | "none";
   }[];
 }
 
@@ -199,6 +199,29 @@ export class Academy {
     return callTestServer("POST", "/unpublished-lessons", {
       courseId: course.id,
       lessonId: course.lessons[lessonNumber - 1]!.id,
+    });
+  }
+
+  /**
+   * The caption script publishes lesson N's subtitles (each line is said for
+   * three seconds), and the lesson search has read them.
+   */
+  addSubtitles(
+    course: TestCourse,
+    lessonNumber: number,
+    said: [second: number, text: string][],
+    language = "en",
+  ) {
+    const clock = (seconds: number) =>
+      new Date(seconds * 1000).toISOString().slice(11, 23);
+    const lesson = course.lessons[lessonNumber - 1]!;
+    return callTestServer("POST", "/subtitles", {
+      lessonId: lesson.id,
+      mediaId: lesson.mediaId,
+      language,
+      vtt: `WEBVTT\n\n${said
+        .map(([at, text]) => `${clock(at)} --> ${clock(at + 3)}\n${text}`)
+        .join("\n\n")}\n`,
     });
   }
 

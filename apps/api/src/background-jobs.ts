@@ -65,6 +65,7 @@ import {
 } from "./modules/whatsapp-marketing/index.ts";
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
+import { startLessonSearchWorker } from "./modules/courses/lesson-search/lesson-search.worker.ts";
 import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
 import { startCodeCheckWorker } from "./modules/coding-practice/check/check.worker.ts";
 import { learnerCheckOptions } from "./modules/coding-practice/check/check-options.ts";
@@ -251,6 +252,13 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  // The words of new subtitle files, for the search in the lesson list.
+  const stopLessonSearchWorker = startLessonSearchWorker({
+    database,
+    services,
+    logger: app.log,
+  });
+
   // Written quiz answers whose AI scoring did not finish with the submit.
   const stopWrittenGradingWorker = startWrittenGradingWorker({
     database,
@@ -340,6 +348,7 @@ export function registerBackgroundJobs(
     await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
+    await stopLessonSearchWorker();
     await stopWrittenGradingWorker();
     await codeCheckWorker.stop();
     await stopCourseCompletionFill();

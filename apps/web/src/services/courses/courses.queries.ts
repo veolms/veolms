@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -22,6 +23,7 @@ import type {
   DeletedCoursesListResponse,
   DeletedCoursesQuery,
   LessonDescriptionResponse,
+  LessonSearchResponse,
   LinkedCoursesListResponse,
   PartialAccessListResponse,
   PartialAccessOffer,
@@ -265,6 +267,28 @@ export function useLessonDescription(
     retry: (failureCount, error) =>
       failureCount < 2 && !(error.status >= 400 && error.status < 500),
   });
+}
+
+/** The server searches for nothing shorter. */
+const LESSON_SEARCH_MIN_LENGTH = 2;
+/** Nor for anything longer. */
+const LESSON_SEARCH_MAX_LENGTH = 100;
+
+/**
+ * Where the words typed are said in the course's lessons. While more is
+ * typed, the last answer stays.
+ */
+export function useLessonSearch(idOrSlug: string | undefined, typed: string) {
+  const q = typed.trim().slice(0, LESSON_SEARCH_MAX_LENGTH).trim();
+  const enabled = Boolean(idOrSlug) && q.length >= LESSON_SEARCH_MIN_LENGTH;
+  const query = useQuery<LessonSearchResponse, ApiError>({
+    queryKey: courseKeys.lessonSearch(idOrSlug ?? "", q),
+    queryFn: ({ signal }) => coursesService.searchLessons(idOrSlug!, q, signal),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+  });
+  return { ...query, enabled };
 }
 
 /** The courses that come free with a course (editor only). */

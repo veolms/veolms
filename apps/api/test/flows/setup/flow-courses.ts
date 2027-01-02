@@ -19,6 +19,8 @@ export interface FlowLesson {
   preview?: boolean;
   /** Unpublished lessons are shown to nobody but staff. */
   published?: boolean;
+  /** Which section it is in, from 1, the first when left out. In order. */
+  section?: number;
   /** The lesson's video: transcoded, still being prepared, or none. */
   video?: "ready" | "processing" | "queued" | "none";
   /**
@@ -26,8 +28,6 @@ export interface FlowLesson {
    * instead of a video. `video` is then ignored.
    */
   pdf?: boolean;
-  /** Which section it is in, 1 onwards; a course has one unless said. */
-  section?: number;
 }
 
 /** The PDF a reading lesson made with `pdf: true` holds. */
@@ -120,21 +120,22 @@ export async function createCourse(
     })
     .execute();
 
-  const sectionIds = new Map<number, string>();
-  for (const number of new Set(lessons.map((lesson) => lesson.section ?? 1))) {
-    const sectionId = crypto.randomUUID();
-    sectionIds.set(number, sectionId);
-    await db
-      .insertInto("course_sections")
-      .values({
+  const sectionCount = Math.max(1, ...lessons.map((one) => one.section ?? 1));
+  const sectionIds = Array.from({ length: sectionCount }, () =>
+    crypto.randomUUID(),
+  );
+  await db
+    .insertInto("course_sections")
+    .values(
+      sectionIds.map((sectionId, index) => ({
         id: sectionId,
         course_id: id,
-        title: `Section ${number}`,
-        position: number,
+        title: `Section ${index + 1}`,
+        position: index + 1,
         deleted_at: null,
-      })
-      .execute();
-  }
+      })),
+    )
+    .execute();
 
   const created: FlowCourse["lessons"] = [];
   let publishedNumber = 0;
@@ -222,7 +223,7 @@ export async function createCourse(
       .values({
         id: lessonId,
         course_id: id,
-        section_id: sectionIds.get(lesson.section ?? 1)!,
+        section_id: sectionIds[(lesson.section ?? 1) - 1]!,
         title: lesson.title ?? `Lesson ${index + 1}`,
         description: lesson.description ?? `What lesson ${index + 1} teaches.`,
         content_type: lesson.pdf ? "document" : "video",
