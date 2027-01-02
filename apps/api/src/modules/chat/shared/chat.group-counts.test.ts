@@ -58,7 +58,15 @@ const many = <T>(ask: () => Promise<T>) =>
 beforeEach(() => {
   configureCaches({ enabled: true });
   clearAllCaches();
-  members = { small: 3, other: BIG - 1, big: BIG, huge: 5_000 };
+  members = {
+    small: 3,
+    other: BIG - 1,
+    big: BIG,
+    huge: 5_000,
+    // Seen by one test only: that a group is big is remembered.
+    newBig: BIG,
+    newHuge: 5_000,
+  };
   queries = [];
   countReads = 0;
   nameReads = 0;
@@ -131,17 +139,22 @@ void it("reads a big group again after the time", async () => {
 });
 
 void it("asks once for all the groups not known to be big", async () => {
-  await positions(["small", "big", "huge", "other"]);
-  assert.deepEqual(queries, [["small", "big", "huge", "other"]]);
+  await positions(["small", "newBig", "newHuge", "other"]);
+  assert.deepEqual(queries, [["small", "newBig", "newHuge", "other"]]);
 
   queries = [];
   members.small = 4;
-  const rows = await positions(["small", "big", "huge", "other"]);
+  const rows = await positions(["small", "newBig", "newHuge", "other"]);
 
   assert.deepEqual(queries, [["small", "other"]]);
   assert.deepEqual(
     Object.fromEntries(rows.map((row) => [row.room_id, row.members])),
-    { small: "4", other: String(BIG - 1), big: String(BIG), huge: "5000" },
+    {
+      small: "4",
+      other: String(BIG - 1),
+      newBig: String(BIG),
+      newHuge: "5000",
+    },
   );
 });
 
@@ -170,4 +183,21 @@ void it("reads everything every time with caches off", async () => {
   assert.equal(queries.length, 2);
   assert.equal(countReads, 2);
   assert.equal(nameReads, 2);
+
+  // Known to be big or not, still one query for all.
+  await positions(["big", "small", "huge"]);
+  assert.deepEqual(queries.at(-1), ["big", "small", "huge"]);
+});
+
+void it("reads a group every time again once it is small", async () => {
+  await count("big");
+  members.big = BIG - 1;
+  configureCaches({ enabled: false });
+  await count("big"); // any read corrects it
+  configureCaches({ enabled: true });
+
+  countReads = 0;
+  await count("big");
+  await count("big");
+  assert.equal(countReads, 2);
 });
