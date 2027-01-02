@@ -6,6 +6,7 @@ import pg from "pg";
 
 import {
   applyCacheInvalidation,
+  cacheBroadcastsSettled,
   clearAllCaches,
   setCacheBroadcaster,
   setCachesHearOthers,
@@ -41,10 +42,15 @@ const RECONNECT_MAX_MS = 30_000;
 const HEARTBEAT_MS = 10_000;
 const HEARTBEAT_TIMEOUT_MS = 5_000;
 /**
- * Pauses before publishing again after a failure: until it arrives, other
- * processes keep what changed (a signed-out session) for its whole TTL.
+ * Pauses before publishing again after a failure, the last one repeated:
+ * until it arrives, other processes keep what changed (a signed-out session)
+ * for its whole TTL.
  */
 const PUBLISH_RETRY_MS = [1_000, 5_000, 15_000];
+/** The longest a sign-in is kept: after it, there is nothing left to tell. */
+const PUBLISH_GIVE_UP_MS = 5 * 60_000;
+/** For the last attempt while stopping. */
+const STOP_PUBLISH_LIMIT_MS = 2_000;
 const PUBLISH_FAILED = "Could not tell other processes to clear their caches";
 
 interface InvalidationMessage {
@@ -149,30 +155,94 @@ export function startCacheBus<DB>({
   let retryTimer: NodeJS.Timeout | undefined;
   let retryDelay = RECONNECT_MIN_MS;
   let heartbeatTimer: NodeJS.Timeout | undefined;
-  /** Invalidations waiting to be published again. */
-  const republishing = new Map<
-    NodeJS.Timeout,
-    { err: unknown; tags: readonly string[] }
-  >();
+  /** Tags not published yet, each with when it last changed. */
+  const waiting = new Map<string, { since: number }>();
+  let republishTimer: NodeJS.Timeout | undefined;
+  let republishing = false;
+  let attempts = 0;
+  let lastError: unknown;
+  let closed = false;
 
-  /** In the background: the request that made the change never waits. */
-  function publish(tags: readonly string[], attempt = 0): void {
-    publishCacheInvalidation(database, tags, origin).catch((error: unknown) => {
-      const delay = PUBLISH_RETRY_MS[attempt];
-      if (stopped || delay === undefined) {
-        logger.error({ err: error, tags }, PUBLISH_FAILED);
-        return;
-      }
-      const timer = setTimeout(() => {
-        republishing.delete(timer);
-        publish(tags, attempt + 1);
-      }, delay);
-      timer.unref();
-      republishing.set(timer, { err: error, tags });
-    });
+  function giveUp(tags: readonly string[]): void {
+    logger.error({ err: lastError, tags }, PUBLISH_FAILED);
+    for (const tag of tags) waiting.delete(tag);
   }
 
-  setCacheBroadcaster((tags) => publish(tags));
+  /**
+   * The first attempt. A write's answer waits briefly for it (see
+   * `waitForCacheBroadcasts`), never for the ones after a failure.
+   */
+  async function publish(tags: readonly string[]): Promise<void> {
+    const since = performance.now();
+    try {
+      await publishCacheInvalidation(database, tags, origin);
+    } catch (error) {
+      lastError = error;
+      if (closed) return giveUp(tags);
+      if (waiting.size === 0) {
+        logger.warn({ err: error, tags }, `${PUBLISH_FAILED}; trying again`);
+      }
+      for (const tag of tags) waiting.set(tag, { since });
+      scheduleRepublish();
+    }
+  }
+
+  function scheduleRepublish(): void {
+    if (stopped || republishing || republishTimer) return;
+    if (waiting.size === 0) {
+      attempts = 0;
+      return;
+    }
+    const last = PUBLISH_RETRY_MS.length - 1;
+    republishTimer = setTimeout(() => {
+      republishTimer = undefined;
+      attempts += 1;
+      republishing = true;
+      void republish().then(() => {
+        republishing = false;
+        scheduleRepublish();
+      });
+    }, PUBLISH_RETRY_MS[Math.min(attempts, last)]);
+    republishTimer.unref();
+  }
+
+  /** Everything waiting, as one publish. Never throws. */
+  async function republish(): Promise<void> {
+    const tooOld = performance.now() - PUBLISH_GIVE_UP_MS;
+    const expired = [...waiting].filter(([, { since }]) => since <= tooOld);
+    if (expired.length > 0) giveUp(expired.map(([tag]) => tag));
+    const batch = [...waiting];
+    if (batch.length === 0) return;
+    try {
+      await publishCacheInvalidation(
+        database,
+        batch.map(([tag]) => tag),
+        origin,
+      );
+      // A tag that failed again meanwhile changed later: it stays.
+      for (const [tag, entry] of batch) {
+        if (waiting.get(tag) === entry) waiting.delete(tag);
+      }
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  /** One last, short attempt; what still does not get out is logged. */
+  async function publishBeforeStopping(): Promise<void> {
+    let limit: NodeJS.Timeout | undefined;
+    await Promise.race([
+      cacheBroadcastsSettled(STOP_PUBLISH_LIMIT_MS).then(republish),
+      new Promise<void>((resolve) => {
+        limit = setTimeout(resolve, STOP_PUBLISH_LIMIT_MS);
+      }),
+    ]);
+    clearTimeout(limit);
+    closed = true;
+    if (waiting.size > 0) giveUp([...waiting.keys()]);
+  }
+
+  setCacheBroadcaster(publish);
 
   /** The next check is set only once this one is answered. */
   function scheduleHeartbeat(connection: pg.Client): void {
@@ -277,11 +347,8 @@ export function startCacheBus<DB>({
       clearTimeout(retryTimer);
       clearTimeout(heartbeatTimer);
       setCacheBroadcaster(null);
-      for (const [timer, failed] of republishing) {
-        clearTimeout(timer);
-        logger.error(failed, PUBLISH_FAILED);
-      }
-      republishing.clear();
+      clearTimeout(republishTimer);
+      await publishBeforeStopping();
       const current = client;
       client = null;
       current?.removeAllListeners();

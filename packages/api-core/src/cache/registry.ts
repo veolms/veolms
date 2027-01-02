@@ -12,7 +12,11 @@ const caches = new Map<string, RegisteredCache>();
 let enabled = true;
 let hearing = false;
 const listeners = new Set<(tags: readonly string[]) => void>();
-let broadcaster: ((tags: readonly string[]) => void) | null = null;
+/** Resolves once the others were told, or the first attempt failed. */
+type Broadcaster = (tags: readonly string[]) => void | Promise<unknown>;
+let broadcaster: Broadcaster | null = null;
+/** Publishes not finished yet. */
+const sending = new Set<Promise<void>>();
 
 export function registerCache(cache: RegisteredCache): void {
   if (caches.has(cache.name)) {
@@ -60,7 +64,26 @@ export function cachesHearOthers(): boolean {
 export function invalidateCache(tags: readonly string[]): void {
   if (tags.length === 0) return;
   applyCacheInvalidation(tags);
-  broadcaster?.(tags);
+  const sent = broadcaster?.(tags);
+  if (!sent) return;
+  const done = () => void sending.delete(tracked);
+  const tracked: Promise<void> = sent.then(done, done);
+  sending.add(tracked);
+}
+
+/**
+ * Resolves when the publishes in flight now have finished, or after
+ * `limitMs`; at once when there are none. One waiting to be tried again is
+ * not in flight.
+ */
+export async function cacheBroadcastsSettled(limitMs: number): Promise<void> {
+  if (sending.size === 0) return;
+  let limit: NodeJS.Timeout | undefined;
+  await Promise.race([
+    Promise.all(sending),
+    new Promise<void>((resolve) => (limit = setTimeout(resolve, limitMs))),
+  ]);
+  clearTimeout(limit);
 }
 
 /** Clears in this process only: what the bus does with a received change. */
@@ -87,9 +110,7 @@ export function clearAllCaches(): void {
 }
 
 /** Where invalidations are sent besides this process (the cache bus). */
-export function setCacheBroadcaster(
-  send: ((tags: readonly string[]) => void) | null,
-): void {
+export function setCacheBroadcaster(send: Broadcaster | null): void {
   broadcaster = send;
 }
 
