@@ -1,5 +1,6 @@
 import type { Permission } from "@veolms/contracts";
 import { hasAcademyPermission } from "../authorization/index.ts";
+import { actsAsCourseCreatorIn } from "../authorization/course-creator.ts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { secureCompare } from "@veolms/services";
@@ -2258,7 +2259,12 @@ export function createMediaService({
     },
     user?: PlaybackUser,
   ): Promise<void> {
-    const isOwner = Boolean(user && context.course_creator_id === user.id);
+    const isOwner = await actsAsCourseCreatorIn(
+      database,
+      { creator_id: context.course_creator_id },
+      user?.id,
+      user?.roles,
+    );
     const isAdmin =
       isOwner || (await reachesAllMedia(user?.id, user?.roles, "view"));
 
@@ -2487,7 +2493,12 @@ export function createMediaService({
     },
     user?: PlaybackUser,
   ): Promise<void> {
-    const isOwner = Boolean(user && context.course_creator_id === user.id);
+    const isOwner = await actsAsCourseCreatorIn(
+      database,
+      { creator_id: context.course_creator_id },
+      user?.id,
+      user?.roles,
+    );
     const isAdmin =
       isOwner || (await reachesAllMedia(user?.id, user?.roles, "view"));
     if (isOwner || isAdmin) return;
@@ -2546,7 +2557,12 @@ export function createMediaService({
       throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
     }
 
-    const isOwner = Boolean(user && user.id === course.creator_id);
+    const isOwner = await actsAsCourseCreatorIn(
+      database,
+      course,
+      user?.id,
+      user?.roles,
+    );
     const isAdmin =
       isOwner || (await reachesAllMedia(user?.id, user?.roles, "view"));
     const canManageCourse = isOwner || isAdmin;

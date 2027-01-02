@@ -21,13 +21,13 @@ const viewers: Record<string, AccessViewer | undefined> = {
   },
   owner: {
     id: OWNER,
-    roles: [],
+    roles: ["instructor"],
     learnerView: false,
     previewsEveryCourse: false,
   },
   ownerInStudentView: {
     id: OWNER,
-    roles: [],
+    roles: ["instructor"],
     learnerView: true,
     previewsEveryCourse: false,
   },

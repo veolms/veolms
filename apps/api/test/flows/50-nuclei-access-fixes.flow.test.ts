@@ -238,7 +238,7 @@ test("a session opened as a learner owes the second step once its owner joins th
   });
 });
 
-test.skip("an instructor taken off the team keeps nothing of the course they created; a current one keeps all", async () => {
+test("an instructor taken off the team keeps nothing of the course they created; a current one keeps all", async () => {
   const author = await instructor("removed");
   const course = await createCourse(flow, { price: 999 });
   await flow.database

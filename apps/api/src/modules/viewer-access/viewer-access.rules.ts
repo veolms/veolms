@@ -6,6 +6,7 @@ import type {
 
 import { ADMIN_ROLE } from "../auth/index.ts";
 import { isOpenFreeCourse } from "../access/index.ts";
+import { actsAsCourseCreator } from "../authorization/course-creator.ts";
 
 export interface AccessViewer {
   id: string;
@@ -70,7 +71,10 @@ export function decideCourseAccess(input: {
     };
   }
 
-  const isCreator = course.creatorId === viewer.id;
+  const isCreator = actsAsCourseCreator(
+    { creator_id: course.creatorId },
+    viewer,
+  );
   const isAdmin = viewer.roles.some(
     (role) => role.trim().toLowerCase() === ADMIN_ROLE,
   );
