@@ -112,7 +112,7 @@ export function LearningActivityPanel({
             </li>
           </ul>
           <p className="creator-panel-info-note">
-            Days start at midnight in your device's time zone.
+            Days start at midnight in your device&apos;s time zone.
           </p>
         </>
       }
