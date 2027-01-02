@@ -670,7 +670,8 @@ export function Conversation({
   function closeViewer(last?: ViewableMedia) {
     setViewer(null);
     const sent = last?.message?.seq ?? 0;
-    const seq = assistantInlineSeqs.get(sent) ?? sent;
+    const reply = assistantInlineSeqs.get(sent);
+    const seq = reply ?? sent;
     if (seq <= 0) return;
     const row = document.getElementById(`chat-message-${seq}`);
     if (row && menuBoundary) {
@@ -678,7 +679,8 @@ export function Conversation({
       const { top, bottom } = row.getBoundingClientRect();
       const middle = top + fileMiddle(row, menuBoundary);
       if (
-        viewer?.moved
+        // A reply's pictures can be anywhere in it, not only at its top.
+        viewer?.moved && !reply
           ? middle > list.top && middle < list.bottom
           : bottom > list.top && top < list.bottom
       )

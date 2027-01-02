@@ -728,6 +728,41 @@ test("code wider than the screen in a file's words is scrolled, and the file sta
   expect(await code.evaluate((pre) => pre.scrollLeft)).toBeGreaterThan(50);
 });
 
+test("an arrow key during a swipe to a document still shows the document", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy, [FILES[0]!, DOCUMENT]);
+  await page.getByRole("button", { name: "Open photo first-photo.png" }).tap();
+  await expect(viewer(page, "first-photo.png")).toBeVisible();
+  // Pressed while the photo is still on its way out (180 ms).
+  await page.evaluate(() =>
+    window.addEventListener(
+      "pointerup",
+      () =>
+        setTimeout(
+          () =>
+            document.body.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "ArrowRight",
+                bubbles: true,
+              }),
+            ),
+          40,
+        ),
+      { once: true },
+    ),
+  );
+  await drag(page, [
+    { x: 330, y: 300 },
+    { x: 60, y: 300 },
+  ]);
+  const notes = viewer(page, "notes.txt");
+  await expect(notes).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(notes.locator("pre").first()).toBeInViewport();
+});
+
 test("F leaves the viewer's full screen again", async ({ page, academy }) => {
   await openChatWithFiles(page, academy);
   await openWideVideo(page);

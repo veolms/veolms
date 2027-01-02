@@ -502,7 +502,9 @@ export function usePhoneViewerGestures(
     area.addEventListener("touchmove", onTouchMove, { passive: false });
     return () => {
       drop();
+      // A swipe still on its way: what comes in this place is not moved off.
       clearTimeout(settleTimer);
+      shift(0, 0);
       clearTimeout(tapTimer);
       cancelAnimationFrame(frame);
       area.removeEventListener("pointerdown", onDown, true);
