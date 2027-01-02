@@ -518,7 +518,11 @@ function getDiscussionNoteDestination(
   )
     return null;
 
-  const basePath = getCoursePlayerPath(note.courseId, 1, { noteId: note.id });
+  const basePath = getCoursePlayerPath(
+    note.workspaceItem.courseSlug ?? note.courseId,
+    1,
+    { noteId: note.id },
+  );
   const [pathname, query = ""] = basePath.split("?", 2);
   const search = new URLSearchParams(query);
   search.set("lessonId", note.lessonId);

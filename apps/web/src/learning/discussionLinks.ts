@@ -29,7 +29,9 @@ export function discussionCommentPath({
     });
     return `${practicePath(courseSlug, codingAssignmentId)}?${search.toString()}`;
   }
-  const basePath = getCoursePlayerPath(courseId, 1, {
+  // By the course's id, the address changes while the lesson starts, and its
+  // video is loaded twice.
+  const basePath = getCoursePlayerPath(courseSlug ?? courseId, 1, {
     threadId,
     threadFocus: "comment",
     ...(replyId ? { threadReply: replyId } : {}),

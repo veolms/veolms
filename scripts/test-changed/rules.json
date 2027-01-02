@@ -318,9 +318,13 @@
     },
     {
       "name": "discussions page",
-      "paths": ["apps/web/src/workspace/**"],
+      "paths": [
+        "apps/web/src/workspace/**",
+        "apps/web/src/learning/discussionLinks.ts"
+      ],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/126-lesson-from-discussions.spec.ts",
         "apps/web/tests/journeys/99-discussion-panel-off-list.spec.ts",
         "apps/web/tests/journeys/99-discussions-remember.spec.ts"
       ]

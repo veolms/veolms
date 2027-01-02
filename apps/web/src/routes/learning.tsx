@@ -11,6 +11,7 @@ import {
   useLocation,
   useMatches,
   useNavigate,
+  useNavigation,
   useOutletContext,
   useParams,
 } from "react-router";
@@ -164,6 +165,13 @@ export function links() {
 /** How long the course's address waits to learn its lesson's number. */
 const STORED_LESSON_WAIT_MS = 8_000;
 
+/**
+ * Back was pressed, but the router has not said so yet. Changing this lesson's
+ * address now would bring the learner back into the lesson.
+ */
+const isBackJustPressed = (pathname: string): boolean =>
+  window.location.pathname !== pathname;
+
 const isDiscussionsReturnPath = (returnPath: string): boolean => {
   const pathname =
     new URL(returnPath, "https://procodrr.local").pathname.replace(
@@ -178,6 +186,11 @@ export default function LearningRoute() {
   const location = useLocation();
   const matches = useMatches();
   const navigate = useNavigate();
+  // Another page is on its way: this lesson's address stays as it is until
+  // that page is here, or the learner has come back.
+  const comingPath = useNavigation().location?.pathname;
+  const isBeingLeft =
+    comingPath !== undefined && comingPath !== location.pathname;
   const outletContext = useOutletContext<AcademyOutletContext>() ?? {};
   const {
     mobileBottomNavigation = false,
@@ -360,6 +373,7 @@ export default function LearningRoute() {
     resumeForFreshBrowser.data?.resumeLesson?.lessonNumber ?? null;
   useEffect(() => {
     if (!courseSlug || arrivalLesson === false || !resumeLessonNumber) return;
+    if (isBeingLeft || isBackJustPressed(location.pathname)) return;
     // Only the first answer decides: later visits go by this browser.
     arrivalLessonRef.current.set(courseSlug, false);
     if (resumeLessonNumber === routeLessonId || routeLessonId !== arrivalLesson)
@@ -373,7 +387,9 @@ export default function LearningRoute() {
     arrivalLesson,
     resumeLessonNumber,
     routeLessonId,
+    isBeingLeft,
     location.hash,
+    location.pathname,
     location.state,
     navigate,
   ]);
@@ -546,7 +562,11 @@ export default function LearningRoute() {
     const nextPath = courseSlug
       ? upsertCoursePlayerSessionFromRoute(courseSlug, lessonSearch, lessonId)
       : playerReturnPath;
-    if (currentPath !== nextPath) {
+    if (
+      currentPath !== nextPath &&
+      !isBeingLeft &&
+      !isBackJustPressed(location.pathname)
+    ) {
       // A heading of the notes (`#<heading id>`) stays in the address.
       void navigate(
         `${keepLoginDialogOpen(location.search, nextPath)}${location.hash}`,
@@ -559,6 +579,7 @@ export default function LearningRoute() {
     canonicalCourseSlug,
     courseOverview,
     hasDiscussionDeepLink,
+    isBeingLeft,
     isLessonUuidResolutionPending,
     lessonId,
     lessonSearch,
@@ -583,6 +604,7 @@ export default function LearningRoute() {
     if (chosenLessonId !== null) return;
 
     migrateCoursePlayerSessionKey(courseSlug, canonicalCourseSlug);
+    if (isBeingLeft || isBackJustPressed(location.pathname)) return;
     const threadId = noteDeepLinkId ? null : threadDeepLinkId;
     const nextPath = getCoursePlayerPath(canonicalCourseSlug, lessonId, {
       threadId,
@@ -601,9 +623,11 @@ export default function LearningRoute() {
     courseSlug,
     hasDiscussionDeepLink,
     requestedLessonView,
+    isBeingLeft,
     isLessonUuidResolutionPending,
     lessonId,
     location.hash,
+    location.pathname,
     location.search,
     navigate,
     noteDeepLinkId,
