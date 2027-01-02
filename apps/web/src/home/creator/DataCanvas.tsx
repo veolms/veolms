@@ -516,7 +516,10 @@ export function DataCanvas({
     ? activityBuckets[activeActivityPoint.index]
     : undefined;
   const activityTooltipDate = activityTooltipData
-    ? formatActivityTooltipDate(activityTooltipData.start)
+    ? formatActivityTooltipDate(
+        activityTooltipData.start,
+        activityBuckets[activeActivityPoint!.index + 1]?.start,
+      )
     : null;
 
   return (

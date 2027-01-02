@@ -381,10 +381,10 @@ export const termsDocument: LegalDocument = {
         <p>
           We may revise these terms as the Services or legal requirements
           change. The current version and its effective date are always at{" "}
-          <a href="https://procodrr.com/terms">procodrr.com/terms</a>. For
-          material changes we will notify you by email or in the app at least 15
-          days before they take effect. Continued use after that date means the
-          updated terms apply.
+          <Link to="/terms">procodrr.com/terms</Link>. For material changes we
+          will notify you by email or in the app at least 15 days before they
+          take effect. Continued use after that date means the updated terms
+          apply.
         </p>
       </section>
       <section id="contact-and-grievance-officer">
