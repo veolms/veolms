@@ -12,6 +12,7 @@ import {
   getCacheStats,
   invalidateCache,
 } from "@veolms/api-core";
+import { isReadCopyPreferred, withReadCopy } from "@veolms/database";
 
 const COURSE = "8F1C2A3B-4D5E-4F60-8A7B-9C0D1E2F3A4B";
 const OTHER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -274,4 +275,25 @@ await test("caches are named, counted, and a name can be used once", async () =>
     getCacheStats().some((entry) => entry.name === cache.name),
     false,
   );
+});
+
+await test("a value to be kept is read on the boss, not this server's copy", async () => {
+  const cache = newCache<boolean>();
+  const load = async () => {
+    await sleep(1);
+    return isReadCopyPreferred();
+  };
+  await withReadCopy(async () => {
+    assert.equal(await cache.fetch("key", load), false);
+    assert.equal(isReadCopyPreferred(), true, "the caller reads as before");
+
+    // Nothing is kept with caching off, so the caller's own way of reading.
+    configureCaches({ enabled: false });
+    try {
+      assert.equal(await cache.fetch("key", load), true);
+    } finally {
+      configureCaches({ enabled: true });
+    }
+  });
+  cache.dispose();
 });
