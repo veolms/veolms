@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import {
   setImmediate as nextTurn,
   setTimeout as sleep,
@@ -14,6 +15,7 @@ import {
   invalidateCache,
   publishCacheInvalidation,
   startCacheBus,
+  waitForCacheBroadcasts,
 } from "@veolms/api-core";
 import { createDatabase } from "@veolms/database";
 import {
@@ -242,6 +244,54 @@ await test("a stopping bus that cannot publish says what is lost, within 2 s", a
   assert.equal(publisher.attempts, 2);
   release();
   await pass();
+});
+
+await test("a write is answered once the others were told, and no later than 500 ms", async (t) => {
+  const { publisher, pass } = fakeBus(t);
+  await pass();
+  const answer = (method: string, payload: unknown = "body") => {
+    const result = { sent: false };
+    void waitForCacheBroadcasts({ method }, {}, payload).then(
+      () => (result.sent = true),
+    );
+    return result;
+  };
+
+  let release!: () => void;
+  publisher.held = new Promise((resolve) => (release = resolve));
+  invalidateCache([cacheTags.site]);
+  const write = answer("POST");
+  const read = answer("GET");
+  const stream = answer("POST", Readable.from([]));
+  await pass();
+  assert.deepEqual([write.sent, read.sent, stream.sent], [false, true, true]);
+  release();
+  await pass();
+  assert.equal(write.sent, true);
+
+  publisher.held = new Promise((resolve) => (release = resolve));
+  invalidateCache([cacheTags.site]);
+  const slow = answer("PATCH");
+  await pass(499);
+  assert.equal(slow.sent, false);
+  await pass(1);
+  assert.equal(slow.sent, true);
+  release();
+  await pass();
+});
+
+await test("an answer does not wait for a publish that will be tried again", async (t) => {
+  const { publisher, pass } = fakeBus(t);
+  await pass();
+  publisher.failing = true;
+  invalidateCache([cacheTags.site]);
+  await pass();
+  let sent = false;
+  void waitForCacheBroadcasts({ method: "POST" }, {}, "body").then(
+    () => (sent = true),
+  );
+  await pass();
+  assert.equal(sent, true);
 });
 
 /**
