@@ -1,7 +1,7 @@
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { Play } from "@phosphor-icons/react/Play";
 import { PlayCircle } from "@phosphor-icons/react/PlayCircle";
-import { Button } from "../../components/Button";
+import { buttonClassName } from "../../components/Button";
 import { CourseEnrolmentDetailsEarly } from "./CourseEnrolmentDetailsEarly";
 import {
   progressActionColumnClasses,
@@ -20,10 +20,16 @@ import {
  * (`courseCardEarlyState`). The figure, the bar, the lessons done and the
  * button's words come from the style it writes; the parts it says nothing
  * about stay hidden: "Up next" and "Your enrollment" show when the tab
- * kept the course's access answer and the panel's words. Nothing in it can be pressed: the real band takes its
- * place once the page knows. Keep the two looking the same.
+ * kept the course's access answer and the panel's words. Only its button
+ * can be pressed, a plain link to the course's lessons: the real band takes
+ * its place once the page knows. Keep the two looking the same.
  */
-export function CourseLearnerProgressBarEarly() {
+export function CourseLearnerProgressBarEarly({
+  lessonsPath,
+}: {
+  /** The course's own address, which opens the lesson to go on with. */
+  lessonsPath: string;
+}) {
   return (
     <section
       className={`${priceBarSurfaceClasses} pointer-events-none`}
@@ -70,10 +76,18 @@ export function CourseLearnerProgressBarEarly() {
         </div>
 
         <div className={progressActionColumnClasses}>
-          <Button
-            motion="static"
-            className={`${priceBarActionClasses} w-full`}
+          <a
+            href={lessonsPath}
             tabIndex={-1}
+            draggable={false}
+            data-control-radius-action
+            data-button-motion="static"
+            // As the real button's (foundation.css), or its words would jump.
+            style={{ font: "inherit" }}
+            className={buttonClassName({
+              motion: "static",
+              className: `${priceBarActionClasses} pointer-events-auto w-full`,
+            })}
           >
             <Play
               size="1.15em"
@@ -90,7 +104,7 @@ export function CourseLearnerProgressBarEarly() {
                 Review Course
               </span>
             </span>
-          </Button>
+          </a>
           <p className={`${upNextClasses} hidden`} data-course-early-up-next="">
             <PlayCircle size={14} className="shrink-0" aria-hidden="true" />
             <span className="shrink-0">Up next</span>
