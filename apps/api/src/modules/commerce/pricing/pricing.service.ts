@@ -312,10 +312,24 @@ export function createPricingService({
       workshopOrders.listWorkshopsForCheckout(database, workshopIds, now),
     ]);
 
+    // What a bundle's courses cost and who may enter them.
+    const memberIds = bundleCourseRows.map((c) => c.course_id);
+    const [memberPricingRows, memberAccessTypeRows] = memberIds.length
+      ? await Promise.all([
+          courseConfigRepo.findPricingByCourseIds(database, memberIds),
+          courseConfigRepo.findAccessTypesByCourseIds(database, memberIds),
+        ])
+      : [[], []];
+
     const coursesById = new Map(courseRows.map((c) => [c.id, c]));
-    const pricingByCourseId = new Map(pricingRows.map((p) => [p.course_id, p]));
+    const pricingByCourseId = new Map(
+      [...pricingRows, ...memberPricingRows].map((p) => [p.course_id, p]),
+    );
     const accessTypeByCourseId = new Map(
-      accessTypeRows.map((rule) => [rule.course_id, rule.access_type]),
+      [...accessTypeRows, ...memberAccessTypeRows].map((rule) => [
+        rule.course_id,
+        rule.access_type,
+      ]),
     );
     const bundlesById = new Map(bundleRows.map((b) => [b.id, b]));
     const bundleCoursesByBundleId = new Map<string, typeof bundleCourseRows>();
@@ -592,6 +606,25 @@ export function createPricingService({
             bundle.title,
             ownedCourses.map((c) => c.course_title),
           );
+        }
+
+        // A bundle that costs nothing would be the way into a restricted
+        // free course, which only staff may grant (see the course branch).
+        // With a price, the course is sold with it: the staff's choice.
+        if (bundle.price <= 0) {
+          const restricted = bundleCourses.find((c) =>
+            isRestrictedFreeCourse({
+              pricing_type: resolveCoursePricing(
+                pricingByCourseId.get(c.course_id),
+              ).pricingType,
+              access_type: accessTypeByCourseId.get(c.course_id),
+            }),
+          );
+          if (restricted) {
+            throw CommerceErrors.COURSE_ACCESS_RESTRICTED(
+              restricted.course_title,
+            );
+          }
         }
 
         // In an order charged in dollars, its automatic dollar price.

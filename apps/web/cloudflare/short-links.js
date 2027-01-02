@@ -233,6 +233,8 @@ async function proxy(
   const target = isLinkPage
     ? new URL(withVisitorQuery(link.destination, visitorUrl))
     : new URL(`${upstreamPath}${visitorUrl.search}`, destination.origin);
+  // A path starting "//" names another host: never fetched.
+  if (!isLinkPage && target.origin !== destination.origin) return badGateway();
 
   const headers = new Headers();
   for (const name of FORWARDED_REQUEST_HEADERS) {

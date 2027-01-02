@@ -206,7 +206,10 @@ export function checkPageDestination(
   } catch {
     return { problem: asPath };
   }
-  if (url.origin !== base) return { problem: asPath };
+  // "/.//host" cleans up into "//host", which a browser reads as another site.
+  if (url.origin !== base || url.pathname.startsWith("//")) {
+    return { problem: asPath };
+  }
   const first = (url.pathname.split("/")[1] ?? "").toLowerCase();
   if (first && !appSegments.has(first)) {
     return {

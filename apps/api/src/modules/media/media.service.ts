@@ -2,6 +2,11 @@ import type { Permission } from "@veolms/contracts";
 import { hasAcademyPermission } from "../authorization/index.ts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
+import { secureCompare } from "@veolms/services";
+import {
+  chapterThumbnailWebhookSecret,
+  transcodeWebhookSecret,
+} from "@veolms/services/video";
 import type { Kysely } from "kysely";
 import type {
   Database,
@@ -234,6 +239,15 @@ function splitManifestPath(path: string): {
 
 function sameId(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
+}
+
+function isUuid(val?: string): boolean {
+  return (
+    typeof val === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      val,
+    )
+  );
 }
 
 /**
@@ -3297,23 +3311,44 @@ export function createMediaService({
         ? body
         : JSON.stringify(body);
 
-    const expectedSignature = `sha256=${crypto
-      .createHmac("sha256", webhookSecret)
-      .update(rawPayload)
-      .digest("hex")}`;
-
-    const sigBuf = Buffer.from(signatureHeader);
-    const expBuf = Buffer.from(expectedSignature);
-    if (
-      sigBuf.length !== expBuf.length ||
-      !crypto.timingSafeEqual(sigBuf, expBuf)
-    ) {
+    const signedWith = (secret: string) =>
+      secureCompare(
+        signatureHeader,
+        `sha256=${crypto.createHmac("sha256", secret).update(rawPayload).digest("hex")}`,
+      );
+    const reject = () => {
       logger?.warn("[mediaconvert-webhook] Rejected: signature mismatch");
-      throw new AppError(401, "UNAUTHORIZED", WEBHOOK_UNAUTHORIZED_MESSAGE);
-    }
+      return new AppError(401, "UNAUTHORIZED", WEBHOOK_UNAUTHORIZED_MESSAGE);
+    };
 
     const eventDetail = body?.detail || body;
     const userMetadata = eventDetail?.userMetadata || body?.userMetadata || {};
+
+    // The shared secret speaks for anything. A job's own secret (the one the
+    // dispatcher put in its metadata) speaks for that job or video only.
+    const byShared = signedWith(webhookSecret);
+    const namedVideoIds = [
+      userMetadata.videoId,
+      body?.userMetadata?.videoId,
+      eventDetail?.videoId,
+      body?.videoId,
+    ].filter((id): id is string => Boolean(id));
+    const namesOnly = (videoId: string) =>
+      namedVideoIds.every((id) => sameId(id, videoId));
+    if (!byShared) {
+      const { jobKind, jobId: ownId, videoId: ownVideoId } = userMetadata;
+      const byOwn =
+        jobKind === "chapter-thumbnails"
+          ? Boolean(ownVideoId) &&
+            signedWith(
+              chapterThumbnailWebhookSecret(webhookSecret, ownVideoId!),
+            ) &&
+            namesOnly(ownVideoId!)
+          : jobKind === undefined &&
+            isUuid(ownId) &&
+            signedWith(transcodeWebhookSecret(webhookSecret, ownId!));
+      if (!byOwn) throw reject();
+    }
     const statusRaw = String(
       eventDetail?.status || body?.status || "",
     ).toUpperCase();
@@ -3356,12 +3391,6 @@ export function createMediaService({
       );
     }
 
-    const isUuid = (val?: string) =>
-      typeof val === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        val,
-      );
-
     let job:
       Awaited<ReturnType<typeof mediaRepo.findVideoJobStateById>> | undefined;
     if (jobId && isUuid(jobId)) {
@@ -3380,6 +3409,9 @@ export function createMediaService({
       );
       return { success: false, status: statusRaw.toLowerCase(), jobId };
     }
+
+    // A job's own secret may name no video but the job's.
+    if (!byShared && !namesOnly(job.video_id)) throw reject();
 
     if (videoId && isUuid(videoId) && !sameId(videoId, job.video_id)) {
       logger?.warn(
