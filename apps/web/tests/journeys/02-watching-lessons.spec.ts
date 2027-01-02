@@ -135,6 +135,12 @@ test("coming back from a lesson finds the course's sections as they were left", 
   await expect(lesson).toBeVisible();
   await expect(section(1)).toHaveAttribute("aria-expanded", "false");
 
+  // Lesson 5 plays on in the small player; it is not needed any more.
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await small.hover();
+  await small.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(small).toHaveCount(0);
+
   // Back to the first few, which is kept too.
   await page.getByRole("button", { name: "Show first 3 sections" }).click();
   await expect(section(5)).toHaveCount(0);
