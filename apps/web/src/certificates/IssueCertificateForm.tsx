@@ -1,6 +1,7 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { useEffect, useState } from "react";
+import { wholeCourseProgress } from "@veolms/contracts";
 
 import { Button } from "../components/Button";
 import { SidePanelHeader } from "../components/SidePanel";
@@ -102,7 +103,7 @@ export function IssueCertificateForm({
         ) : (
           <ul className="m-0 flex list-none flex-col divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
             {items.map((item) => {
-              const percent = Math.round(item.progressPercent);
+              const percent = wholeCourseProgress(item.progressPercent);
               const busy = issuingId === item.userId;
               return (
                 <li key={item.userId} className="flex items-center gap-3 py-3">

@@ -152,7 +152,7 @@ await test("a quiz-only lesson is hidden when its quiz is deleted, and nobody's 
   const newcomer = await learnerIn(course, "qhnew");
   await finishedByHand(finisher.userId, course, 0);
   await finishedByHand(finisher.userId, course, 1);
-  assert.equal(await percentOf(finisher.client, course), 67, "2 of 3 lessons");
+  assert.equal(await percentOf(finisher.client, course), 66, "2 of 3 lessons");
 
   const deleted = await admin.delete(`/v1/quizzes/${quizId}`);
   assert.equal(deleted.status, 200, failure(deleted));

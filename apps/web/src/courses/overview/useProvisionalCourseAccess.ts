@@ -1,8 +1,9 @@
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import type {
-  CourseAccessResponse,
-  CourseListResponse,
-  CourseSummary,
+import {
+  wholeCourseProgress,
+  type CourseAccessResponse,
+  type CourseListResponse,
+  type CourseSummary,
 } from "@veolms/contracts";
 import { courseKeys } from "../../services/courses/courses.keys";
 import { useEnrolledCourses } from "../../services/enrollments";
@@ -126,7 +127,7 @@ export function useProvisionalCourseAccess(
     progress:
       enrolled && held
         ? {
-            percent: Math.round(held.progress ?? 0),
+            percent: wholeCourseProgress(held.progress ?? 0),
             started: (held.progress ?? 0) > 0 || Boolean(lastAccessedAt),
             lastAccessedAt:
               lastAccessedAt instanceof Date

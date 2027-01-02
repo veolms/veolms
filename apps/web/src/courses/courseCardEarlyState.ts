@@ -80,8 +80,10 @@ function applyEarlyCourseState(keys: EarlyStateKeys) {
     const card = (id: string) => '[data-course-card-id="' + id + '"]';
     const show = (id: string, part: string, display: string) =>
       root + card(id) + " " + part + "{display:" + display + "!important}";
+    // `wholeCourseProgress`.
     const percentText = (value: number) =>
-      value >= 100 ? "100%" : value.toFixed(2) + "%";
+      (value >= 100 ? 100 : value > 0 ? Math.max(1, Math.floor(value)) : 0) +
+      "%";
     let rules = "";
 
     // What a held course shows: its progress figure and bar, and "Start",

@@ -301,11 +301,15 @@ test("an outage many people report makes every ticket and one notification", asy
   }
   assert.ok((await told(second)).some(({ reports }) => reports === 3));
   // Two problems in one lesson are two outages, though most words are shared.
-  const reportAll = async (label: string, content: string) => {
+  const reportAll = async (
+    label: string,
+    content: string | ((number: number) => string),
+  ) => {
     const ids: string[] = [];
     for (let number = 1; number <= 3; number += 1) {
       const person = await signedUpLearner(flow, `ob_${label}${number}`);
-      ids.push((await report(person.client, content, "payment")).id);
+      const words = typeof content === "string" ? content : content(number);
+      ids.push((await report(person.client, words, "payment")).id);
     }
     return (await told(ids)).filter(({ type }) => type === "support.assigned");
   };
@@ -318,6 +322,36 @@ test("an outage many people report makes every ticket and one notification", asy
     stops.map(({ reports }) => reports),
     [undefined, undefined, 3],
     "the second problem is told of on its own",
+  );
+  // The player's Report button writes every report with the same first
+  // lines: three different errors are not one outage, the same error is.
+  const playerReport = ([code, message]: readonly [string, string]) =>
+    [
+      "Video error reported by the learner from the player.",
+      "",
+      "Lesson: React Hooks lesson 3",
+      "Page: /learn/react-hooks/lecture-3",
+      `Error: ${code} (playback): ${message}`,
+      "",
+      "The screenshot and the full request list are attached (video-report.json).",
+    ].join("\n");
+  const errors = [
+    ["MEDIA_DECODE", "The video could not be decoded"],
+    ["NETWORK_TIMEOUT", "The video did not arrive in time"],
+    ["KEY_REFUSED", "The video's key was refused"],
+  ] as const;
+  const different = await reportAll("perr", (number) =>
+    playerReport(errors[number - 1]!),
+  );
+  assert.deepEqual(
+    different.map(({ reports }) => reports),
+    [undefined, undefined, undefined],
+    "three different player errors are three problems",
+  );
+  const same = await reportAll("psame", playerReport(errors[0]));
+  assert.ok(
+    same.some(({ reports }) => reports !== undefined),
+    "the same player error from many is one outage",
   );
   // Another problem in the same minutes is told of as usual.
   const other = await report(
