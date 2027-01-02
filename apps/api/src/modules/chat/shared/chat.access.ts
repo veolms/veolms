@@ -107,8 +107,13 @@ export function createChatAccess(repository: ChatRepository) {
     return courseGateCache.fetch(
       courseId,
       async () => (await repository.findCourseGate(db, courseId)) ?? null,
-      // Unpublishing or deleting the course clears it in every process.
-      { tags: [cacheTags.course(courseId)] },
+      {
+        // Unpublishing or deleting the course clears it in every process…
+        tags: [cacheTags.course(courseId)],
+        // …and so does its creator leaving the team.
+        tagsOf: (course) =>
+          course?.creator_id ? [cacheTags.user(course.creator_id)] : [],
+      },
     );
   }
 

@@ -177,13 +177,8 @@ export function LiveStreamPlayer({
         // A release took the player's files, and without them there is no
         // class to see: reload into the new build. On the first try only: a
         // file that stays missing must not throw them out every minute.
-        if (
-          tries === 0 &&
-          isChunkLoadError(error) &&
-          navigator.onLine &&
-          reloadOnceForNewBuild({ ownPartMissing: true })
-        ) {
-          return;
+        if (tries === 0 && isChunkLoadError(error) && navigator.onLine) {
+          reloadOnceForNewBuild({ ownPartMissing: true });
         }
         tries += 1;
         const reason =

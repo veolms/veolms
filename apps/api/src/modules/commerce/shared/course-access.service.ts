@@ -429,6 +429,25 @@ export function createCourseAccessService({
         );
   }
 
+  /** Holds the quiz pass a quiz item bought; nothing for other items. */
+  async function holdQuizPassOfItem(
+    database: Executor,
+    order: OrderRefLike,
+    item: OrderItemRefLike,
+  ): Promise<void> {
+    if (item.item_type !== "quiz" || !item.quiz_pricing_id) return;
+    const offering = await quizPricingRepo.findPricingById(
+      database,
+      item.quiz_pricing_id,
+    );
+    if (!offering) return;
+    await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+      orderId: order.id,
+      courseId: offering.course_id,
+      held: true,
+    });
+  }
+
   async function holdAccessForRefund(
     database: Executor,
     order: OrderRefLike,
@@ -469,6 +488,15 @@ export function createCourseAccessService({
       courseIds,
       held: true,
     });
+    // The quiz pass: the whole order's, or the one a quiz item bought.
+    if (!item) {
+      await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+        orderId: order.id,
+        held: true,
+      });
+    } else {
+      await holdQuizPassOfItem(database, order, item);
+    }
     await syncLinkedCourseAccess(database, [order.user_id]);
   }
 
@@ -509,6 +537,13 @@ export function createCourseAccessService({
     };
     await setOrderGrantsHeld(database, rest);
     await enrollmentRepo.setOrderEnrollmentsHeld(database, rest);
+    await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+      orderId: order.id,
+      held: false,
+    });
+    for (const item of waitingItems) {
+      await holdQuizPassOfItem(database, order, item);
+    }
     await syncLinkedCourseAccess(database, [order.user_id], {
       isHoldReleased: true,
     });

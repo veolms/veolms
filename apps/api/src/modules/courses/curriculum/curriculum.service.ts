@@ -41,16 +41,13 @@ import {
 /**
  * A lesson's PATCH changes up to four things, each its own permission:
  * its details, its content, its picture, and whether learners see it.
+ * A free preview is watched by everyone, so it is part of the last.
  */
 export function lessonUpdatePermissions(
   body: UpdateCourseLessonRequest,
 ): Permission[] {
   const keys: Permission[] = [];
-  if (
-    body.title !== undefined ||
-    body.description !== undefined ||
-    body.isPreview !== undefined
-  ) {
+  if (body.title !== undefined || body.description !== undefined) {
     keys.push("lesson.details.update");
   }
   if (body.contentType !== undefined || body.contentMediaId !== undefined) {
@@ -59,7 +56,9 @@ export function lessonUpdatePermissions(
   if (body.thumbnailMediaId !== undefined) {
     keys.push("lesson.thumbnail.update");
   }
-  if (body.isPublished !== undefined) keys.push("lesson.publish");
+  if (body.isPublished !== undefined || body.isPreview !== undefined) {
+    keys.push("lesson.publish");
+  }
   return keys.length > 0 ? keys : ["lesson.details.update"];
 }
 import { givesLessonItsFirstMedia } from "./lesson-first-media.ts";

@@ -54,7 +54,8 @@ export interface QuizQuestionOptionTable {
   updated_at: Generated<Date>;
 }
 export type QuizPricingType = "free" | "paid";
-export type QuizAccessGrantStatus = "active" | "revoked" | "expired";
+export type QuizAccessGrantStatus =
+  "active" | "revoked" | "expired" | "suspended";
 export type QuizAccessGrantSource = "purchase" | "admin_grant";
 
 export interface QuizAssignmentTable {

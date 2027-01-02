@@ -24,7 +24,7 @@ const COURSE = facts.courseId;
 const withBefore = sampleDefinition({ prerequisite: samplePrerequisite() });
 const BEFORE = withBefore.prerequisite!.courseId;
 const before = sampleFacts(withBefore).prerequisite!;
-const staff = { id: "staff", roles: [] };
+const staff = { id: "staff", roles: ["instructor"] };
 const learner = { id: "learner", roles: ["student"] };
 
 type Row = Record<string, unknown>;

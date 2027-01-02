@@ -43,10 +43,12 @@ const UNDERSCORE_EMPHASIS =
 export function extractPlainText(content: string): string {
   if (!content) return "";
 
+  // Notes run to 100k characters: each of these three stops at the next
+  // opening bracket (or a bound), so a run of them is not read over and over.
   return content
-    .replace(/<[^>]*>/g, " ")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/<[^<>]*>/g, " ")
+    .replace(/!\[([^[\]]*)\]\([^)]{0,2000}\)/g, "$1")
+    .replace(/\[([^[\]]+)\]\([^)]{0,2000}\)/g, "$1")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]+)`/g, "$1")

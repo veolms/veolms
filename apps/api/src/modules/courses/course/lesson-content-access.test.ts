@@ -55,9 +55,9 @@ await test("a preview lesson is open to everyone", async () => {
 
 await test("the creator and an admin read every lesson, in Student view too", async () => {
   assert.equal(
-    await accessFor({ viewer: { id: OWNER, learnerView: true } }).decide(
-      locked,
-    ),
+    await accessFor({
+      viewer: { id: OWNER, roles: ["instructor"], learnerView: true },
+    }).decide(locked),
     "open",
   );
   assert.equal(
