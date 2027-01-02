@@ -244,6 +244,37 @@ function placeCurriculumAtLesson(
         follow();
       }
     });
+    // What is on screen stays drawn until it has left the screen: given back
+    // to `content-visibility: auto` in view, Chrome counted each lesson as
+    // having jumped to where it stood.
+    const release = () => {
+      if (typeof IntersectionObserver === "function") {
+        const leaving = new IntersectionObserver((entries) => {
+          entries.forEach(({ isIntersecting, target }) => {
+            if (isIntersecting) return;
+            const { style } = target as HTMLElement;
+            style.contentVisibility = "";
+            style.contain = "";
+            leaving.unobserve(target);
+          });
+        });
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            ".learning-curriculum .learning-curriculum__section[data-expanded=true] .\\[content-visibility\\:auto\\]",
+          ),
+        )
+          .filter((part) => {
+            const { top, bottom } = part.getBoundingClientRect();
+            return bottom > 0 && top < window.innerHeight;
+          })
+          .forEach((part) => {
+            part.style.contentVisibility = "visible";
+            part.style.contain = "layout style paint";
+            leaving.observe(part);
+          });
+      }
+      root.removeAttribute(holdingAttribute);
+    };
     const stopEvents = ["wheel", "touchstart", "pointerdown", "keydown"];
     const stop = () => {
       if (done) return;
@@ -255,9 +286,7 @@ function placeCurriculumAtLesson(
       stopEvents.forEach((type) =>
         document.removeEventListener(type, stop, true),
       );
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => root.removeAttribute(holdingAttribute)),
-      );
+      requestAnimationFrame(() => requestAnimationFrame(release));
     };
     document.addEventListener(heldEvent, stop);
     stopEvents.forEach((type) =>
